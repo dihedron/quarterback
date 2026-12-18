@@ -1,12 +1,13 @@
-// Package command is quarterback's command line: quarterback <object> <verb>, parsed
-// with go-flags. Only the version command exists so far; the commands of
-// the engine (run, check, lint, inventory, plugin, ...) come with the specs
-// in .specs/.
+// Package command is quarterback's command line: quarterback <object> <verb>,
+// parsed with go-flags. The process commands (version, completion) live here;
+// each object (play, inventory, record, ...) gets its package under
+// internal/command as its milestone lands (.specs/quarterback-plan.md).
 package command
 
 import "github.com/dihedron/quarterback/internal/command/version"
 
 // Commands is the set of top-level commands.
 type Commands struct {
-	Version version.Version `command:"version" description:"Show the version and exit"`
+	Completion Completion      `command:"completion" description:"Print the completion script of a shell: bash, fish, powershell or zsh"`
+	Version    version.Version `command:"version" description:"Show the version and exit"`
 }
