@@ -4,17 +4,17 @@ Oct 26, 2026
 
 ## Verdict
 
-Of the 70 modules in `ansible.builtin` ([ansible-core 2.21.5](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/index.html)), Cylon's core should cover 33 as operations, which collapse into 9 namespaces; 20 are not operations at all and become language builtins or plain Starlark; 14 belong in separately released first-party plugins; 3 should be dropped. Ansible's builtin collection mixes three things Cylon keeps apart: engine control flow dressed up as modules, portable host primitives, and tool- or distro-specific integrations.
+Of the 70 modules in `ansible.builtin` ([ansible-core 2.21.5](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/index.html)), Tachyon's core should cover 33 as operations, which collapse into 9 namespaces; 20 are not operations at all and become language builtins or plain Starlark; 14 belong in separately released first-party plugins; 3 should be dropped. Ansible's builtin collection mixes three things Tachyon keeps apart: engine control flow dressed up as modules, portable host primitives, and tool- or distro-specific integrations.
 
 ### The rule for what goes in core
 
 An operation ships in the core binary only if all three hold:
 
-1. **Portable.** It works on any POSIX target through `cylib`, with no tool beyond the required tier in spec section 10 (feature-detected extras allowed, never required).
+1. **Portable.** It works on any POSIX target through `tylib`, with no tool beyond the required tier in spec section 10 (feature-detected extras allowed, never required).
 2. **Foundational.** A typical base server build, bootstrap or health check needs it, regardless of what the host will run.
 3. **Stable abstraction.** Its interface does not depend on one distribution, package format or vendor tool; backend differences hide behind feature tests.
 
-Anything failing (1) or (3) is a first-party plugin with its own release cycle. Anything that only manipulates the controller's state (variables, includes, inventory, output) is a language builtin, because in Cylon those are code, not tasks.
+Anything failing (1) or (3) is a first-party plugin with its own release cycle. Anything that only manipulates the controller's state (variables, includes, inventory, output) is a language builtin, because in Tachyon those are code, not tasks.
 
 ### Three departures from Ansible worth calling out
 
@@ -26,11 +26,11 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 
 ### Core operations (33 modules)
 
-| Ansible module | Cylon equivalent | Notes |
+| Ansible module | Tachyon equivalent | Notes |
 | --- | --- | --- |
 | `command` | `cmd.run(h, argv=)` | argv list, no shell parsing; `idempotent: false` |
 | `shell` | `cmd.sh(h, script=)` | Runs under `sh`; `interpreter="bash"` when needed |
-| `raw` | `cmd.raw(h, line=)` | Skips cylib entirely; for hosts whose `/bin/sh` is broken or missing |
+| `raw` | `cmd.raw(h, line=)` | Skips tylib entirely; for hosts whose `/bin/sh` is broken or missing |
 | `script` | `cmd.script(h, src=)` | Local file streamed on stdin, never copied to disk |
 | `copy` | `file.copy(h, src=, dest=)` / `file.content(h, path=, data=)` | Checksum compare before transfer |
 | `file` | `file.directory`, `file.link`, `file.absent`, `file.attrs` | One op per state instead of a `state=` switch |
@@ -64,7 +64,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 
 ### Language builtins or plain Starlark (20 modules)
 
-| Ansible module | Cylon equivalent | Why it is not an operation |
+| Ansible module | Tachyon equivalent | Why it is not an operation |
 | --- | --- | --- |
 | `add_host` | `host(...)` constructor | Hosts are values (spec section 5) |
 | `group_by` | `HostSet.filter()` / a dict of `HostSet`s | Grouping is a computation |
