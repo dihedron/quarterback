@@ -6,7 +6,7 @@ v1 delivers the engine of the spec with no state store (spec §12, first tier). 
 
 The first milestones use the standard library only. From M5 on, new dependencies are needed (`go.starlark.net`, `google.golang.org/protobuf`, `google.golang.org/grpc`, `github.com/hashicorp/go-plugin`, `golang.org/x/crypto/ssh`, a TOML parser): see "Dependencies" at the end.
 
-## M1 — Command line and foundations (standard library)
+## M1 — Command line and foundations (standard library) — done
 
 - `completion <shell>` (bash, zsh, fish, PowerShell), ported from raphael, generated from the go-flags parser.
 - Package layout for the object/verb CLI: `internal/command/<object>`; objects are added as their milestone lands, never as stubs.
