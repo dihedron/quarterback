@@ -1,10 +1,12 @@
 # AGENTS.md - Project Guidelines
 
 ## Build, Test, and Lint Commands
-* **Run Tests:** `go test -v ./...`
-* **Run Specific Test:** `go test -v ./internal/auth -run TestTokenExchange`
-* **Build Binary:** `make`
-* **Release:** `make release-[major|minor|patch]` depending on whether we are increasing the major, minor or revision level in semantic versioning (e.g. v1.2.3)
+* **Run Tests:** `go test -v ./...` (with coverage, as CI: `make test`)
+* **Run Specific Test:** `go test -v ./internal/command/version -run TestCheck`
+* **Lint:** `make lint` (gofmt, go vet, golangci-lint with gosec); every build runs it first
+* **Build Binary:** `make` (goreleaser, single target, into `dist/`)
+* **Release:** `make release-[major|minor|patch]` depending on whether we are increasing the major, minor or revision level in semantic versioning (e.g. v1.2.3); the tag push runs the Release workflow
+* **Before committing:** `make secrets` (gitleaks and TruffleHog, history and working tree) and `make vuln` (govulncheck)
 * **Other arguments:** run `make help` to get a list of available command line switches.
 
 ## Spec-Driven Development (SDD) Workflow
@@ -13,44 +15,48 @@
 3. **Threat Model:** Whenever developing a complex solution, check that there is a Threat Model in the spec, ask for one otherwise, and take it into account when designing the solution itself and writing the code.
 4. **Test-Driven Implementation:** Write unit or integration tests matching the acceptance criteria in the spec *before* writing the implementation code.
 5. **Compliance Audit:** Before finishing a task, verify that the implementation matches the API contracts, data models, and edge cases defined in the active spec.
-6. **No Secrets in Commits:** Before committing anything, check with all available local tools (e.g. gitleaks, trufflehog) that no secrets are in the sources being committed. 
-7. **No vulnerable dependencies in Commits:** Before committing, run govulncheck and check that there are no vulnerable dependencies in `go.mod`.
+6. **No Secrets in Commits:** Before committing anything, check with all available local tools (e.g. gitleaks, trufflehog; `make secrets`) that no secrets are in the sources being committed. 
+7. **No vulnerable dependencies in Commits:** Before committing, run govulncheck (`make vuln`) and check that there are no vulnerable dependencies in `go.mod`.
 8. **No unneeded backward compatibility:** Backward compatibility is not necessary (and should be avoided if it complicates code, introduces warts or hinders comprehension of the design and the code) until a product's major version (e.g. v1.0.0) is released, and even then it may be worth evaluating costs and benefits of keeping the product backward-compatible versus bumping the product's major version. Always ask for the user's choice unless the decision is trivial.
-9. **Fuzzy Testing and Benchmarking:** Propose fuzzy testing and benchmarking when reasonable.
-10. **Lab Testing:** Whenever applicable, propose to set up a lab environment to cover complex integration scenarios; don't shy away from proposing more coverage scenarios, including lengthy stress tests and chaos monkey to check for correctness under random conditions (e.g. race conditions, malfunctions), whenever reasonable.
+9. **Fuzzy Testing and Benchmarking:** Propose fuzzy testing and benchmarking when reasonable; parsers of untrusted input (scriptlet result records, plugin manifests, inventory files, version strings) always get a fuzz target. `make fuzz` runs them all.
+10. **Lab Testing:** Whenever applicable, propose to set up a lab environment to cover complex integration scenarios; don't shy away from proposing more coverage scenarios, including lengthy stress tests and chaos monkey to check for correctness under random conditions (e.g. race conditions, malfunctions), whenever reasonable. For tachyon this means real targets of several families (Debian/Ubuntu, RHEL-like, Alpine/BusyBox, a BSD) on LXD or OpenStack, so that every `tylib` shim and feature test runs against the shells and tools it claims to support.
 11. **Up-to-date Documentation:** Always keep documentation up to date and aligned with the code and the product behaviour.
-12. **Publish Documentation:** Always produce and attach to the release a single Manual, in PDF format from Markdown sources, that covers setup, operation, architecture and design, and the library (one document, not one per audience); when diagrams and tables do not fit a page in portrait mode, use the landscape orientation for that page.
-13. **Sane Commits:** run `go test ./...` before every commit and check that everything is still sane.
+12. **Publish Documentation:** Always produce and attach to the release a Setup Guide, an Operator's Guide and an Architecture and Design Guide, in PDF format from Markdown sources; when diagrams and tables do not fit a page in portrait mode, use the landscape orientation for that page. Additional documents may be produced on a per-project basis (for tachyon: the Plugin Developer's Guide and the Language Reference).
+13. **Sane Commits:** before every commit, run `go test ./...` (and `make lint`), unless the commit changes no code and no test input (documentation only). Check that everything is still sane.
 14. **Overnight Runs:** Any run that takes hours (soak and chaos runs, full lab rebuilds, release-run campaigns) is written up as a plan and run in an overnight, unattended session, never started in the middle of a working day: propose it, say how long it takes, and report the outcome in the morning.
-15. **Coverage:** The target is 80% statement coverage. Reach it progressively: every piece of code a change touches or adds ends at 80% or more (Codecov enforces it on the patch); the rest is backlog, and the project figure only rises.
+15. **Hourly Checks:** Any soak, campaign or other lengthy test (more than about an hour) is checked every hour while it runs (a scheduled check, not an occasional glance): is it still running, are failures or errors growing, is the lab healthy (hosts reachable, disk). On a real product failure, evaluate whether to stop, fix and restart on the fixed code; failures of the lab or tooling are fixed in the lab. Report each check in a line.
+16. **Coverage:** The target is 80% statement coverage. Reach it progressively: every piece of code a change touches or adds ends at 80% or more (Codecov enforces it on the patch); the rest is backlog, and the project figure only rises.
+17. **Commit and PR names:** New commits and PR/MR titles use Conventional Commits.
+18. **README on release:** Before tagging a release (`make release-*`), update README.md's Status section in the tagged tree: the version, a "New in X.Y.Z" list (with "Before upgrading" when the language, the plugin protocol or the configuration changed) and the known limits, with their backlog numbers.
+19. **Up-to-date dependencies:** Keep dependencies at their newest versions, and `main` at or ahead of Dependabot's PRs (merge or close them). A two-week cooldown after an upstream release is fine, but a release that fixes a security issue goes in at once. Update with `go get -u ./...` and `go mod tidy`, run govulncheck, read the release notes for security fixes, and regenerate the protobuf code of the plugin protocol with generators matching the runtime versions.
 
 ## Coding Style & Architecture Standards
-* **Language/Framework:** Go (Golang), standard library first; propose additional libraries where applicable. No cgo.
-* **Error Handling:** Never swallow errors. Wrap errors using `fmt.Errorf("context: %w", err)` and never panic on data the caller supplies: return an error. Log errors where they occur using `log/slog`; a library takes its logger from the caller and keeps no global.
-* **Concurrency:** Use explicit context propagation (`context.Context`) across all database calls, network requests, and background worker threads.
-* **Logging:** Use structured logging (with `log/slog`) with contextual keys (`tenant_id`, `request_id`). Never log raw secrets, tokens, or PII.
+* **Language/Framework:** Go (Golang), standard library first; propose additional libraries where applicable. No cgo: the release binaries are static.
+* **Error Handling:** Never swallow errors. Wrap errors using `fmt.Errorf("context: %w", err)` and never panic on data the caller supplies (a program, an inventory, a plugin's answer, a scriptlet's output): return an error. Errors that reach the user name the host, the operation and the call site. Log errors where they occur using `log/slog`; a library takes its logger from the caller and keeps no global.
+* **Concurrency:** Use explicit context propagation (`context.Context`) across all SSH sessions, plugin calls, network requests and background workers; cancellation and deadlines (per operation, per run) travel through it.
+* **Logging:** Use structured logging (with `log/slog`) with contextual keys (`run_id`, `task_id`, `host`, `op`, `plugin`). Never log raw secrets, tokens, or PII: values typed `secret` go through the redactor before any log, event or error.
+* **Static text:** Static text (the `tylib` shell library and the scriptlets, JSON Schemas, templates, shell completion scripts) lives in its own human-readable file next to its package and is loaded with `//go:embed`; shell code is never built by string concatenation in Go.
+* **Target-side shell:** Scriptlets are POSIX `sh` (checked with `shellcheck -s sh` and run under dash and BusyBox ash in tests); anything beyond the required tools of spec §10 is feature-tested first and has a fallback or a `missing_tool` error.
 
 ## Project Structure Overview
-One module with the typesetting library and, to come, a publishing command whose renderers (HTML, PDF) are built in behind one interface (`.specs/aldvs-restructure.md`).
-* Backlog: `.specs/aldvs-backlog.md`.
-* `pkg/asciidoc` - the syntax tree (`ast`) and the parser (`parser`). `pkg/render` - the renderer interface and the renderers (`text`, then `html5`, `pdf`, `man`).
-* `pkg/typeset` - the box-and-glue engine (`frontend`, `flow`, `document`, `node`, `font`, `bag`, `color`). `pkg/text` - `textshape`, `bidi`, `hyphenation`, `lang`, `linebreak` (UAX #14 and #29, from go-text). `internal/mermaid` - Mermaid diagrams, our maintained copy of mermaid-go (`.specs/aldvs-mermaid.md`). `internal/pikchr` - Pikchr diagrams with gopikchr, guarded (`.specs/aldvs-pikchr.md`). `pkg/pdf`, `pkg/svgreader` - format libraries. These are the inherited typesetting packages, to be redesigned; see `.specs/`.
-* `internal/` - private code: `gofpdi`, `pdfdisassembler`, `nodearena`, `preprocessor` (the first parser stage).
-* `cmd/aldvs` - the command (`version`, `document`, `renderer`, `theme`). `pkg/render/` - the renderer interface and renderers (to come).
-* `patterns/` - hyphenation pattern files, each language with its licence. `testdata/` - font fixtures used by tests. `licenses/` - the licence of each third-party contribution.
-* `.specs/` - Feature design documents and architectural specifications.
-* `NOTICE.md` - the origin and licence of every part that is not original; keep it current whenever third-party code is added.
+* `cmd/` - Application entrypoints and main binaries (`cmd/tachyon`); for details on how the application command lines are structured, see the paragraph on command line arguments.
+* `internal/` - Private application and library code; the commands live in `internal/command/<object>` and the root in `internal/command`.
+* `pkg/` - Public library code: the build metadata injected at link time (`pkg/metadata`) and the versions (`pkg/semver`); the plugin SDK will live here too.
+* `.specs/` - Feature design documents and architectural specifications; start from `tachyon-core-engine.md`, and see `tachyon-ansible-builtin-assessment.md` for the operations the core ships.
+* `packaging/` - Post-install script of the Linux packages.
+* `*.mk` - The build: `go.mk`, `help.mk` and `release.mk` are identical in raphael, veho and ligo (keep them in sync with those copies); `Makefile` and `custom.mk` hold this project's settings and targets. Run `make help`.
 
-## Trying a version that does not exist yet
-
-A build from a checkout is not stamped, so its version is `0.0.0` and the `:aldvs-min-version:` check is skipped. To try a document that needs another version, set `ALDVS_ASSUME_VERSION=0.4.2` or pass the hidden `--assume-version=0.4.2` (the option wins). A release build refuses the option and ignores the variable. `aldvs version` says `(assumed X)` when it is used.
+## Project Notes
+* **Explicit over implicit:** no global mutable state in the language runtime, no implicit fact gathering, no variable precedence ladder: data moves through arguments, return values and fan-out results (spec §8). A change that adds hidden state needs the spec changed first.
+* **Termination and determinism:** programs cannot loop forever (no `while`, no recursion, step budgets, per-operation and run deadlines) and see no clock, randomness or environment except through `ctx` (spec §3). Every new builtin keeps both properties.
+* **The engine owns SSH:** plugins never hold credentials or open connections; they run scriptlets through the Executor callback with a per-call host handle (spec §9). Do not add a path around it.
+* **Minimal target footprint:** a target needs `sshd` and a POSIX `sh` only; nothing is installed or left behind on it (spec §10).
 
 ## Command line
-This applies to any program under `cmd/` (`cmd/aldvs` today). Commands live in `internal/command/<object>`, the root in `cmd/aldvs/command`; tests use `internal/cli/clitest`.
 Each application supports command line switches.
 The command line arguments parsing is based on `github.com/jessevdk/go-flags`. Where applicable, the command line follows the simple convention:
 ```bash
 $> my-application <object> <verb>
 ```
-where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). 
-All applications should provide a version switch, with a one-liner compact mode and a verbose mode providing more detailed information at least about the application, its version, license, author, build and packaging environments.
+where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). The one verb that displays an object is `show`. The exceptions are the process commands, which act on a program rather than an object (`run`, `check`, `lint`, `test`, `version`, `completion`); the commands of spec §12 follow this convention.
+All applications should provide a version switch, with a one-liner compact mode and a verbose mode providing more detailed information at least about the application, its version, license, author, build and packaging environments; `-u` asks GitHub for the latest release and says when it is newer.
