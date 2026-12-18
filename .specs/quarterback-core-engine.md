@@ -118,7 +118,7 @@ Modules use Starlark's native `load()`. Three path forms exist:
 | `load("@std//net.star", "cidr")` | The standard library embedded in the binary |
 | `load("@op//pkg", "pkg")` | The operation namespace `pkg` exported by a plugin |
 
-Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `quarterback mod lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `quarterback mod vendor` copies the pinned modules into the project for offline or air-gapped runs.
+Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `quarterback module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `quarterback module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
 Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state.
 
@@ -415,7 +415,7 @@ def main(ctx):
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
 | Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `quarterback inventory show` |
-| Tags | Several entry points: `quarterback run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Tags | Several entry points: `quarterback play run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -454,7 +454,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Manifest
 
-`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `quarterback doc pkg.package` renders it; the LSP integration uses it for completion and type hints.
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `quarterback operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
 
 ### Values on the wire
 
@@ -614,9 +614,9 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 ### Run record
 
-Each run writes `.quarterback/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `qblib` used. `quarterback show <run_id>` re-renders a past run; `quarterback diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+Each run writes `.quarterback/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `qblib` used. `quarterback record show <run_id>` re-renders a past run; `quarterback record diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
 
-Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `quarterback check` shows beforehand what is left to do.
+Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `quarterback play check` shows beforehand what is left to do.
 
 ### Program output
 
@@ -637,6 +637,8 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 | `4` | Aborted: run deadline, step budget, or interrupt |
 
 ## 12. Durable execution
+
+*Scope: v1 implements the first tier only, with no state store and no resume. The SQLite and PostgreSQL tiers come later, behind the same interface, without changes to plays or to the rest of the engine.*
 
 Durable execution is optional and chosen by configuration: the same engine runs with no state store (the default), with a SQLite file, or with PostgreSQL. Only the last two can resume an interrupted run; nothing else about a run differs between them.
 
@@ -694,7 +696,7 @@ Every operation is a step, idempotent or not: replay must return the recorded re
 
 ### Resume
 
-`quarterback resume <run_id>` (a process command) continues an interrupted run:
+`quarterback play resume <run_id>` continues an interrupted run:
 
 1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, inventory snapshot, plugin lockfile, `qblib`) must match the current ones; otherwise resume refuses and names what changed.
 2. **Leases.** The run takes its host leases again; a lease held under its own run ID counts as its own (section 10).
@@ -729,17 +731,22 @@ site/
 
 ### Commands
 
+Commands follow `quarterback <object> <verb>`. The object that runs a program is a **play**: an entry module and the function it names (`main` unless given after a colon).
+
 | Command | Purpose |
 | --- | --- |
-| `quarterback run site.star[:entry] -p key=val --limit expr [--check]` | Execute a program (default entry `main`) |
-| `quarterback check site.star ...` | Alias for `run --check` |
-| `quarterback lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `quarterback play run site.star[:entry] -p key=val --limit expr [--check]` | Run a play |
+| `quarterback play check site.star ...` | Same as `play run --check`: predict changes, make none |
+| `quarterback play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `quarterback play test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `quarterback play resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
 | `quarterback inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
-| `quarterback doc [namespace[.op]]` | Operation reference from plugin manifests |
+| `quarterback operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
 | `quarterback plugin install / lock / list` | Manage plugins and `quarterback.lock` |
-| `quarterback show <run_id>` / `quarterback diff <a> <b>` | Inspect run records |
-| `quarterback resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12) |
-| `quarterback test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `quarterback module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
+| `quarterback record list / show <run_id> / diff <a> <b>` | Inspect run records |
+| `quarterback version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
+| `quarterback completion <shell>` | Print a shell completion script |
 
 ### Worked example: provision, configure, roll out
 
@@ -803,6 +810,7 @@ Decided on Dec 18, 2026:
 | sudo password | Passwordless scoped sudo by default; password mode opt-in per group | 10 |
 | Concurrent runs | Per-host lease on the target; `--no-lease` to opt out | 10 |
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
+| Command line | Object and verb everywhere; programs run as plays (play run, check, lint, test); v1 has no state store | 12, 13 |
 
 Still open:
 

@@ -42,7 +42,7 @@
 * `cmd/` - Application entrypoints and main binaries (`cmd/quarterback`); for details on how the application command lines are structured, see the paragraph on command line arguments.
 * `internal/` - Private application and library code; the commands live in `internal/command/<object>` and the root in `internal/command`.
 * `pkg/` - Public library code: the build metadata injected at link time (`pkg/metadata`) and the versions (`pkg/semver`); the plugin SDK will live here too.
-* `.specs/` - Feature design documents and architectural specifications; start from `quarterback-core-engine.md`, and see `quarterback-ansible-builtin-assessment.md` for the operations the core ships.
+* `.specs/` - Feature design documents and architectural specifications; start from `quarterback-core-engine.md`, and see `quarterback-ansible-builtin-assessment.md` for the operations the core ships, `quarterback-plan.md` for the v1 milestones and `quarterback-backlog.md` for the work agreed for later.
 * `packaging/` - Post-install script of the Linux packages.
 * `*.mk` - The build: `go.mk`, `help.mk` and `release.mk` are identical in raphael, veho and ligo (keep them in sync with those copies); `Makefile` and `custom.mk` hold this project's settings and targets. Run `make help`.
 
@@ -59,5 +59,5 @@ The command line arguments parsing is based on `github.com/jessevdk/go-flags`. W
 ```bash
 $> my-application <object> <verb>
 ```
-where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). The one verb that displays an object is `show`. The exceptions are the process commands, which act on a program rather than an object (`run`, `check`, `lint`, `test`, `version`, `completion`); the commands of spec §13 follow this convention.
+where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). The one verb that displays an object is `show`. Programs are run as the object `play` (`quarterback play run|check|lint|test`); the only exceptions are the process commands `version` and `completion`. The commands of spec §13 follow this convention.
 All applications should provide a version switch, with a one-liner compact mode and a verbose mode providing more detailed information at least about the application, its version, license, author, build and packaging environments; `-u` asks GitHub for the latest release and says when it is newer.
