@@ -1,4 +1,4 @@
-// Package semver reads tachyon's versions: MAJOR.MINOR.PATCH, numbers only,
+// Package semver reads quarterback's versions: MAJOR.MINOR.PATCH, numbers only,
 // with an optional leading "v". It is deliberately small: no pre-release or
 // build suffix. The version command uses it to compare the running version
 // with the latest release on GitHub.

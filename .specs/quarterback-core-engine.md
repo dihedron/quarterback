@@ -1,10 +1,10 @@
-# Tachyon — Core Engine Specification (Draft)
+# Quarterback — Core Engine Specification (Draft)
 
 Oct 24, 2026 · @Andrea Funtò
 
 ## 1. Purpose and principles
 
-Tachyon is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
+Quarterback is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
 
 ### Goals
 
@@ -34,7 +34,7 @@ Tachyon is an agentless configuration and orchestration engine: administrators w
 
 ## 2. Architecture
 
-A single Go binary (`tachyon`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
+A single Go binary (`quarterback`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
 
 | Component | Responsibility |
 | --- | --- |
@@ -43,7 +43,7 @@ A single Go binary (`tachyon`) is the controller. It evaluates the program, owns
 | Scheduler | Implements `parallel`, `serial`, `spawn`/`join`; owns per-host concurrency limits and failure policies |
 | Operation registry | Maps `namespace.name` to a plugin operation and its schemas; validates arguments and results |
 | Plugin host | Starts, handshakes, health-checks and stops plugins (`go-plugin`, gRPC); hosts the Executor callback service |
-| Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `tylib` shim bootstrap |
+| Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `qblib` shim bootstrap |
 | Inventory | Builds the immutable host graph from static files and inventory plugins |
 | Event bus | Ordered, structured events; feeds renderers, the run record and external sinks |
 | Secret store | Resolves secret references lazily; tracks secret values for redaction |
@@ -52,13 +52,13 @@ A single Go binary (`tachyon`) is the controller. It evaluates the program, owns
 
 ```mermaid
 flowchart LR
-  subgraph C["tachyon controller (one Go binary)"]
+  subgraph C["quarterback controller (one Go binary)"]
     INV["Inventory<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
     RT --> SCH["Scheduler<br/>parallel, serial, spawn, join"]
     SCH --> REG["Operation registry<br/>typed schema checks"]
     REG --> PH["Plugin host<br/>go-plugin over gRPC"]
     EB["Event bus<br/>ordered structured events"]
-    TR["SSH transport<br/>SSH pool, become, tylib"]
+    TR["SSH transport<br/>SSH pool, become, qblib"]
   end
   PH -- gRPC --> PL["Plugins<br/>one process each"]
   PL -- api ops --> CLOUD["Cloud APIs<br/>OpenStack and others"]
@@ -81,7 +81,7 @@ The engine is *eager and imperative*: there is no separate planning pass that bu
 
 ## 3. The scripting language
 
-Tachyon programs are standard Starlark (via `go.starlark.net`) with a Tachyon-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
+Quarterback programs are standard Starlark (via `go.starlark.net`) with a Quarterback-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
 
 ### Why no new keywords
 
@@ -102,7 +102,7 @@ Termination is structural, then enforced by budget:
 | Per-operation deadline (default 10 min, overridable per call) | Hung remote commands |
 | Run deadline (`--timeout`, default 4 h) | A run that never finishes |
 
-Anything that looks like it needs an unbounded loop ("wait until the VM answers SSH") is a bounded builtin: `retry(fn, attempts=, delay=, backoff=)` and `wait_for(host, condition=, timeout=)`. The bound is always visible at the call site.
+Anything that looks like it needs an unbounded loop ("wait until the VM answers SSH") is a bounded builtin: `retry(fn, attempts=, delay=, backoff=)` and `wait_for(host, condition=, timeout=)`. The bound is always visible at the call site, and no flag re-enables while loops: termination stays structural.
 
 ### Determinism
 
@@ -114,9 +114,11 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 | Form | Resolves to |
 | --- | --- |
-| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `tachyon.lock`) |
+| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `quarterback.lock`) |
 | `load("@std//net.star", "cidr")` | The standard library embedded in the binary |
 | `load("@op//pkg", "pkg")` | The operation namespace `pkg` exported by a plugin |
+
+Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `quarterback mod lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `quarterback mod vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
 Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state.
 
@@ -149,7 +151,7 @@ def main(ctx):
 
 ## 4. Types and values
 
-Starlark is dynamically typed; Tachyon adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
+Starlark is dynamically typed; Quarterback adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
 
 ### Engine types
 
@@ -169,6 +171,8 @@ Starlark is dynamically typed; Tachyon adds a small set of engine types and chec
 
 Operation inputs and outputs are *records*: structs whose fields are declared by the plugin manifest (section 9). Schema field types are `bool`, `int`, `float`, `string`, `bytes`, `list[T]`, `map[string,T]`, `enum{...}`, `record{...}`, `optional[T]`, `secret`, `path` (target-side path, normalised) and `duration` (`"30s"`). Programs can declare their own records with `record("Endpoint", host = "string", port = "int")` to validate data they pass between their own functions.
 
+Typing stops at these boundaries: operation inputs and outputs, `PARAMS`, and values built with `record()`. User functions are neither annotated nor type-checked (Starlark has no syntax for it); a value of the wrong shape fails at the next boundary it crosses, with the field path in the error.
+
 Validation rules:
 
 - Unknown argument names are an error.
@@ -184,13 +188,15 @@ When a value crosses into a concurrent task (the body passed to `parallel` or `s
 
 A `Secret` is resolved by the engine at the moment it is sent to a plugin field typed `secret`, never earlier. The resolved bytes are registered with the redactor, which masks them in every event, log line, diff and error message. Plugins receive secrets in a dedicated gRPC field and must not echo them; scriptlets receive them on stdin or via a file descriptor, never in argv or the environment.
 
+A secret reference names its backend: `env:` and `file:` are built in; `vault:` (Vault and OpenBao, KV and dynamic secrets) and `sops:` (SOPS-encrypted files in the project) are first-party plugins implementing a `SecretSource` gRPC service. Whatever the backend, the engine performs the resolution and registers the value with the redactor; operation plugins only ever receive resolved values in fields typed `secret`.
+
 ## 5. Inventory
 
 The inventory is an immutable value built before `main` runs and passed in as `ctx.inventory`. Programs select from it explicitly; nothing runs against "all hosts" unless the program says so.
 
 ### Sources
 
-An inventory is assembled from one or more sources listed on the command line or in `tachyon.toml`, merged in order:
+An inventory is assembled from one or more sources listed on the command line or in `quarterback.toml`, merged in order:
 
 | Source | Format | Notes |
 | --- | --- | --- |
@@ -201,7 +207,7 @@ An inventory is assembled from one or more sources listed on the command line or
 Example static inventory:
 
 ```python
-defaults = struct(user = "tachyon", become = "sudo")
+defaults = struct(user = "quarterback", become = "sudo")
 
 group("web", vars = {"env": "prod", "http_port": 80})
 group("db",  vars = {"env": "prod"})
@@ -218,7 +224,7 @@ A host's `vars` are computed once, at inventory build time:
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, inventory build **fails** and names both groups. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `tachyon inventory show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, inventory build **fails** and names both groups. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
@@ -276,7 +282,9 @@ r = pkg.package(h, name = "nginx", version = ctx.params.nginx_version, state = "
 3. **Apply** — only if mode is `apply` and `changed` is true. The plugin makes the change and returns the output record.
 4. **Validate** the output against the output schema; redact secrets; emit events.
 
-Plugins may merge check and apply into one round trip when they can do so safely (manifest flag `fused_check`), but must still report `changed` and `diff` accurately. In `check` mode, an operation returns a `Result` with `out` populated from the predicted state where the plugin can predict it, and fields marked `known_after_apply` set to `None`.
+Plugins may merge check and apply into one round trip when they can do so safely (manifest flag `fused_check`), but must still report `changed` and `diff` accurately.
+
+In `check` mode, output fields the plugin cannot predict (marked `known_after_apply`, such as a new VM’s address) hold an **Unknown** value. Unknown flows through the program like any value: strings formatted from it, and records or collections that contain it, are Unknown too. An operation called with an Unknown argument is not sent to its plugin; its result reports *would run, inputs unknown* with `skipped = True`, and its own outputs are Unknown. A check run therefore shows everything downstream of a resource that does not exist yet, instead of stopping at it. Branching on an Unknown (`if`, comparison, `len`) is an error naming the field it came from; `is_known(v)` lets a program test for it explicitly.
 
 ### Idempotency contract
 
@@ -392,9 +400,9 @@ def main(ctx):
     serial(changed, lambda h: service.restart(h, name = "app"), batch = "50%")
 ```
 
-### Ansible concepts and their Tachyon equivalent
+### Ansible concepts and their Quarterback equivalent
 
-| Ansible | Tachyon | What becomes explicit |
+| Ansible | Quarterback | What becomes explicit |
 | --- | --- | --- |
 | `hosts:` on a play | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
 | `register:` | Assignment: `r = op(...)` | The variable's scope is the Starlark scope |
@@ -406,8 +414,8 @@ def main(ctx):
 | `delegate_to` | Call the operation with a different `Host` | Which host acts |
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
-| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `tachyon inventory show` |
-| Tags | Several entry points: `tachyon run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `quarterback inventory show` |
+| Tags | Several entry points: `quarterback run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -430,9 +438,9 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Handshake and discovery
 
-- Handshake: `go-plugin` magic cookie `TACHYON_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
-- Location: `$XDG_DATA_HOME/tachyon/plugins/<name>/<version>/<os>_<arch>/`.
-- `tachyon.lock` pins every plugin by name, version and SHA-256 of the binary. The engine refuses to start an unpinned or mismatched plugin. `tachyon plugin install` and `tachyon plugin lock` manage the file.
+- Handshake: `go-plugin` magic cookie `QUARTERBACK_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
+- Location: `$XDG_DATA_HOME/quarterback/plugins/<name>/<version>/<os>_<arch>/`.
+- `quarterback.lock` pins every plugin by name, version and SHA-256 of the binary. The engine refuses to start an unpinned or mismatched plugin. `quarterback plugin install` and `quarterback plugin lock` manage the file.
 - A namespace may be provided by exactly one plugin; a collision fails at startup.
 
 ### gRPC services
@@ -446,7 +454,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Manifest
 
-`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `tachyon doc pkg.package` renders it; the LSP integration uses it for completion and type hints.
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `quarterback doc pkg.package` renders it; the LSP integration uses it for completion and type hints.
 
 ### Values on the wire
 
@@ -468,12 +476,12 @@ Consequences: plugins never see SSH keys, passwords or `sudo` credentials; every
 
 ```go
 type PackageIn struct {
-    Name    string `tachyon:"name,required"`
-    Version string `tachyon:"version"`
-    State   string `tachyon:"state,enum=present|absent|latest,default=present"`
+    Name    string `quarterback:"name,required"`
+    Version string `quarterback:"version"`
+    State   string `quarterback:"state,enum=present|absent|latest,default=present"`
 }
 type PackageOut struct {
-    InstalledVersion string `tachyon:"installed_version,known_after_apply"`
+    InstalledVersion string `quarterback:"installed_version,known_after_apply"`
 }
 
 var Package = sdk.TargetOp[PackageIn, PackageOut]{
@@ -510,37 +518,37 @@ The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptle
 Every scriptlet runs as:
 
 ```sh
-exec /bin/sh -s -- <args...>        # stdin: preamble + tylib + scriptlet
+exec /bin/sh -s -- <args...>        # stdin: preamble + qblib + scriptlet
 ```
 
 The script never appears in argv (no leaks via `ps`, no quoting hazards, no length limits). The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
 
-**Privilege escalation.** With passwordless `sudo`/`doas`, the command becomes `sudo -n -- /bin/sh -s`. When a password is required, stdin is needed for the password, so the engine first writes the script to a `0700` temporary file in the login user's private temp directory, runs `sudo -S -p '' -- /bin/sh <file>`, sends the password on stdin, and removes the file in a trap. The password comes from the secret store and is redacted.
+**Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per inventory group with `become_password = secret(...)`. Since stdin then carries the password, the engine writes the script to a `0700` temporary file in the login user's private temp directory, runs `sudo -S -p '' -- /bin/sh <file>`, sends the password on stdin, and removes the file in a trap. The password comes from the secret store and is redacted.
 
-### tylib: the shim library
+### qblib: the shim library
 
-`tylib` is a POSIX `sh` function library (target size under 32 KiB) sent ahead of every scriptlet. It gives plugins one vocabulary across distributions:
+`qblib` is a POSIX `sh` function library (target size under 32 KiB) sent ahead of every scriptlet. It gives plugins one vocabulary across distributions:
 
 | Function | Preferred | Fallbacks |
 | --- | --- | --- |
-| `ty_have cmd` | `command -v` | — |
-| `ty_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
-| `ty_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
-| `ty_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
-| `ty_write_atomic path mode` | temp file + `mv` in the same directory | — |
-| `ty_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
-| `ty_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
-| `ty_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
-| `ty_emit`, `ty_changed`, `ty_diff`, `ty_fail` | protocol output (below) | — |
+| `qb_have cmd` | `command -v` | — |
+| `qb_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
+| `qb_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
+| `qb_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
+| `qb_write_atomic path mode` | temp file + `mv` in the same directory | — |
+| `qb_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
+| `qb_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
+| `qb_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
+| `qb_emit`, `qb_changed`, `qb_diff`, `qb_fail` | protocol output (below) | — |
 
-Feature tests run once per host per run (a single probe scriptlet returning all features), are cached in the engine, and are visible to plugins through `Executor.Features`. `tylib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
+Feature tests run once per host per run (a single probe scriptlet returning all features), are cached in the engine, and are visible to plugins through `Executor.Features`. `qblib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
 
 ### Result protocol
 
 Scriptlets report structured results on stdout as framed records, so arbitrary command output cannot be confused with results:
 
 ```
-@@TY:<nonce> <type> <key> <byte-length>\n<value>\n
+@@QB:<nonce> <type> <key> <byte-length>\n<value>\n
 ```
 
 `<nonce>` is random per invocation; `<type>` is `out`, `changed`, `diff`, `log`, `warn` or `fail`; byte length is exact because the preamble forces `LC_ALL=C`. Any stdout outside records and all stderr are captured as raw output (size-capped, default 1 MiB, with truncation flagged). Exit codes: `0` success, `1` failure, `3` missing tool, `4` precondition failed, others unexpected.
@@ -550,17 +558,27 @@ Example scriptlet fragment of a `file.content` check:
 ```sh
 dest=$1 want_sum=$2
 if [ -f "$dest" ]; then
-  have_sum=$(ty_sha256 "$dest")
-  [ "$have_sum" = "$want_sum" ] || ty_changed true
+  have_sum=$(qb_sha256 "$dest")
+  [ "$have_sum" = "$want_sum" ] || qb_changed true
 else
-  ty_changed true
+  qb_changed true
 fi
-ty_emit out sha256 "${have_sum:-}"
+qb_emit out sha256 "${have_sum:-}"
 ```
 
 ### File transfer
 
 `Put` streams content over an SSH channel into `cat > tmp` and renames atomically after verifying the checksum, so neither `scp` nor `sftp` is required. If `sftp-server` is available and the file is large (default > 8 MiB), SFTP is used for throughput. Unchanged files (same checksum, mode, owner) are not transferred.
+
+### Host lease
+
+Before its first operation on a host, a run takes a lease there, so that two controllers never configure the same host at once.
+
+- **Mechanism:** a directory created atomically with `mkdir` at `/tmp/.quarterback-lease`, holding the run ID, the controller’s identity and an expiry (default 10 minutes).
+- **Conflict:** a run that finds a live lease fails that host with `kind = "host_leased"`, naming the holder; the host counts against `max_fail` like any failure.
+- **Expiry:** the run renews its leases while it works; an expired lease (a crashed controller) is taken over and reported as a warning event.
+- **Cleanup:** leases are removed when the run ends, so nothing stays on the target.
+- **Opt-out:** `--no-lease` skips the mechanism for hosts the operator knows to be exclusive.
 
 ## 11. Output
 
@@ -578,7 +596,7 @@ Each unit of concurrent work has a stable, hierarchical task ID derived from the
 | `inventory.built` | host count, groups, sources, runtime-created hosts (later) |
 | `task.start` / `task.end` | task ID, parent, call site, host set size, failure policy, outcome counts |
 | `op.start` / `op.end` | task ID, host, `namespace.name`, redacted arguments, `changed`, `skipped`, `diff`, typed `out`, error, duration |
-| `exec` | host, plugin, scriptlet name and hash, `tylib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
+| `exec` | host, plugin, scriptlet name and hash, `qblib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
 | `log` / `warn` | from `log.*` in Starlark, from plugins (`Events.Emit`) or from scriptlet `log`/`warn` records |
 | `run.end` | totals per host (ok, changed, failed, skipped, unreachable), duration, exit code, `main` return value |
 
@@ -596,11 +614,13 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 ### Run record
 
-Each run writes `.tachyon/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `tylib` used. `tachyon show <run_id>` re-renders a past run; `tachyon diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+Each run writes `.quarterback/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `qblib` used. `quarterback show <run_id>` re-renders a past run; `quarterback diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+
+Runs are not resumable. An interrupted run is run again from the start: idempotent operations converge, and `quarterback check` shows beforehand what is left to do. Guarding non-idempotent steps (`cmd.run`, restarts) against repetition is the program’s job, typically by testing state first.
 
 ### Program output
 
-Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Tachyon run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
+Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Quarterback run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
 
 ### Redaction
 
@@ -622,8 +642,8 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 
 ```
 site/
-  tachyon.toml          # inventory sources, defaults (forks, timeouts), secret backends
-  tachyon.lock          # pinned plugins (name, version, sha256) and module hashes
+  quarterback.toml          # inventory sources, defaults (forks, timeouts), secret backends
+  quarterback.lock          # pinned plugins (name, version, sha256) and module hashes
   inventory.star
   site.star           # entry module: PARAMS, main(), other entry points
   lib/
@@ -635,14 +655,14 @@ site/
 
 | Command | Purpose |
 | --- | --- |
-| `tachyon run site.star[:entry] -p key=val --limit expr [--check]` | Execute a program (default entry `main`) |
-| `tachyon check site.star ...` | Alias for `run --check` |
-| `tachyon lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
-| `tachyon inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
-| `tachyon doc [namespace[.op]]` | Operation reference from plugin manifests |
-| `tachyon plugin install / lock / list` | Manage plugins and `tachyon.lock` |
-| `tachyon show <run_id>` / `tachyon diff <a> <b>` | Inspect run records |
-| `tachyon test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `quarterback run site.star[:entry] -p key=val --limit expr [--check]` | Execute a program (default entry `main`) |
+| `quarterback check site.star ...` | Alias for `run --check` |
+| `quarterback lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `quarterback inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
+| `quarterback doc [namespace[.op]]` | Operation reference from plugin manifests |
+| `quarterback plugin install / lock / list` | Manage plugins and `quarterback.lock` |
+| `quarterback show <run_id>` / `quarterback diff <a> <b>` | Inspect run records |
+| `quarterback test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
 
 ### Worked example: provision, configure, roll out
 
@@ -691,14 +711,57 @@ def main(ctx):
 
 Every input, fan-out, batch size, failure tolerance and output is on the page; there is no hidden state between the provisioning stage and the rollout.
 
-## 13. Open questions
+## 13. Decisions and open questions
 
-- [ ] **Name.** Renamed from the placeholder "Cylon" to "Tachyon"; check trademark conflicts before any public release.
-- [ ] **`while` behind a flag?** Keep it permanently off, or allow `--allow-while` for advanced users with the step budget as the only guard.
-- [ ] **Check-mode fidelity.** How to represent "value known after apply" when later operations depend on it (Terraform-style unknowns vs skipping dependent calls).
-- [ ] **Concurrent runs.** Should the engine take a per-host lease (e.g. a lock file on the target via `mkdir`) to prevent two controllers configuring the same host?
-- [ ] **Module registry.** Git-based `load("@git//...")` with hashes in `tachyon.lock`, or vendoring only.
-- [ ] **Secret backends for v1.** Vault/OpenBao, environment, file, SOPS — which are built in versus plugins.
-- [ ] **Interrupted runs.** Whether to offer `tachyon resume <run_id>` using the run record, or keep runs strictly re-executable from scratch.
-- [ ] **Static typing.** Add optional type annotations to user functions (Starlark has no syntax for them) via docstring conventions checked by `tachyon lint`, or leave typing at operation boundaries only.
-- [ ] **sudo password path.** Confirm the temp-file approach meets the organisation's hardening baseline, or require `NOPASSWD` for a dedicated automation user.
+Decided on Dec 18, 2026:
+
+| Question | Decision | Section |
+| --- | --- | --- |
+| Name | Quarterback (was Cylon, then Tachyon, which clashes with 1E’s Tachyon endpoint platform) | throughout |
+| `while` behind a flag | Never; `retry()` and `wait_for()` cover polling | 3 |
+| Module registry | Git, pinned to commit hashes in the lockfile; vendoring optional | 3 |
+| Static typing | At boundaries only: operations, `PARAMS`, `record()` | 4 |
+| Secret backends | `env` and `file` built in; Vault/OpenBao and SOPS as first-party plugins | 4 |
+| Check-mode fidelity | Unknown values propagate; calls with Unknown inputs are skipped and reported | 6 |
+| sudo password | Passwordless scoped sudo by default; password mode opt-in per group | 10 |
+| Concurrent runs | Per-host lease on the target; `--no-lease` to opt out | 10 |
+| Interrupted runs | No resume; run again, with `check` to see what is left | 11 |
+
+Still open:
+
+- [ ] **Trademark.** Confirm “Quarterback” is free for a public release.
+- [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 14, and how the controller is authorised to request SVIDs.
+- [ ] **Lease takeover.** `/tmp` is sticky, so only the lease owner or root can take over an expired lease: accept that, or take leases through `become`.
+
+## 14. Workload identity (proposed)
+
+*Status: proposal, not part of v1 until the open question in section 13 is settled.*
+
+Each operation could run with a short-lived SPIFFE identity for the pair (program, host), so that what a scriptlet may fetch or call depends on which program is configuring which host, not on a shared automation account. Targets stay agentless: the controller obtains the identity and hands it to the scriptlet.
+
+### Identity
+
+`spiffe://<trust-domain>/quarterback/<program-sha256>/<host>`, with selectors `quarterback:program:<sha256>` (the entry module and its locked `load()` graph), `quarterback:host:<name>`, `quarterback:run:<run_id>` and `quarterback:op:<namespace.name>`. SPIRE registration entries decide which (program, host) pairs exist, so authorisation lives in SPIRE, not in the program.
+
+### Flow
+
+1. The controller runs next to a SPIRE agent and obtains SVIDs on behalf of its tasks, either through SPIRE’s Delegated Identity API or a custom workload attestor that reports the selectors above.
+2. Before an operation whose manifest declares `wants_identity`, the engine requests a JWT-SVID (audience set by the operation) or an X.509-SVID with a TTL no longer than the operation’s deadline.
+3. The SVID reaches the scriptlet on stdin, like a secret: never in argv, the environment or on disk, and redacted in every event.
+4. The scriptlet presents it to OpenBao/Vault (JWT auth), ligo or another service, which grants only what that (program, host) pair is entitled to.
+
+### Threat model
+
+| Threat | Mitigation | Residual risk |
+| --- | --- | --- |
+| Compromised controller claims any program | Program hash is attested by the controller alone; SPIRE entries limit the pairs it can request | A compromised controller can still act as any registered program: protect it like a CA |
+| Controller requests an SVID for a host it is not configuring | Host selector must match a host known to SPIRE through node attestation (lxd-spiffe, openstack-spiffe) | Hosts without node attestation get weaker guarantees; refuse or flag them |
+| SVID stolen on the target | Short TTL, audience-bound JWTs, stdin only, nothing written to disk | Root on the target can read process memory during the operation |
+| Replay of an SVID by another program | Audience per operation, TTL within the deadline, run ID selector | Window equal to the TTL |
+| Program changed after registration | Hash covers the locked module graph; a changed program gets a different ID and no entry | Registration process must review program changes |
+
+### Open points
+
+- Delegated Identity API or custom attestor on the controller.
+- Whether the host part should come from the target’s own node attestation instead of the controller’s claim, for targets that run a SPIRE agent.
+- How entries are created: by hand, by `quarterback` from the inventory, or by ligo.

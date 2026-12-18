@@ -4,7 +4,7 @@
 
 version: 2
 
-project_name: tachyon
+project_name: quarterback
 
 env:
   - CGO_ENABLED=0
@@ -16,9 +16,9 @@ before:
     - go generate ./...
 
 builds:
-  - id: tachyon
-    binary: tachyon
-    main: ./cmd/tachyon
+  - id: quarterback
+    binary: quarterback
+    main: ./cmd/quarterback
     goos:
       - linux
       - windows
@@ -62,7 +62,7 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: tachyon
+  - id: quarterback
     formats:
       - tar.gz
     name_template: >-
@@ -83,12 +83,12 @@ archives:
           - zip
 
 nfpms:
-  - id: tachyon
-    package_name: tachyon
-    homepage: "https://github.com/dihedron/tachyon"
+  - id: quarterback
+    package_name: quarterback
+    homepage: "https://github.com/dihedron/quarterback"
     maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
     description: |
-      Tachyon is an agentless automation engine: programs written in
+      Quarterback is an agentless automation engine: programs written in
       Starlark drive operations, provided by plugins, against hosts
       reached over SSH with nothing but a POSIX shell.
     vendor: "Andrea Funtò"
@@ -98,7 +98,7 @@ nfpms:
       - deb
       - apk
     ids:
-      - tachyon
+      - quarterback
     scripts:
       postinstall: ./packaging/postinstall.sh
     epoch: "1"

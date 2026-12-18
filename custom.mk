@@ -86,6 +86,6 @@ secrets: scanners ## scan the history and the working tree for secrets with gitl
 vuln: ## check go.mod and the code for known vulnerabilities with govulncheck (run before every commit)
 	@# both always run: a finding in one must not hide the other
 	@rc=0; \
-	go run golang.org/x/vuln/cmd/govulncheck@latest -C cmd/tachyon -scan module || rc=1; \
+	go run golang.org/x/vuln/cmd/govulncheck@latest -C cmd/quarterback -scan module || rc=1; \
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./... || rc=1; \
 	exit $$rc

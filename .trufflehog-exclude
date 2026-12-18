@@ -3,5 +3,5 @@
 ^/repo/dist/
 ^/repo/build/
 ^/repo/\.git/
-^/repo/\.tachyon/
+^/repo/\.quarterback/
 ^/repo/coverage\.txt$

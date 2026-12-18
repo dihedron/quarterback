@@ -1,4 +1,4 @@
-module github.com/dihedron/tachyon
+module github.com/dihedron/quarterback
 
 go 1.27.5
 

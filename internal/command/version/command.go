@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/dihedron/tachyon/pkg/metadata"
-	"github.com/dihedron/tachyon/pkg/semver"
+	"github.com/dihedron/quarterback/pkg/metadata"
+	"github.com/dihedron/quarterback/pkg/semver"
 )
 
 // Version is the command that prints information about the application

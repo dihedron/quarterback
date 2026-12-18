@@ -4,7 +4,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/dihedron/tachyon/internal/command"
+	"github.com/dihedron/quarterback/internal/command"
 	"github.com/jessevdk/go-flags"
 )
 
