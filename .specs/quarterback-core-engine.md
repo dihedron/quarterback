@@ -616,7 +616,7 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 Each run writes `.quarterback/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `qblib` used. `quarterback show <run_id>` re-renders a past run; `quarterback diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
 
-Runs are not resumable. An interrupted run is run again from the start: idempotent operations converge, and `quarterback check` shows beforehand what is left to do. Guarding non-idempotent steps (`cmd.run`, restarts) against repetition is the program’s job, typically by testing state first.
+Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `quarterback check` shows beforehand what is left to do.
 
 ### Program output
 
@@ -636,7 +636,83 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 | `3` | Usage, configuration, lockfile, plugin or schema error before execution |
 | `4` | Aborted: run deadline, step budget, or interrupt |
 
-## 12. CLI, project layout and a worked example
+## 12. Durable execution
+
+Durable execution is optional and chosen by configuration: the same engine runs with no state store (the default), with a SQLite file, or with PostgreSQL. Only the last two can resume an interrupted run; nothing else about a run differs between them.
+
+### Tiers
+
+| State store | Selected by | Resume | Controllers | Suits |
+| --- | --- | --- | --- | --- |
+| None (default) | nothing, or `--state none` | No: run again | Any number, no shared state | Laptops, CI, one-off runs |
+| SQLite file | `--state sqlite:.quarterback/state.db` | Yes, on the controller that holds the file | One process per file (single writer) | A team’s controller, small sites |
+| PostgreSQL | `--state postgres://...` | Yes, from any controller that reaches the database | Several, sharing one database | Enterprise, high availability (for example Patroni with a synchronous standby) |
+
+Scaling up is a configuration change between runs: point `state.url` at the next tier and the next run uses it. Runs in flight are not migrated between stores.
+
+### Configuration
+
+```toml
+# quarterback.toml
+[state]
+# unset, or "none": no durable execution
+url = "sqlite:.quarterback/state.db"
+# url = "postgres://quarterback@db.example.org/quarterback?sslmode=verify-full"
+password = "vault:kv/quarterback/state#password"  # a secret reference, never inside the URL
+key      = "vault:kv/quarterback/state#key"       # seals step results (see Threat model)
+```
+
+`--state URL` overrides `state.url` for one run, and `--state none` turns durability off whatever the file says. The run header and `run.start` event name the tier in use.
+
+### One code path
+
+The scheduler and the operation layer never call DBOS directly. They call one internal interface with two implementations:
+
+```go
+type Durability interface {
+    Run(ctx context.Context, run RunSpec, main func(context.Context) (Value, error)) (Value, error)
+    Task(ctx context.Context, taskID string, body func(context.Context) (Value, error)) (Value, error)
+    Step(ctx context.Context, key StepKey, call func(context.Context) (Result, error)) (Result, error)
+}
+```
+
+- **direct** (no store) calls each function as it comes.
+- **dbos** wraps them in DBOS Transact for Go, whose system database is the SQLite file or the PostgreSQL database of `state.url`. The SQLite driver is pure Go, so the binary stays static.
+
+The engine’s test suite runs against both implementations, and against both DBOS databases, so behaviour other than resuming cannot drift apart.
+
+### How a run maps onto DBOS
+
+| Quarterback | DBOS | Identity |
+| --- | --- | --- |
+| A run | Workflow | Run ID |
+| A `parallel`, `serial` or `spawn` body | Child workflow | Run ID + task ID (section 11), so goroutine scheduling never changes the numbering |
+| An operation call | Step, its `Result` checkpointed | Task ID + position of the call within the task |
+| Secret resolution | Not a step: resolved again on resume | Secrets cannot be printed or compared, so a new value cannot change the program’s path |
+
+Every operation is a step, idempotent or not: replay must return the recorded result, because a fresh result could send the program down a different path. Check runs are never durable, since they change nothing.
+
+### Resume
+
+`quarterback resume <run_id>` (a process command) continues an interrupted run:
+
+1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, inventory snapshot, plugin lockfile, `qblib`) must match the current ones; otherwise resume refuses and names what changed.
+2. **Leases.** The run takes its host leases again; a lease held under its own run ID counts as its own (section 10).
+3. **Replay.** The program runs from the start; completed steps return their recorded results without touching the hosts.
+4. **The step in flight** at the crash runs again. Every step receives an idempotency key (run ID + task ID + position), which `api` plugins pass to their remote API where it supports one. An operation declared `idempotent: false` and not `resume_safe` is not re-run blindly: resume stops before it and needs `--rerun-inflight` to go on.
+
+Without a state store, `resume` refuses and points to `--state`. Automatic takeover of a crashed controller’s runs by another controller is not part of v1: an operator resumes the run from any controller that reaches the PostgreSQL database.
+
+### Threat model
+
+| Threat | Mitigation |
+| --- | --- |
+| Step results in the database disclose data (generated keys, addresses) | Fields typed `secret` are sealed with `state.key` before they are stored; the SQLite file is created `0600`; PostgreSQL requires TLS with `verify-full` and a role limited to the Quarterback schema |
+| A tampered row changes what replay returns | Each stored result carries an HMAC under `state.key`; a row that fails it stops the resume |
+| Two controllers write one SQLite file | DBOS opens it for one process; the host lease still guards the targets |
+| A DBOS upgrade changes recovery semantics | DBOS is pinned; the behaviours the design relies on are listed and checked by a regression suite on every upgrade |
+
+## 13. CLI, project layout and a worked example
 
 ### Project layout
 
@@ -662,6 +738,7 @@ site/
 | `quarterback doc [namespace[.op]]` | Operation reference from plugin manifests |
 | `quarterback plugin install / lock / list` | Manage plugins and `quarterback.lock` |
 | `quarterback show <run_id>` / `quarterback diff <a> <b>` | Inspect run records |
+| `quarterback resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12) |
 | `quarterback test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
 
 ### Worked example: provision, configure, roll out
@@ -711,7 +788,7 @@ def main(ctx):
 
 Every input, fan-out, batch size, failure tolerance and output is on the page; there is no hidden state between the provisioning stage and the rollout.
 
-## 13. Decisions and open questions
+## 14. Decisions and open questions
 
 Decided on Dec 18, 2026:
 
@@ -725,17 +802,17 @@ Decided on Dec 18, 2026:
 | Check-mode fidelity | Unknown values propagate; calls with Unknown inputs are skipped and reported | 6 |
 | sudo password | Passwordless scoped sudo by default; password mode opt-in per group | 10 |
 | Concurrent runs | Per-host lease on the target; `--no-lease` to opt out | 10 |
-| Interrupted runs | No resume; run again, with `check` to see what is left | 11 |
+| Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
 
 Still open:
 
 - [ ] **Trademark.** Confirm “Quarterback” is free for a public release.
-- [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 14, and how the controller is authorised to request SVIDs.
+- [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 15, and how the controller is authorised to request SVIDs.
 - [ ] **Lease takeover.** `/tmp` is sticky, so only the lease owner or root can take over an expired lease: accept that, or take leases through `become`.
 
-## 14. Workload identity (proposed)
+## 15. Workload identity (proposed)
 
-*Status: proposal, not part of v1 until the open question in section 13 is settled.*
+*Status: proposal, not part of v1 until the open question in section 14 is settled.*
 
 Each operation could run with a short-lived SPIFFE identity for the pair (program, host), so that what a scriptlet may fetch or call depends on which program is configuring which host, not on a shared automation account. Targets stay agentless: the controller obtains the identity and hands it to the scriptlet.
 
