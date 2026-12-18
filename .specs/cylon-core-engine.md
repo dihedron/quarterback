@@ -1,0 +1,704 @@
+# Cylon — Core Engine Specification (Draft)
+
+Oct 24, 2026 · @Andrea Funtò
+
+## 1. Purpose and principles
+
+Cylon is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
+
+### Goals
+
+- **Explicit data flow.** Every value an operation uses arrives as an argument; every value it produces is a return value. No global fact cache, no variable precedence ladder, no implicit `register`.
+- **Explicit concurrency.** Fan-out across hosts, batching, ordering and joins are language primitives with visible failure policies.
+- **Minimal target footprint.** A target needs `sshd` and a POSIX `sh`. Anything richer (`bash`, `python3`, `systemctl`, `curl`) is detected and used opportunistically, never required.
+- **Guaranteed termination.** A program cannot loop forever; operations have deadlines; a run has a global budget.
+- **Typed boundaries.** Operations declare input and output schemas; mismatches fail at call time with a precise message, before anything touches a target.
+- **Extensibility through plugins.** The core ships with no domain knowledge beyond a small standard library; packages, files, services, OpenStack, etc. are plugins (HashiCorp `go-plugin`, gRPC).
+- **Machine-readable output first.** Every run produces a structured event stream; human rendering is a view on it.
+
+### Non-goals (v1)
+
+- A target-side agent or daemon.
+- A pull mode or a long-running convergence server.
+- Windows targets (the transport abstraction leaves room for WinRM later).
+- Full Turing completeness: unbounded loops and recursion are deliberately excluded.
+- Compatibility with Ansible playbooks or roles.
+
+### Design principles
+
+1. **Programs are plans, operations are effects.** Starlark code computes *what* to do; only operations touch the world, and only through the engine.
+2. **One host, one value.** A `Host` is a value you pass around, not an ambient context. An operation always names the host it acts on.
+3. **Values crossing a concurrency boundary are frozen.** This is Starlark's native immutability model, reused as the safety rule for parallelism.
+4. **Fail loudly, recover deliberately.** Errors abort by default; recovery is an explicit `attempt()` with a typed outcome.
+5. **Same program, two modes.** Every operation supports `check` (predict, no change) and `apply`; the program does not branch on mode.
+
+## 2. Architecture
+
+A single Go binary (`cylon`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
+
+| Component | Responsibility |
+| --- | --- |
+| Loader | Resolves `load()` paths, verifies module hashes against the lockfile, caches compiled modules |
+| Starlark runtime | Executes the program; one Starlark thread per logical task; enforces step budgets |
+| Scheduler | Implements `parallel`, `serial`, `spawn`/`join`; owns per-host concurrency limits and failure policies |
+| Operation registry | Maps `namespace.name` to a plugin operation and its schemas; validates arguments and results |
+| Plugin host | Starts, handshakes, health-checks and stops plugins (`go-plugin`, gRPC); hosts the Executor callback service |
+| Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `cylib` shim bootstrap |
+| Inventory | Builds the immutable host graph from static files and inventory plugins |
+| Event bus | Ordered, structured events; feeds renderers, the run record and external sinks |
+| Secret store | Resolves secret references lazily; tracks secret values for redaction |
+
+**The engine owns SSH; plugins reach hosts only through it.**
+
+```mermaid
+flowchart LR
+  subgraph C["cylon controller (one Go binary)"]
+    INV["Inventory<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
+    RT --> SCH["Scheduler<br/>parallel, serial, spawn, join"]
+    SCH --> REG["Operation registry<br/>typed schema checks"]
+    REG --> PH["Plugin host<br/>go-plugin over gRPC"]
+    EB["Event bus<br/>ordered structured events"]
+    TR["SSH transport<br/>SSH pool, become, cylib"]
+  end
+  PH -- gRPC --> PL["Plugins<br/>one process each"]
+  PL -- api ops --> CLOUD["Cloud APIs<br/>OpenStack and others"]
+  PL -- Executor callback --> TR
+  TR -- "SSH, sh -s" --> TGT["Targets<br/>sshd + POSIX sh only"]
+  EB --> SINKS["Sinks<br/>terminal, JSONL, record, OTel"]
+```
+
+Operation calls flow down from the program to the plugins; target-side work comes back through the Executor callback, so every command on a host passes through the engine's transport.
+
+### Run lifecycle
+
+1. **Resolve.** Parse the CLI, load the config and lockfile, start the plugins named in the lockfile, collect their manifests into the operation registry.
+2. **Build inventory.** Evaluate inventory sources into a frozen `Inventory` value.
+3. **Load program.** Compile the entry module and its `load()` graph; freeze module globals.
+4. **Execute.** Call `main(ctx)`; the scheduler runs operations as the program reaches them.
+5. **Finish.** Emit the summary, write the run record, stop plugins, close connections. Exit code reflects the outcome (section 11).
+
+The engine is *eager and imperative*: there is no separate planning pass that builds a DAG ahead of time. A plan-style preview is obtained by running in `check` mode, in which operations report predicted changes without making them.
+
+## 3. The scripting language
+
+Cylon programs are standard Starlark (via `go.starlark.net`) with a Cylon-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
+
+### Why no new keywords
+
+- `go.starlark.net` has no extension hooks in its parser; a fork would have to be maintained forever.
+- Nested `def` plus closures already give block-like syntax: a `parallel(hosts, body)` call reads like a block and makes the per-host scope explicit.
+- Starlark has no `with` statement, so a scope-style keyword would be the one construct users could not look up in the Starlark spec.
+
+### Termination guarantees
+
+Termination is structural, then enforced by budget:
+
+| Mechanism | What it prevents |
+| --- | --- |
+| `while` disabled (`resolve.AllowWhile = false`, the default) | Unbounded loops |
+| Recursion disabled (`resolve.AllowRecursion = false`, the default) | Unbounded call depth |
+| `for` only over finite values (lists, dicts, tuples, `range`) | Infinite iteration |
+| `thread.SetMaxExecutionSteps` per Starlark thread (default 10 million) | Pathological but finite computation, e.g. `range(10**12)` |
+| Per-operation deadline (default 10 min, overridable per call) | Hung remote commands |
+| Run deadline (`--timeout`, default 4 h) | A run that never finishes |
+
+Anything that looks like it needs an unbounded loop ("wait until the VM answers SSH") is a bounded builtin: `retry(fn, attempts=, delay=, backoff=)` and `wait_for(host, condition=, timeout=)`. The bound is always visible at the call site.
+
+### Determinism
+
+The program has no access to wall-clock time, randomness, environment variables or the local filesystem except through `ctx` (section 4) and declared operations. Given the same inventory, parameters and operation results, a program takes the same path. This makes `check` runs meaningful and run records replayable.
+
+### Modules
+
+Modules use Starlark's native `load()`. Three path forms exist:
+
+| Form | Resolves to |
+| --- | --- |
+| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `cylon.lock`) |
+| `load("@std//net.star", "cidr")` | The standard library embedded in the binary |
+| `load("@op//pkg", "pkg")` | The operation namespace `pkg` exported by a plugin |
+
+Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state.
+
+### Entry point and parameters
+
+The entry module declares its parameters and a `main` function:
+
+```python
+load("@op//pkg", "pkg")
+
+PARAMS = params(
+    env = param.string(enum = ["staging", "prod"], default = "staging"),
+    nginx_version = param.string(default = "1.26"),
+)
+
+def main(ctx):
+    web = ctx.inventory.select("group:web and var:env == " + repr(ctx.params.env))
+    ...
+```
+
+`ctx.params` is a frozen struct validated against `PARAMS` before `main` runs. Unknown `-p key=value` arguments are an error, not silently ignored.
+
+### Builtins (summary)
+
+- **Data:** `struct`, `record` (typed struct with schema), `json.encode/decode`, `yaml.decode` (read-only), `template.render` (text/template with explicit data, no ambient variables).
+- **Control:** `parallel`, `serial`, `spawn`, `join`, `attempt`, `retry`, `wait_for` (section 7).
+- **Errors:** `fail(msg)` (aborts the current task), `assert_(cond, msg)`.
+- **Logging:** `log.info/warn/debug(msg, **fields)` — emitted as events, never to stdout directly.
+- **Secrets:** `secret("vault:kv/db#password")` returns an opaque `Secret` (section 4).
+
+## 4. Types and values
+
+Starlark is dynamically typed; Cylon adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
+
+### Engine types
+
+| Type | What it is | Key fields / methods |
+| --- | --- | --- |
+| `Context` | The argument to `main` | `params`, `inventory`, `mode` (`"check"` or `"apply"`), `run_id`, `now` (run start time, fixed for the run) |
+| `Inventory` | Frozen set of hosts and groups | `select(expr)`, `group(name)`, `host(name)`, `all()` |
+| `Host` | One target | `name`, `address`, `port`, `user`, `vars` (frozen dict), `groups`, `transport` |
+| `HostSet` | Ordered, de-duplicated set of hosts | `len()`, iteration, \` |
+| `Secret` | Opaque handle to a secret value | `ref` only; cannot be printed, concatenated or compared; passed only to schema fields typed `secret` |
+| `Result` | Outcome of one operation on one host | `ok`, `changed`, `skipped`, `out` (typed record), `diff`, `error`, `duration`, `host`, `op` |
+| `PerHost` | Map from `Host` to a value, produced by fan-out | `[host]`, `items()`, `values()`, `ok()`, `failed()`, `changed()`, `any_changed`, `all_ok` |
+| `Outcome` | Wrapper returned by `attempt()` | `ok`, `value`, `error` (`Error` with `kind`, `message`, `host`, `op`) |
+| `Future` | Handle returned by `spawn()` | consumed only by `join()` |
+
+### Records and schemas
+
+Operation inputs and outputs are *records*: structs whose fields are declared by the plugin manifest (section 9). Schema field types are `bool`, `int`, `float`, `string`, `bytes`, `list[T]`, `map[string,T]`, `enum{...}`, `record{...}`, `optional[T]`, `secret`, `path` (target-side path, normalised) and `duration` (`"30s"`). Programs can declare their own records with `record("Endpoint", host = "string", port = "int")` to validate data they pass between their own functions.
+
+Validation rules:
+
+- Unknown argument names are an error.
+- Missing required arguments are an error; defaults come only from the schema, never from inventory or ambient variables.
+- Coercion is limited to `int` → `float` and `string` → `duration`/`path`. Everything else must match exactly.
+- Outputs returned by a plugin are validated too; a mismatch is a plugin bug and fails the operation with `kind = "plugin_contract"`.
+
+### Freezing and sharing
+
+When a value crosses into a concurrent task (the body passed to `parallel` or `spawn`), the engine freezes it. A task can therefore read anything from its enclosing scope but mutate only values it created itself. Tasks communicate results only by returning them. This removes data races by construction and is the reason there is no `set_fact`.
+
+### Secrets
+
+A `Secret` is resolved by the engine at the moment it is sent to a plugin field typed `secret`, never earlier. The resolved bytes are registered with the redactor, which masks them in every event, log line, diff and error message. Plugins receive secrets in a dedicated gRPC field and must not echo them; scriptlets receive them on stdin or via a file descriptor, never in argv or the environment.
+
+## 5. Inventory
+
+The inventory is an immutable value built before `main` runs and passed in as `ctx.inventory`. Programs select from it explicitly; nothing runs against "all hosts" unless the program says so.
+
+### Sources
+
+An inventory is assembled from one or more sources listed on the command line or in `cylon.toml`, merged in order:
+
+| Source | Format | Notes |
+| --- | --- | --- |
+| Static | `inventory.star` | Starlark with only the `host()`, `group()` and `secret()` builtins; no operations, no `load("@op//...")` |
+| Static (interop) | `inventory.yaml` / INI | Read-only import of Ansible-style inventories to ease migration |
+| Dynamic | Inventory plugin | A plugin implementing the `Inventory` gRPC service, e.g. OpenStack, Proxmox, LXD, a CMDB; called once per run, result frozen |
+
+Example static inventory:
+
+```python
+defaults = struct(user = "cylon", become = "sudo")
+
+group("web", vars = {"env": "prod", "http_port": 80})
+group("db",  vars = {"env": "prod"})
+
+host("web-01", address = "10.0.1.11", groups = ["web"], **defaults)
+host("web-02", address = "10.0.1.12", groups = ["web"], **defaults)
+host("db-01",  address = "10.0.2.21", groups = ["db"], vars = {"pg_role": "primary"}, **defaults)
+```
+
+### Variables: one explicit merge rule
+
+A host's `vars` are computed once, at inventory build time:
+
+1. Group vars, for each group the host belongs to.
+2. Host vars, which may override any group var.
+
+If two groups of the same host define the same key with different values, inventory build **fails** and names both groups. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `cylon inventory show web-01` prints the resulting vars with the origin of each key.
+
+### Selection
+
+`inventory.select(expr)` returns a `HostSet`. The expression language is small and side-effect free:
+
+| Expression | Meaning |
+| --- | --- |
+| `group:web` | Members of group `web` |
+| `host:web-0*` | Host name glob |
+| `var:env == "prod"` | Var comparison (`==`, `!=`, `in [...]`, `exists`) |
+| `a and b`, `a or b`, `not a`, `( ... )` | Boolean composition |
+
+Selections are also available as methods (`inv.group("web") - inv.select("var:drain == true")`). The CLI `--limit expr` is intersected with **every** selection the program makes and is reported in the run header, so a limited run is never mistaken for a full one. Selecting an empty set is not an error, but it is reported as a warning event.
+
+### Hosts created at runtime
+
+A provisioning operation returns host data; the program turns it into a `Host` explicitly:
+
+```python
+vm = openstack.server(name = "web-03", flavor = "m1.small", image = "debian-12")
+new = host("web-03", address = vm.out.ipv4, user = "debian", groups = ["web"])
+wait_for(new, condition = "ssh", timeout = "5m")
+```
+
+The new `Host` is an ordinary value. It is not added to `ctx.inventory`; if later code needs a combined set, it builds one (`web = web | hostset([new])`). The run record lists runtime-created hosts separately.
+
+## 6. Operations
+
+An operation is a typed, named effect exported by a plugin as `namespace.name`. Calling it from Starlark validates the arguments, routes the call to the plugin, waits for the result, validates the output and returns a `Result`. Operations are the only way a program changes or observes the world.
+
+### Kinds
+
+| Kind | Runs where | Host argument | Example |
+| --- | --- | --- | --- |
+| `target` | On a host, via engine-executed scriptlets over SSH | Required, first positional | `pkg.package(h, name = "nginx")` |
+| `api` | In the plugin process, against a remote API | None; takes an explicit endpoint/credentials record | `openstack.server(cloud = c, name = "web-03", ...)` |
+| `local` | In the plugin process, no remote effect | None | `crypto.keypair(type = "ed25519")` |
+
+### Calling convention
+
+```python
+r = pkg.package(h, name = "nginx", version = ctx.params.nginx_version, state = "present",
+                _timeout = "5m", _become = True)
+```
+
+- The host (for `target` operations) is the only positional argument; everything else is keyword-only.
+- Engine-level options use a leading underscore and are the same for every operation: `_timeout`, `_become` (bool or user name), `_name` (label shown in output), `_check` (force check mode for this call).
+- A call blocks the calling Starlark thread until the result is in. Concurrency comes from running *callers* concurrently (section 7), not from asynchronous operations.
+- On failure the call raises, aborting the current task. Wrap it in `attempt()` to receive an `Outcome` instead.
+
+### Lifecycle of one call
+
+1. **Validate** arguments against the input schema.
+2. **Check** — the plugin inspects current state and returns `changed` plus an optional structured `diff`.
+3. **Apply** — only if mode is `apply` and `changed` is true. The plugin makes the change and returns the output record.
+4. **Validate** the output against the output schema; redact secrets; emit events.
+
+Plugins may merge check and apply into one round trip when they can do so safely (manifest flag `fused_check`), but must still report `changed` and `diff` accurately. In `check` mode, an operation returns a `Result` with `out` populated from the predicted state where the plugin can predict it, and fields marked `known_after_apply` set to `None`.
+
+### Idempotency contract
+
+Every operation declared `idempotent: true` in its manifest must satisfy: apply followed by check reports `changed = false`. The plugin SDK ships a conformance harness that runs each operation twice against a test container and fails if the second run reports a change. Non-idempotent operations (`cmd.run`, `service.restart`) are declared `idempotent: false`, always report `changed = true` when applied, and are skipped in `check` mode with `skipped = true`.
+
+### Built-in namespaces
+
+The binary embeds a `std` plugin (same protocol, in-process) so a fresh install is useful and the transport is testable without external plugins:
+
+| Namespace | Operations |
+| --- | --- |
+| `cmd` | `run(h, argv=)`, `script(h, body=, interpreter="sh")` |
+| `file` | `content(h, path=, data=)`, `copy(h, src=, dest=)`, `directory`, `link`, `absent`, `stat`, `fetch` |
+| `facts` | `gather(h, subsets=["os", "net", "mounts", ...])` |
+| `user` | `user`, `group`, `authorized_key` |
+| `pkg` | `package`, `repository` (apt, dnf/yum, apk, zypper, pacman detected by feature test) |
+| `service` | `service(h, name=, state=, enabled=)`, `restart`, `reload` (systemd, OpenRC, sysvinit, runit detected) |
+
+**Facts are never gathered implicitly.** A program that needs the OS family calls `facts.gather(h, subsets = ["os"])` and uses the returned record. Plugins that need facts internally (e.g. `pkg` choosing a package manager) obtain them through the feature-test layer (section 10), not through program state.
+
+## 7. Concurrency and failure
+
+Concurrency is expressed with four builtins. Each takes a function (usually a nested `def`) as its body; the body's parameters and return value are the only way data enters and leaves it.
+
+| Builtin | Shape | Returns |
+| --- | --- | --- |
+| `parallel(hosts, body, limit=, max_fail=, fail_fast=)` | `body(h)` once per host, all at once (capped by `limit`) | `Fanout` |
+| `serial(hosts, body, batch=, max_fail=, pause=)` | Hosts split into batches; batches run one after another, hosts in a batch in parallel | `Fanout` |
+| `spawn(fn, *args, **kwargs)` | Starts `fn` concurrently with the caller | `Future` |
+| `join(futures, max_fail=)` | Waits for every future | list of values, in the order given |
+
+### Fan-out: `parallel` and `serial`
+
+```python
+def install(h):
+    pkg.package(h, name = "nginx", state = "present")
+    return file.content(h, path = "/etc/nginx/conf.d/app.conf",
+                        data = template.render(CONF, port = h.vars["http_port"]))
+
+res = parallel(web, install, max_fail = "10%")
+reload_targets = res.ok().filter(lambda h: res[h].value.changed)
+serial(reload_targets, lambda h: service.reload(h, name = "nginx"), batch = 1)
+```
+
+`batch` accepts an integer, a percentage string or a list (`[1, "25%", "100%"]`, canary-style). `pause` waits between batches (bounded, e.g. `"30s"`).
+
+A `Fanout` is a `PerHost` of `Outcome` values with helpers: `ok()` and `failed()` return `HostSet`s; `values()` returns the successful values in inventory order; `res[h]` is that host's `Outcome`. **Failed hosts are never silently dropped**: if later stages should only touch survivors, the program says `res.ok()`.
+
+### Failure policy
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `max_fail` | `0` | Number or percentage of hosts allowed to fail; exceeding it makes the builtin raise *after* running bodies finish |
+| `fail_fast` | `False` | On the first failure beyond `max_fail`, stop starting new bodies; running operations finish their current scriptlet, then their bodies are cancelled |
+| `serial(..., max_fail=)` | `0` | Evaluated per batch and cumulatively; a breach stops further batches (rolling-update safety) |
+
+Cancellation is cooperative: the engine never kills a scriptlet midway unless the operation's deadline expires, in which case the SSH session is closed and the result is `error.kind = "timeout"` with `state_unknown = True`.
+
+### Fork and join: `spawn` / `join`
+
+For heterogeneous work that should overlap — typically provisioning several tiers at once — use futures:
+
+```python
+db_f  = spawn(provision_db, ctx.params.env)
+web_f = spawn(provision_web, ctx.params.env, count = 3)
+db, web = join([db_f, web_f])
+configure_app(web, db_endpoint = db.endpoint)
+```
+
+A `Future` must be joined in the function that created it; the resolver rejects programs where a future escapes (is returned or stored) without being joined. If a spawned task fails, `join` raises its error unless `max_fail` allows it, in which case the failed position holds an `Outcome` with `ok = False`.
+
+### Limits and per-host serialisation
+
+- `--forks N` (default 50) caps concurrently executing operations across the run, independently of how many Starlark tasks exist.
+- At most one `target` operation runs on a given host at a time (a per-host lock), so nested fan-outs cannot make two package managers fight. A plugin may declare an operation `host_concurrent: true` to opt out (e.g. read-only `file.stat`).
+- Nesting is allowed: a `parallel` body may call `spawn` or another `parallel`. All tasks share the global limits.
+
+### Ordering guarantees
+
+Within one task, operations happen in program order. Across tasks there is no ordering except what `join` and the return of `parallel`/`serial` impose. Results are always presented in inventory order, regardless of completion order.
+
+## 8. Passing data between tasks
+
+Data moves through exactly three channels: function arguments, return values, and the `PerHost`/`Fanout` maps that fan-out builtins return. There is no global mutable namespace, no fact cache and no variable precedence. If a value is used somewhere, the code shows where it came from.
+
+### Rules
+
+1. An operation's inputs are its arguments; its outputs are `Result.out`. Nothing else is read or written.
+2. A task body receives what it needs as parameters or closure captures (frozen); it hands back what others need as its return value.
+3. Cross-host data is an ordinary value: compute it in one stage, pass it into the next.
+4. Module globals are constants (frozen after load); they cannot accumulate state across calls.
+
+### Example: cross-host dependency
+
+```python
+def main(ctx):
+    inv = ctx.inventory
+    dbs, web = inv.group("db"), inv.group("web")
+
+    # Stage 1: learn the primary's address. Explicit gather, explicit pick.
+    db_facts = parallel(dbs, lambda h: facts.gather(h, subsets = ["net"]))
+    primary = dbs.filter(lambda h: h.vars["pg_role"] == "primary")[0]
+    db_ip = db_facts[primary].value.out.net.primary_ipv4
+
+    # Stage 2: the address is a plain argument to the web tier.
+    def configure(h):
+        return file.content(h, path = "/etc/app/db.conf",
+                            data = "host=%s\n" % db_ip)
+    conf = parallel(web, configure)
+
+    # Stage 3: "handler" = an explicit condition on returned data.
+    changed = conf.ok().filter(lambda h: conf[h].value.changed)
+    serial(changed, lambda h: service.restart(h, name = "app"), batch = "50%")
+```
+
+### Ansible concepts and their Cylon equivalent
+
+| Ansible | Cylon | What becomes explicit |
+| --- | --- | --- |
+| `hosts:` on a play | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
+| `register:` | Assignment: `r = op(...)` | The variable's scope is the Starlark scope |
+| `set_fact` / hostvars | Return a value from the body; read it from the `Fanout` | Who produces and who consumes the value |
+| Fact gathering | `facts.gather(h, subsets=)` | When facts are collected and which ones |
+| `loop:` / `with_items` | `for` | Nothing hidden: it is a loop |
+| `when:` | `if` | Same |
+| Handlers / `notify` | `if r.changed:` or filter a `Fanout` by `changed` | When and where the reaction runs |
+| `delegate_to` | Call the operation with a different `Host` | Which host acts |
+| `run_once` | Call outside the fan-out | Same |
+| Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
+| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `cylon inventory show` |
+| Tags | Several entry points: `cylon run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
+| `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
+
+### Structured returns for reusable modules
+
+Reusable modules should return records, not raw `Result`s, so callers depend on a stable interface:
+
+```python
+WebState = record("WebState", config_changed = "bool", version = "string")
+
+def deploy_web(h, version):
+    p = pkg.package(h, name = "nginx", version = version)
+    c = file.content(h, path = "/etc/nginx/nginx.conf", data = render_conf(h))
+    return WebState(config_changed = c.changed, version = p.out.installed_version)
+```
+
+## 9. Plugin protocol
+
+Plugins are separate executables launched by the engine with HashiCorp `go-plugin` in gRPC mode. A plugin exports one or more namespaces of operations, optionally an inventory source, and calls back into the engine to run commands on hosts. Because the wire protocol is gRPC, plugins can be written in any language; the official SDK is Go.
+
+### Handshake and discovery
+
+- Handshake: `go-plugin` magic cookie `CYLON_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
+- Location: `$XDG_DATA_HOME/cylon/plugins/<name>/<version>/<os>_<arch>/`.
+- `cylon.lock` pins every plugin by name, version and SHA-256 of the binary. The engine refuses to start an unpinned or mismatched plugin. `cylon plugin install` and `cylon plugin lock` manage the file.
+- A namespace may be provided by exactly one plugin; a collision fails at startup.
+
+### gRPC services
+
+| Service | Implemented by | RPCs |
+| --- | --- | --- |
+| `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, `Shutdown` |
+| `InventorySource` | Plugin (optional) | `List(config) → hosts, groups` |
+| `Executor` | Engine, exposed to the plugin through the `go-plugin` `GRPCBroker` | `Exec`, `Put`, `Get`, `Features` |
+| `Events` | Engine, via broker | `Emit(progress / log / warning)` |
+
+### Manifest
+
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `cylon doc pkg.package` renders it; the LSP integration uses it for completion and type hints.
+
+### Values on the wire
+
+Arguments and results travel as a generic `Value` message (a tagged union mirroring the schema types), not as per-operation generated protobufs. This lets the engine validate generically and lets plugins evolve without engine rebuilds. `Secret` values travel in a separate `secrets` map keyed by field path and are never placed in `Value`.
+
+### The Executor callback
+
+The engine owns SSH. When it invokes `Check` or `Apply` on a `target` operation, the request carries a **host handle**: an opaque token valid only for that host and only for the duration of that call. The plugin uses it with the `Executor` service:
+
+| RPC | Purpose |
+| --- | --- |
+| `Exec(handle, script, interpreter, stdin, env, become)` | Run a scriptlet; returns exit code, stdout, stderr and parsed protocol records (section 10) |
+| `Put(handle, path, mode, owner, stream)` / `Get(handle, path)` | Transfer files atomically (write to temp, fsync, rename) |
+| `Features(handle, names)` | Return cached feature-test results (`bash`, `systemctl`, `apt-get`, `sha256sum`, ...) |
+
+Consequences: plugins never see SSH keys, passwords or `sudo` credentials; every command a plugin runs on a host appears in the engine's event stream; a plugin cannot reach a host the program did not hand it.
+
+### Plugin SDK (Go)
+
+```go
+type PackageIn struct {
+    Name    string `cylon:"name,required"`
+    Version string `cylon:"version"`
+    State   string `cylon:"state,enum=present|absent|latest,default=present"`
+}
+type PackageOut struct {
+    InstalledVersion string `cylon:"installed_version,known_after_apply"`
+}
+
+var Package = sdk.TargetOp[PackageIn, PackageOut]{
+    Name: "package", Idempotent: true,
+    Check: func(ctx sdk.Ctx, h sdk.Host, in PackageIn) (sdk.Plan[PackageOut], error) { ... },
+    Apply: func(ctx sdk.Ctx, h sdk.Host, in PackageIn, p sdk.Plan[PackageOut]) (PackageOut, error) { ... },
+}
+```
+
+The SDK derives schemas from struct tags, embeds scriptlets with `embed.FS`, and ships the idempotency conformance harness (section 6) that runs against LXD or container targets.
+
+## 10. Remote execution
+
+The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptlets) fed on standard input. Nothing is installed on the target and nothing is left behind by default. Richer tools are used when a feature test finds them; otherwise a shim emulates them or the operation fails with a precise `missing_tool` error.
+
+### Target requirements
+
+| Tier | Requirement | Used for |
+| --- | --- | --- |
+| Required | `sshd`; a POSIX `sh` at `/bin/sh` (dash, busybox ash, bash, ksh); POSIX utilities `cat` `printf` `mkdir` `mv` `rm` `chmod` `chown` `ls` `sed` `awk` `od` | Everything |
+| Required for privilege escalation | `sudo` or `doas` | `_become` |
+| Optional, detected | `bash`, `sha256sum`/`shasum`/`openssl`, `stat` (GNU/BSD), `mktemp`, `curl`/`wget`, `systemctl`, `sftp-server`, package managers | Faster or richer paths; specific operations |
+
+### SSH transport
+
+- Go `golang.org/x/crypto/ssh`, no dependency on a local OpenSSH client.
+- Authentication: ssh-agent, key files, OpenSSH certificates. Passwords only via the secret store, never on the command line.
+- Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag and every accepted key is an event.
+- Jump hosts: `ProxyJump`-style chains declared per host or group in the inventory.
+- One TCP connection per host, multiplexed into SSH channels; the per-host channel cap defaults to 8 to stay under the common `MaxSessions 10`.
+
+### Invocation
+
+Every scriptlet runs as:
+
+```sh
+exec /bin/sh -s -- <args...>        # stdin: preamble + cylib + scriptlet
+```
+
+The script never appears in argv (no leaks via `ps`, no quoting hazards, no length limits). The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
+
+**Privilege escalation.** With passwordless `sudo`/`doas`, the command becomes `sudo -n -- /bin/sh -s`. When a password is required, stdin is needed for the password, so the engine first writes the script to a `0700` temporary file in the login user's private temp directory, runs `sudo -S -p '' -- /bin/sh <file>`, sends the password on stdin, and removes the file in a trap. The password comes from the secret store and is redacted.
+
+### cylib: the shim library
+
+`cylib` is a POSIX `sh` function library (target size under 32 KiB) sent ahead of every scriptlet. It gives plugins one vocabulary across distributions:
+
+| Function | Preferred | Fallbacks |
+| --- | --- | --- |
+| `cy_have cmd` | `command -v` | — |
+| `cy_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
+| `cy_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
+| `cy_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
+| `cy_write_atomic path mode` | temp file + `mv` in the same directory | — |
+| `cy_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
+| `cy_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
+| `cy_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
+| `cy_emit`, `cy_changed`, `cy_diff`, `cy_fail` | protocol output (below) | — |
+
+Feature tests run once per host per run (a single probe scriptlet returning all features), are cached in the engine, and are visible to plugins through `Executor.Features`. `cylib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
+
+### Result protocol
+
+Scriptlets report structured results on stdout as framed records, so arbitrary command output cannot be confused with results:
+
+```
+@@CY:<nonce> <type> <key> <byte-length>\n<value>\n
+```
+
+`<nonce>` is random per invocation; `<type>` is `out`, `changed`, `diff`, `log`, `warn` or `fail`; byte length is exact because the preamble forces `LC_ALL=C`. Any stdout outside records and all stderr are captured as raw output (size-capped, default 1 MiB, with truncation flagged). Exit codes: `0` success, `1` failure, `3` missing tool, `4` precondition failed, others unexpected.
+
+Example scriptlet fragment of a `file.content` check:
+
+```sh
+dest=$1 want_sum=$2
+if [ -f "$dest" ]; then
+  have_sum=$(cy_sha256 "$dest")
+  [ "$have_sum" = "$want_sum" ] || cy_changed true
+else
+  cy_changed true
+fi
+cy_emit out sha256 "${have_sum:-}"
+```
+
+### File transfer
+
+`Put` streams content over an SSH channel into `cat > tmp` and renames atomically after verifying the checksum, so neither `scp` nor `sftp` is required. If `sftp-server` is available and the file is large (default > 8 MiB), SFTP is used for throughput. Unchanged files (same checksum, mode, owner) are not transferred.
+
+## 11. Output
+
+Every run produces one ordered stream of structured events. Terminal output, CI logs, the persistent run record and external telemetry are all renderings of that stream; nothing is printed that is not also an event.
+
+### Task tree
+
+Each unit of concurrent work has a stable, hierarchical task ID derived from the program structure, e.g. `main/parallel@site.star:42/web-01` or `main/spawn@site.star:57#1`. Events carry the task ID, so any line of output can be traced to a call site and a host, and two runs of the same program produce comparable IDs.
+
+### Event types
+
+| Event | Key fields |
+| --- | --- |
+| `run.start` | run ID, program and module hashes, params, `--limit`, mode, engine and lockfile versions |
+| `inventory.built` | host count, groups, sources, runtime-created hosts (later) |
+| `task.start` / `task.end` | task ID, parent, call site, host set size, failure policy, outcome counts |
+| `op.start` / `op.end` | task ID, host, `namespace.name`, redacted arguments, `changed`, `skipped`, `diff`, typed `out`, error, duration |
+| `exec` | host, plugin, scriptlet name and hash, `cylib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
+| `log` / `warn` | from `log.*` in Starlark, from plugins (`Events.Emit`) or from scriptlet `log`/`warn` records |
+| `run.end` | totals per host (ok, changed, failed, skipped, unreachable), duration, exit code, `main` return value |
+
+All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is versioned (`event_schema: 1`) and published as JSON Schema.
+
+### Renderers and sinks
+
+| Flag | Output |
+| --- | --- |
+| `--output human` (default on a TTY) | Live tree of tasks; per-host lines collapse when `ok`, expand with diff when `changed`, expand with error and the failing scriptlet's stderr when `failed`; final recap table |
+| `--output plain` (default otherwise) | Line-oriented, no cursor control, suitable for CI logs |
+| `--output json` | JSON Lines on stdout, one event per line |
+| `--events-file path` | JSON Lines copy regardless of `--output` |
+| `--otel` | OpenTelemetry traces: run = trace, task = span, op = child span, exec = event |
+
+### Run record
+
+Each run writes `.cylon/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `cylib` used. `cylon show <run_id>` re-renders a past run; `cylon diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+
+### Program output
+
+Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Cylon run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
+
+### Redaction
+
+The redactor masks resolved secret bytes, any schema field typed `secret`, and inventory vars whose key matches configured patterns (default: `*password*`, `*token*`, `*secret*`, `*_key`). Masking applies to every event, diff and captured stream before it reaches any sink, including the run record.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success (with `--detailed-exitcode`: success, no changes) |
+| `1` | One or more failures beyond tolerated `max_fail` |
+| `2` | Only with `--detailed-exitcode`: success with changes |
+| `3` | Usage, configuration, lockfile, plugin or schema error before execution |
+| `4` | Aborted: run deadline, step budget, or interrupt |
+
+## 12. CLI, project layout and a worked example
+
+### Project layout
+
+```
+site/
+  cylon.toml          # inventory sources, defaults (forks, timeouts), secret backends
+  cylon.lock          # pinned plugins (name, version, sha256) and module hashes
+  inventory.star
+  site.star           # entry module: PARAMS, main(), other entry points
+  lib/
+    web.star
+    db.star
+```
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `cylon run site.star[:entry] -p key=val --limit expr [--check]` | Execute a program (default entry `main`) |
+| `cylon check site.star ...` | Alias for `run --check` |
+| `cylon lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `cylon inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
+| `cylon doc [namespace[.op]]` | Operation reference from plugin manifests |
+| `cylon plugin install / lock / list` | Manage plugins and `cylon.lock` |
+| `cylon show <run_id>` / `cylon diff <a> <b>` | Inspect run records |
+| `cylon test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+
+### Worked example: provision, configure, roll out
+
+```python
+load("@op//openstack", "openstack")
+load("@op//pkg", "pkg")
+load("@op//service", "service")
+load("//lib/web.star", "deploy_web")
+
+PARAMS = params(
+    env = param.string(enum = ["staging", "prod"], default = "staging"),
+    extra_web = param.int(default = 0, min = 0, max = 5),
+    version = param.string(),
+)
+
+def provision(cloud, n):
+    def one(i):
+        vm = openstack.server(cloud = cloud, name = "web-new-%d" % i,
+                              flavor = "m1.small", image = "debian-12")
+        h = host(vm.out.name, address = vm.out.ipv4, user = "debian", groups = ["web"])
+        wait_for(h, condition = "ssh", timeout = "5m")
+        return h
+    return hostset(join([spawn(one, i) for i in range(n)]))
+
+def main(ctx):
+    inv = ctx.inventory
+    cloud = openstack.cloud_config(name = ctx.params.env, password = secret("vault:os/" + ctx.params.env))
+
+    new_f = spawn(provision, cloud.out, ctx.params.extra_web)   # fork
+    old = inv.select("group:web and var:env == " + repr(ctx.params.env))
+    new = join([new_f])[0]                                       # join
+
+    # New hosts take no traffic yet: configure them all at once.
+    fresh = parallel(new, lambda h: deploy_web(h, ctx.params.version))
+
+    # Existing hosts serve traffic: canary one, then 25% batches, stop on any failure.
+    rolled = serial(old, lambda h: deploy_web(h, ctx.params.version),
+                    batch = [1, "25%"], max_fail = 0, pause = "30s")
+
+    return struct(
+        new_hosts = [h.address for h in fresh.ok()],
+        updated = len(rolled.ok()),
+        changed_config = [h.name for h in rolled.ok() if rolled[h].value.config_changed],
+    )
+```
+
+Every input, fan-out, batch size, failure tolerance and output is on the page; there is no hidden state between the provisioning stage and the rollout.
+
+## 13. Open questions
+
+- [ ] **Name.** "Cylon" is a placeholder; check trademark conflicts before any public release.
+- [ ] **`while` behind a flag?** Keep it permanently off, or allow `--allow-while` for advanced users with the step budget as the only guard.
+- [ ] **Check-mode fidelity.** How to represent "value known after apply" when later operations depend on it (Terraform-style unknowns vs skipping dependent calls).
+- [ ] **Concurrent runs.** Should the engine take a per-host lease (e.g. a lock file on the target via `mkdir`) to prevent two controllers configuring the same host?
+- [ ] **Module registry.** Git-based `load("@git//...")` with hashes in `cylon.lock`, or vendoring only.
+- [ ] **Secret backends for v1.** Vault/OpenBao, environment, file, SOPS — which are built in versus plugins.
+- [ ] **Interrupted runs.** Whether to offer `cylon resume <run_id>` using the run record, or keep runs strictly re-executable from scratch.
+- [ ] **Static typing.** Add optional type annotations to user functions (Starlark has no syntax for them) via docstring conventions checked by `cylon lint`, or leave typing at operation boundaries only.
+- [ ] **sudo password path.** Confirm the temp-file approach meets the organisation's hardening baseline, or require `NOPASSWD` for a dedicated automation user.
