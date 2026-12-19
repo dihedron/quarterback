@@ -58,8 +58,8 @@ func TestResolve(t *testing.T) {
 		}
 	}
 	for ref, want := range map[string]string{
-		"env:UNSET":    "not set",
-		"file:big":     "larger than",
+		"env:UNSET": "not set",
+		"file:big":  "larger than",
 	} {
 		r, _ := Parse(ref)
 		if _, err := res.Resolve(ctx, r); err == nil || !strings.Contains(err.Error(), want) {
