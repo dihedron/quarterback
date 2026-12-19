@@ -620,7 +620,8 @@ Neither the script nor its arguments and environment appear in argv (no leaks vi
 | `qb_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
 | `qb_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
 | `qb_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
-| `qb_write_atomic path mode` | temp file + `mv` in the same directory | — |
+| `qb_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
+| `qb_write_atomic path mode` | temp file + `qb_replace` in the same directory | — |
 | `qb_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
 | `qb_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
 | `qb_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |

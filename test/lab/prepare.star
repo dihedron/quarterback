@@ -1,7 +1,9 @@
 """Prepares the machines of the lab: what the tests expect to find."""
 
+load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
+load("@op//system", "system")
 
 # bsdtar or none on some images
 TOOLS = ["tar", "curl", "unzip"]
@@ -17,6 +19,25 @@ def main(ctx):
     def script(h):
         file.copy(h, src = "files/lab.initd", dest = "/etc/init.d/lab", mode = "0755", _become = True)
 
+    # On, as their installers leave it: the images come without it. The first
+    # start gives every file a label, and only then can the policy be enforced.
+    def selinux(h):
+        path = "/etc/systemd/system/lxd-agent.service.d"
+        file.directory(h, path = path, _become = True)
+        file.copy(h, src = "files/lxd-agent.conf", dest = path + "/selinux.conf", _become = True)
+        pkg.package(h, name = "selinux-policy-targeted", _become = True)
+
+        def mode(name):
+            file.line(h, path = "/etc/selinux/config", line = "SELINUX=" + name, match = "^SELINUX=", _become = True)
+
+        # left by the package, and removed once the labels are there
+        if file.stat(h, path = "/.autorelabel", _become = True).out.exists:
+            mode("permissive")
+            system.reboot(h, _become = True)
+        mode("enforcing")
+        cmd.ensure(h, check = '[ "$(getenforce)" = Enforcing ]', script = "setenforce 1", _become = True)
+
     parallel(ctx.inventory.all(), tools)
+    parallel(ctx.inventory.group("selinux"), selinux)
     parallel(ctx.inventory.group("systemd"), unit)
     parallel(ctx.inventory.group("openrc"), script)
