@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/quarterback/internal/config"
@@ -425,6 +426,16 @@ func rpc(err error) error {
 	return fmt.Errorf("%s (%s)", s.Message(), s.Code())
 }
 
+// settle waits for the deadline of ctx if err says that it has passed. The
+// plugin has a timer of its own, which may fire a moment earlier; whoever asks
+// ctx next must hear of a timeout, not of a failure.
+func settle(ctx context.Context, err error) {
+	d, ok := ctx.Deadline()
+	if ok && status.Code(err) == codes.DeadlineExceeded && time.Until(d) < time.Second {
+		<-ctx.Done()
+	}
+}
+
 // Describe lists the settings of every plugin.
 func (s *Set) Describe() ([]config.Setting, error) {
 	var out []config.Setting
@@ -453,6 +464,7 @@ func (p *Plugin) Call(ctx context.Context, s lang.Scope, apply bool, req *plugin
 	}
 	resp, err := f(ctx, req)
 	if err != nil {
+		settle(ctx, err)
 		return nil, rpc(err)
 	}
 	return resp, nil
@@ -462,6 +474,7 @@ func (p *Plugin) Call(ctx context.Context, s lang.Scope, apply bool, req *plugin
 func (p *Plugin) Connect(ctx context.Context, req *pluginv1.ConnectRequest) error {
 	r, err := p.client.Connect(ctx, req)
 	if err != nil {
+		settle(ctx, err)
 		return rpc(err)
 	}
 	if e := r.GetError(); e != nil {
