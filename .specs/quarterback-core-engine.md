@@ -166,6 +166,7 @@ Starlark is dynamically typed; Quarterback adds a small set of engine types and 
 | `PerHost` | Map from `Host` to a value, produced by fan-out | `[host]`, `items()`, `values()`, `ok()`, `failed()`, `changed()`, `any_changed`, `all_ok` |
 | `Outcome` | Wrapper returned by `attempt()` | `ok`, `value`, `error` (`Error` with `kind`, `message`, `host`, `op`) |
 | `Future` | Handle returned by `spawn()` | consumed only by `join()` |
+| `Endpoint` | Opaque handle to one connection to one API, made by a plugin’s connect operation (section 6) | plugin and name only; holds secret references, never resolved values; cannot be printed, compared or stored in a record |
 
 ### Records and schemas
 
@@ -244,7 +245,8 @@ Selections are also available as methods (`inv.group("web") - inv.select("var:dr
 A provisioning operation returns host data; the program turns it into a `Host` explicitly:
 
 ```python
-vm = openstack.server(name = "web-03", flavor = "m1.small", image = "debian-12")
+# os is an Endpoint made by openstack.connect (section 6)
+vm = openstack.server(os, name = "web-03", flavor = "m1.small", image = "debian-12")
 new = host("web-03", address = vm.out.ipv4, user = "debian", groups = ["web"])
 wait_for(new, condition = "ssh", timeout = "5m")
 ```
@@ -260,8 +262,27 @@ An operation is a typed, named effect exported by a plugin as `namespace.name`. 
 | Kind | Runs where | Host argument | Example |
 | --- | --- | --- | --- |
 | `target` | On a host, via engine-executed scriptlets over SSH | Required, first positional | `pkg.package(h, name = "nginx")` |
-| `api` | In the plugin process, against a remote API | None; takes an explicit endpoint/credentials record | `openstack.server(cloud = c, name = "web-03", ...)` |
+| `api` | In the plugin process, against a remote API | None; takes an Endpoint, first positional | `openstack.server(os, name = "web-03", ...)` |
 | `local` | In the plugin process, no remote effect | None | `crypto.keypair(type = "ed25519")` |
+
+### API connections: endpoints
+
+An `api` operation acts on an **endpoint**: one authenticated connection to one API, the counterpart of a `Host` for target operations. A plugin that offers `api` operations exports a `connect` operation that makes one:
+
+```python
+os = openstack.connect(auth_url = "https://keystone.example.org:5000/v3",
+                       project = "web", user = "deploy",
+                       password = secret("vault:kv/openstack/web#password"))
+vm = openstack.server(os, name = "web-03", flavor = "m1.small", image = "debian-12")
+```
+
+- **No call at construction.** `connect` validates its arguments against the plugin’s schema and returns an `Endpoint` holding the configuration and the secret references. It makes no network call and resolves no secret.
+- **Opened on first use.** The first `api` operation on an endpoint opens it: the engine resolves its secrets and calls the plugin’s `Connect` (section 9), which authenticates and keeps the session. Every later operation on that endpoint, from any task, reuses the session. Check mode opens endpoints too, because predicting a change needs the current state.
+- **Always explicit.** Every `api` operation takes its endpoint as the only positional argument, as target operations take their host. An endpoint of another plugin is refused before any plugin is called.
+- **Closed at run end.** The engine calls `Disconnect` for every open endpoint when the run ends. A plugin renews expired tokens within the run by itself.
+- **Secrets stay out of results.** The resolved credentials live only inside the plugin’s process, for the run. They never appear in an operation result, an event or the run record.
+
+An API reachable only from a target’s network is called through that host: the plugin runs the request as a scriptlet through the Executor (section 9), like `file.download(via="target")`. The host’s network makes the call, and the engine still owns the SSH side.
 
 ### Calling convention
 
@@ -447,7 +468,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 | Service | Implemented by | RPCs |
 | --- | --- | --- |
-| `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, `Shutdown` |
+| `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, Connect, Disconnect, `Shutdown` |
 | `InventorySource` | Plugin (optional) | `List(config) → hosts, groups` |
 | `Executor` | Engine, exposed to the plugin through the `go-plugin` `GRPCBroker` | `Exec`, `Put`, `Get`, `Features` |
 | `Events` | Engine, via broker | `Emit(progress / log / warning)` |
@@ -471,6 +492,31 @@ The engine owns SSH. When it invokes `Check` or `Apply` on a `target` operation,
 | `Features(handle, names)` | Return cached feature-test results (`bash`, `systemctl`, `apt-get`, `sha256sum`, ...) |
 
 Consequences: plugins never see SSH keys, passwords or `sudo` credentials; every command a plugin runs on a host appears in the engine's event stream; a plugin cannot reach a host the program did not hand it.
+
+### Endpoints
+
+Plugins that offer `api` operations implement two more `Provider` RPCs:
+
+| RPC | Purpose |
+| --- | --- |
+| `Connect(endpoint_id, config, secrets)` | Authenticate and keep a session for the endpoint; called once per endpoint per run, on first use |
+| `Disconnect(endpoint_id)` | Release the session; called when the run ends or the plugin is stopped |
+
+`Check` and `Apply` of an `api` operation carry only the `endpoint_id`, never the configuration or the secrets again. The engine serialises `Connect` per endpoint, so parallel tasks that reach a new endpoint at once open it once. A failed `Connect` fails every operation waiting on that endpoint with `kind = "endpoint_unreachable"`, naming the endpoint; the next operation tries again.
+
+Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `[plugins.<name>]` in `quarterback.toml` through `Configure`: plugins do not inherit the user’s environment.
+
+### Who holds connections and credentials
+
+|  | Target operations (SSH) | API operations |
+| --- | --- | --- |
+| Opens the connection | Engine, one per host, shared by every operation on it | Plugin, one session per endpoint, shared by every operation on it |
+| Holds the credentials | Engine only (keys, certificates, agent, become password) | Engine resolves them; the plugin uses them inside `Connect` |
+| The plugin receives | A host handle valid for one call | The endpoint’s resolved secrets, once per run |
+| Traffic | Controller to target over SSH | Plugin process to the API over HTTPS |
+| A faulty plugin can | Only run what it asks the engine to run, all of it in the event stream | Do whatever its endpoints’ credentials allow |
+
+An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `quarterback.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
 
 ### Plugin SDK (Go)
 
@@ -756,15 +802,17 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//lib/web.star", "deploy_web")
 
+KEYSTONE = "https://keystone.example.org:5000/v3"
+
 PARAMS = params(
     env = param.string(enum = ["staging", "prod"], default = "staging"),
     extra_web = param.int(default = 0, min = 0, max = 5),
     version = param.string(),
 )
 
-def provision(cloud, n):
+def provision(os, n):
     def one(i):
-        vm = openstack.server(cloud = cloud, name = "web-new-%d" % i,
+        vm = openstack.server(os, name = "web-new-%d" % i,
                               flavor = "m1.small", image = "debian-12")
         h = host(vm.out.name, address = vm.out.ipv4, user = "debian", groups = ["web"])
         wait_for(h, condition = "ssh", timeout = "5m")
@@ -773,9 +821,11 @@ def provision(cloud, n):
 
 def main(ctx):
     inv = ctx.inventory
-    cloud = openstack.cloud_config(name = ctx.params.env, password = secret("vault:os/" + ctx.params.env))
+    # an Endpoint: no network call and no secret resolved until first use
+    os = openstack.connect(auth_url = KEYSTONE, project = "web-" + ctx.params.env, user = "deploy",
+                           password = secret("vault:kv/openstack/" + ctx.params.env + "#password"))
 
-    new_f = spawn(provision, cloud.out, ctx.params.extra_web)   # fork
+    new_f = spawn(provision, os, ctx.params.extra_web)            # fork
     old = inv.select("group:web and var:env == " + repr(ctx.params.env))
     new = join([new_f])[0]                                       # join
 
@@ -811,6 +861,7 @@ Decided on Dec 18, 2026:
 | Concurrent runs | Per-host lease on the target; `--no-lease` to opt out | 10 |
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
 | Command line | Object and verb everywhere; programs run as plays (play run, check, lint, test); v1 has no state store | 12, 13 |
+| API connections | Endpoint values made by connect operations; one plugin session per endpoint, opened on first use; secrets resolved only into Connect | 4, 6, 9 |
 
 Still open:
 
