@@ -197,7 +197,7 @@ The inventory is an immutable value built before `main` runs and passed in as `c
 
 ### Sources
 
-An inventory is assembled from one or more sources listed on the command line or in `quarterback.toml`, merged in order:
+An inventory is assembled from one or more sources listed on the command line or in `quarterback.yaml`, merged in order:
 
 | Source | Format | Notes |
 | --- | --- | --- |
@@ -504,7 +504,7 @@ Plugins that offer `api` operations implement two more `Provider` RPCs:
 
 `Check` and `Apply` of an `api` operation carry only the `endpoint_id`, never the configuration or the secrets again. The engine serialises `Connect` per endpoint, so parallel tasks that reach a new endpoint at once open it once. A failed `Connect` fails every operation waiting on that endpoint with `kind = "endpoint_unreachable"`, naming the endpoint; the next operation tries again.
 
-Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `[plugins.<name>]` in `quarterback.toml` through `Configure`: plugins do not inherit the user’s environment.
+Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `plugins.<name>` in `quarterback.yaml` through `Configure`: plugins do not inherit the user’s environment.
 
 ### Who holds connections and credentials
 
@@ -700,14 +700,14 @@ Scaling up is a configuration change between runs: point `state.url` at the next
 
 ### Configuration
 
-```toml
-# quarterback.toml
-[state]
-# unset, or "none": no durable execution
-url = "sqlite:.quarterback/state.db"
-# url = "postgres://quarterback@db.example.org/quarterback?sslmode=verify-full"
-password = "vault:kv/quarterback/state#password"  # a secret reference, never inside the URL
-key      = "vault:kv/quarterback/state#key"       # seals step results (see Threat model)
+```yaml
+# quarterback.yaml
+state:
+  # unset, or "none": no durable execution
+  url: "sqlite:.quarterback/state.db"
+  # url: "postgres://quarterback@db.example.org/quarterback?sslmode=verify-full"
+  password: "vault:kv/quarterback/state#password"  # a secret reference, never inside the URL
+  key: "vault:kv/quarterback/state#key"            # seals step results (see Threat model)
 ```
 
 `--state URL` overrides `state.url` for one run, and `--state none` turns durability off whatever the file says. The run header and `run.start` event name the tier in use.
@@ -766,7 +766,7 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 ```
 site/
-  quarterback.toml          # inventory sources, defaults (forks, timeouts), secret backends
+  quarterback.yaml          # inventory sources, defaults (forks, timeouts), secret backends
   quarterback.lock          # pinned plugins (name, version, sha256) and module hashes
   inventory.star
   site.star           # entry module: PARAMS, main(), other entry points
@@ -774,6 +774,16 @@ site/
     web.star
     db.star
 ```
+
+`quarterback.yaml` is read with a YAML 1.2 parser and decoded strictly into typed structures, which removes YAML’s usual traps:
+
+- **Unknown keys are errors**, with the file, line and the nearest known key.
+- **No implicit typing.** Values are decoded into the type the setting declares: a string setting keeps `no`, `on`, `08` or `1:30` as written, and a boolean accepts only `true` and `false`.
+- **No anchors, aliases or tags.** The file is small and read by people: each setting is written where it applies, and an alias or a custom tag is an error.
+- **One document per file**, UTF-8, at most 1 MiB.
+- **Secrets are references** (`vault:...`, `env:...`, `file:...`), never literal values; a setting typed `secret` that holds a literal is an error.
+
+`quarterback config show` prints the effective configuration, with the file and line each value came from and secrets masked.
 
 ### Commands
 
@@ -793,6 +803,7 @@ Commands follow `quarterback <object> <verb>`. The object that runs a program is
 | `quarterback record list / show <run_id> / diff <a> <b>` | Inspect run records |
 | `quarterback version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
 | `quarterback completion <shell>` | Print a shell completion script |
+| `quarterback config show` | Print the effective configuration, with the file and line of each value and secrets masked |
 
 ### Worked example: provision, configure, roll out
 
@@ -862,6 +873,7 @@ Decided on Dec 18, 2026:
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
 | Command line | Object and verb everywhere; programs run as plays (play run, check, lint, test); v1 has no state store | 12, 13 |
 | API connections | Endpoint values made by connect operations; one plugin session per endpoint, opened on first use; secrets resolved only into Connect | 4, 6, 9 |
+| Configuration format | YAML (quarterback.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
 
 Still open:
 

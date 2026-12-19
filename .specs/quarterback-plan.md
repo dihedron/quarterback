@@ -4,7 +4,7 @@ Status: proposed, 2026-12-19. Spec: `quarterback-core-engine.md`. Work agreed fo
 
 v1 delivers the engine of the spec with no state store (spec §12, first tier). Milestones are ordered so that each one builds on tested code and ends in a working, released-quality state: tests written first from the acceptance criteria below (AGENTS.md rule 4), 80% coverage on what it touches (rule 16), lint clean, docs updated.
 
-The first milestones use the standard library only. From M5 on, new dependencies are needed (`go.starlark.net`, `google.golang.org/protobuf`, `google.golang.org/grpc`, `github.com/hashicorp/go-plugin`, `golang.org/x/crypto/ssh`, a TOML parser): see "Dependencies" at the end.
+The first milestones use the standard library only. From M5 on, new dependencies are needed (`go.starlark.net`, `google.golang.org/protobuf`, `google.golang.org/grpc`, `github.com/hashicorp/go-plugin`, `golang.org/x/crypto/ssh`, `go.yaml.in/yaml/v3`, the maintained successor of `gopkg.in/yaml.v3`): see "Dependencies" at the end.
 
 ## M1 — Command line and foundations (standard library) — done
 
