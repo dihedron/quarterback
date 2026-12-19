@@ -21,6 +21,7 @@ import (
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/quarterback/internal/secret"
 )
 
 // DefaultEntry is the function a play runs when none is named.
@@ -84,6 +85,11 @@ type RunOptions struct {
 	Logger    *slog.Logger
 	MaxSteps  uint64
 	Sched     sched.Options
+	// Resolve reads a secret, when an operation needs its value.
+	Resolve func(context.Context, secret.Ref) ([]byte, error)
+	// Protect registers a secret's value with the redactor, before anything
+	// else sees it.
+	Protect func(value string)
 	// Sleep waits in retry; tests replace it.
 	Sleep func(context.Context, time.Duration) error
 }
@@ -107,6 +113,8 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	}
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
 	r.inv = o.Inventory
+	r.resolve, r.protect = o.Resolve, o.Protect
+	defer r.closeEndpoints(ctx)
 	so := o.Sched
 	so.Events, so.Logger = o.Events, o.Logger
 	s, err := sched.New(so)

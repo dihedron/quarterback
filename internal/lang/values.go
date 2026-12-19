@@ -17,7 +17,13 @@ import (
 
 // Secret is an opaque handle to a secret (spec §4): it shows its reference
 // only, and cannot be printed, concatenated, compared or hashed.
-type Secret struct{ ref secret.Ref }
+//
+// An operation can return one: its value is then held here, its reference
+// names the output field, and the program can only pass it on.
+type Secret struct {
+	ref   secret.Ref
+	value []byte // set for a secret an operation returned
+}
 
 var _ starlark.Comparable = (*Secret)(nil)
 
@@ -271,6 +277,7 @@ func errorValue(err error) starlark.Value {
 	var te *sched.TimeoutError
 	var fe *sched.FailError
 	var ev *starlark.EvalError
+	var oe *OpError
 	msg := err.Error()
 	switch {
 	case errors.As(err, &te):
@@ -282,6 +289,9 @@ func errorValue(err error) starlark.Value {
 	}
 	if errors.As(err, &ev) {
 		msg = ev.Msg
+	}
+	if kind == "error" && errors.As(err, &oe) {
+		kind, host, op, msg = oe.Kind, oe.Host, oe.Op, oe.Message
 	}
 	return attrs("error", map[string]starlark.Value{
 		"kind":    starlark.String(kind),
@@ -392,7 +402,7 @@ func (p *PerHost) Get(k starlark.Value) (starlark.Value, bool, error) {
 }
 
 func (p *PerHost) AttrNames() []string {
-	return []string{"all_ok", "failed", "items", "ok", "values"}
+	return []string{"all_ok", "any_changed", "changed", "failed", "items", "ok", "values"}
 }
 
 func (p *PerHost) Attr(name string) (starlark.Value, error) {
@@ -404,7 +414,18 @@ func (p *PerHost) Attr(name string) (starlark.Value, error) {
 			return fn(), nil
 		})
 	}
+	// the hosts whose body returned a Result with changed = True
+	changed := func() inventory.HostSet {
+		return p.fan.OK().Filter(func(h *inventory.Host) bool {
+			r, ok := p.outs[h].fields["value"].(*object)
+			return ok && r.typ == resultType && r.fields["changed"] == starlark.True
+		})
+	}
 	switch name {
+	case "any_changed":
+		return starlark.Bool(changed().Len() > 0), nil
+	case "changed":
+		return method(func() starlark.Value { return derive(changed(), p.hosts) }), nil
 	case "all_ok":
 		return starlark.Bool(p.fan.Count(sched.StateOK) == p.fan.Len()), nil
 	case "ok":

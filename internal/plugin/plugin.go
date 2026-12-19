@@ -1,0 +1,409 @@
+// Package plugin runs the plugins of a project (spec §9): the one embedded in
+// the binary, over memory, and those quarterback.lock pins, as child
+// processes whose binary must match its hash. It serves the Executor and
+// Events callbacks, through which alone a plugin reaches a host.
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/go-hclog"
+	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
+
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/std"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/quarterback/pkg/sdk"
+)
+
+const (
+	startTimeout = 30 * time.Second // of a plugin: start, manifest and settings
+	stopTimeout  = 5 * time.Second
+	// stderrTail is how much of a plugin's stderr a failed start shows.
+	stderrTail = 2 << 10
+)
+
+// Options configure the plugins of a run.
+type Options struct {
+	Root      string      // the project root, with the lockfile
+	DataDir   string      // where plugins are installed; default DataDir()
+	RunID     string      // empty outside a run
+	Events    lang.Events // may be nil
+	Transport Transport   // nil: hosts cannot be reached
+}
+
+// Set is the running plugins and the registry of their operations.
+type Set struct {
+	*lang.Registry
+	plugins []*Plugin
+}
+
+// Open starts the embedded plugin and every plugin the lockfile pins.
+func Open(ctx context.Context, o Options) (_ *Set, err error) {
+	lock, err := ReadLock(o.Root)
+	if err != nil {
+		return nil, err
+	}
+	if o.DataDir == "" && len(lock.Plugins) > 0 {
+		if o.DataDir, err = DataDir(); err != nil {
+			return nil, err
+		}
+	}
+	s := &Set{}
+	defer func() {
+		if err != nil {
+			s.Close()
+		}
+	}()
+	p, err := embedded(ctx, std.Plugin(stdVersion), o)
+	if err != nil {
+		return nil, err
+	}
+	s.plugins = append(s.plugins, p)
+	for _, pin := range lock.Plugins {
+		p, err := start(ctx, pin, o)
+		if err != nil {
+			return nil, err
+		}
+		s.plugins = append(s.plugins, p)
+	}
+	if err := s.register(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Embed runs p alone, over memory; the conformance harness of the SDK
+// (pkg/sdk/sdktest) uses it.
+func Embed(ctx context.Context, p *sdk.Plugin, o Options) (*Set, error) {
+	pl, err := embedded(ctx, p, o)
+	if err != nil {
+		return nil, err
+	}
+	s := &Set{plugins: []*Plugin{pl}}
+	if err := s.register(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Set) register() error {
+	providers := make([]lang.Provider, len(s.plugins))
+	for i, p := range s.plugins {
+		providers[i] = p
+	}
+	var err error
+	s.Registry, err = lang.NewRegistry(providers...)
+	return err
+}
+
+// stdVersion is the version of the embedded plugin, which is the binary's:
+// the number means nothing on its own.
+const stdVersion = "0.0.0"
+
+// Close stops every plugin.
+func (s *Set) Close() {
+	var wg sync.WaitGroup
+	for _, p := range s.plugins {
+		wg.Go(p.close)
+	}
+	wg.Wait()
+}
+
+// Info identifies a running plugin, for the run record.
+type Info struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+
+// Info lists the plugins; the embedded one has no version or hash of its own.
+func (s *Set) Info() []Info {
+	out := make([]Info, len(s.plugins))
+	for i, p := range s.plugins {
+		out[i] = Info{Name: p.manifest.GetName(), SHA256: p.hash}
+		if p.hash != "" {
+			out[i].Version = p.manifest.GetVersion()
+		}
+	}
+	return out
+}
+
+// List adds the hosts that inventory plugin name finds to b.
+func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error {
+	i := slices.IndexFunc(s.plugins, func(p *Plugin) bool { return p.manifest.GetName() == name })
+	if i < 0 {
+		return fmt.Errorf("no plugin %q in %s", name, Lockfile)
+	}
+	p := s.plugins[i]
+	if p.manifest.GetInventory() == nil {
+		return fmt.Errorf("plugin %s is not an inventory source", name)
+	}
+	// shortcut: defaults only, until quarterback.yaml gives sources settings
+	config, err := lang.Defaults(p.manifest.GetInventory(), "inventory")
+	if err != nil {
+		return err
+	}
+	r, err := pluginv1.NewInventorySourceClient(p.conn).List(ctx, &pluginv1.ListRequest{Config: config})
+	if err != nil {
+		return rpc(err)
+	}
+	for _, g := range r.GetGroups() {
+		vars, err := lang.PlainMap(g.GetVars())
+		if err != nil {
+			return fmt.Errorf("group %s: %w", g.GetName(), err)
+		}
+		if err := b.AddGroup(g.GetName(), vars); err != nil {
+			return err
+		}
+	}
+	for _, h := range r.GetHosts() {
+		vars, err := lang.PlainMap(h.GetVars())
+		if err != nil {
+			return fmt.Errorf("host %s: %w", h.GetName(), err)
+		}
+		if err := b.AddHost(inventory.Spec{
+			Name: h.GetName(), Address: h.GetAddress(), Port: int(h.GetPort()), User: h.GetUser(),
+			Become: h.GetBecome(), Groups: h.GetGroups(), Vars: vars,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Plugin is a running plugin.
+type Plugin struct {
+	manifest *pluginv1.Manifest
+	hash     string
+	conn     grpc.ClientConnInterface
+	client   pluginv1.ProviderClient
+	back     *callbacks
+	stop     func()
+}
+
+var _ lang.Provider = (*Plugin)(nil)
+
+func newCallbacks(name string, o Options) *callbacks {
+	c := &callbacks{plugin: name, transport: o.Transport, events: o.Events, grants: map[string]*grant{}}
+	if c.transport == nil {
+		c.transport = noTransport{}
+	}
+	return c
+}
+
+// embedded runs p over memory.
+func embedded(ctx context.Context, p *sdk.Plugin, o Options) (*Plugin, error) {
+	back := newCallbacks(p.Name, o)
+	conn, stop, err := sdk.InProcess(p, back, back)
+	if err != nil {
+		return nil, err
+	}
+	pl := &Plugin{conn: conn, client: pluginv1.NewProviderClient(conn), back: back, stop: stop}
+	if err := pl.setUp(ctx, o.RunID, 0); err != nil {
+		stop()
+		return nil, fmt.Errorf("plugin %s: %w", p.Name, err)
+	}
+	return pl, nil
+}
+
+// wired is the engine's end of a plugin's connection.
+type wired struct {
+	goplugin.NetRPCUnsupportedPlugin
+	back *callbacks
+}
+
+type link struct {
+	conn *grpc.ClientConn
+	id   uint32 // of the callbacks on the broker
+}
+
+func (w *wired) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
+	return errors.New("the engine is not a plugin")
+}
+
+func (w *wired) GRPCClient(_ context.Context, b *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
+	id := b.NextId()
+	go b.AcceptAndServe(id, func(opts []grpc.ServerOption) *grpc.Server {
+		s := grpc.NewServer(append(opts, grpc.MaxRecvMsgSize(sdk.MaxMessage))...)
+		pluginv1.RegisterExecutorServer(s, w.back)
+		pluginv1.RegisterEventsServer(s, w.back)
+		return s
+	})
+	return &link{conn: conn, id: id}, nil
+}
+
+// lastBytes keeps the end of what is written to it.
+type lastBytes struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (l *lastBytes) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.b = append(l.b, p...)
+	if n := len(l.b) - stderrTail; n > 0 {
+		l.b = bytes.Clone(l.b[n:])
+	}
+	return len(p), nil
+}
+
+func (l *lastBytes) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.TrimSpace(string(l.b))
+}
+
+// start runs a pinned plugin. The binary must match its hash, and its
+// manifest the name and version of the pin.
+func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
+	fail := func(err error) (*Plugin, error) {
+		return nil, fmt.Errorf("plugin %s %s: %w", pin.Name, pin.Version, err)
+	}
+	want, ok := pin.SHA256[Platform]
+	if !ok {
+		return fail(fmt.Errorf("not pinned for %s: install it, then run \"quarterback plugin lock\"", Platform))
+	}
+	path := Binary(o.DataDir, pin.Name, pin.Version)
+	have, err := Hash(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fail(errors.New("not installed: run \"quarterback plugin install\""))
+	}
+	if err != nil {
+		return fail(err)
+	}
+	if have != want {
+		return fail(fmt.Errorf("the binary does not match %s (SHA-256 %s, pinned %s): %s", Lockfile, have, want, path))
+	}
+	sum, err := hex.DecodeString(want)
+	if err != nil {
+		return fail(err)
+	}
+
+	back := newCallbacks(pin.Name, o)
+	stderr := &lastBytes{}
+	client := goplugin.NewClient(&goplugin.ClientConfig{
+		HandshakeConfig:  sdk.Handshake,
+		Plugins:          goplugin.PluginSet{sdk.PluginKey: &wired{back: back}},
+		Cmd:              exec.Command(path), //nolint:gosec // the path is built from the checked pin, and the hash is checked
+		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
+		// again at the moment it starts
+		SecureConfig: &goplugin.SecureConfig{Checksum: sum, Hash: sha256.New()},
+		AutoMTLS:     true,
+		SkipHostEnv:  true, // the operator's environment may hold secrets
+		StartTimeout: startTimeout,
+		Stderr:       stderr,
+		Logger:       hclog.NewNullLogger(),
+	})
+	failed := func(err error) (*Plugin, error) {
+		client.Kill()
+		if s := stderr.String(); s != "" {
+			err = fmt.Errorf("%w; it said: %s", err, s)
+		}
+		return fail(err)
+	}
+	proto, err := client.Client()
+	if err != nil {
+		return failed(err)
+	}
+	raw, err := proto.Dispense(sdk.PluginKey)
+	if err != nil {
+		return failed(err)
+	}
+	l := raw.(*link) // made by wired
+	p := &Plugin{hash: want, conn: l.conn, client: pluginv1.NewProviderClient(l.conn), back: back, stop: client.Kill}
+	if err := p.setUp(ctx, o.RunID, l.id); err != nil {
+		return failed(err)
+	}
+	if n, v := p.manifest.GetName(), p.manifest.GetVersion(); n != pin.Name || v != pin.Version {
+		return failed(fmt.Errorf("the binary says it is %s %s", n, v))
+	}
+	return p, nil
+}
+
+// setUp reads the manifest and configures the plugin.
+func (p *Plugin) setUp(ctx context.Context, runID string, callback uint32) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	var err error
+	if p.manifest, err = p.client.GetManifest(ctx, &pluginv1.GetManifestRequest{}); err != nil {
+		return rpc(err)
+	}
+	// shortcut: defaults only, until quarterback.yaml gives plugins settings
+	config, err := lang.Defaults(p.manifest.GetConfig(), "config")
+	if err != nil {
+		return err
+	}
+	_, err = p.client.Configure(ctx, &pluginv1.ConfigureRequest{RunId: runID, CallbackId: callback, Config: config})
+	return rpc(err)
+}
+
+func (p *Plugin) close() {
+	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+	defer cancel()
+	// best effort: the process is stopped next, whatever it answers
+	_, _ = p.client.Shutdown(ctx, &pluginv1.ShutdownRequest{})
+	p.stop()
+}
+
+// rpc strips the gRPC wording from an error.
+func rpc(err error) error {
+	if err == nil {
+		return nil
+	}
+	s, _ := status.FromError(err)
+	return fmt.Errorf("%s (%s)", s.Message(), s.Code())
+}
+
+// Manifest is what the plugin exports.
+func (p *Plugin) Manifest() *pluginv1.Manifest { return p.manifest }
+
+// Call runs Check or Apply under a handle that dies with it.
+func (p *Plugin) Call(ctx context.Context, s lang.Scope, apply bool, req *pluginv1.CallRequest) (*pluginv1.CallResponse, error) {
+	handle, revoke := p.back.grant(ctx, s)
+	defer revoke()
+	req.Handle = handle
+	f := p.client.Check
+	if apply {
+		f = p.client.Apply
+	}
+	resp, err := f(ctx, req)
+	if err != nil {
+		return nil, rpc(err)
+	}
+	return resp, nil
+}
+
+// Connect opens an endpoint.
+func (p *Plugin) Connect(ctx context.Context, req *pluginv1.ConnectRequest) error {
+	r, err := p.client.Connect(ctx, req)
+	if err != nil {
+		return rpc(err)
+	}
+	if e := r.GetError(); e != nil {
+		return errors.New(e.GetMessage())
+	}
+	return nil
+}
+
+// Disconnect closes an endpoint.
+func (p *Plugin) Disconnect(ctx context.Context, id string) error {
+	_, err := p.client.Disconnect(ctx, &pluginv1.DisconnectRequest{EndpointId: id})
+	return rpc(err)
+}

@@ -41,7 +41,7 @@
 ## Project Structure Overview
 * `cmd/` - Application entrypoints and main binaries (`cmd/quarterback`); for details on how the application command lines are structured, see the paragraph on command line arguments.
 * `internal/` - Private application and library code; the commands live in `internal/command/<object>` and the root in `internal/command`.
-* `pkg/` - Public library code: the build metadata injected at link time (`pkg/metadata`) and the versions (`pkg/semver`); the plugin SDK will live here too.
+* `pkg/` - Public library code: the build metadata injected at link time (`pkg/metadata`) the versions (`pkg/semver`), the plugin protocol (`pkg/plugin/v1`; `make proto` regenerates its Go code) and the plugin SDK (`pkg/sdk`, with its conformance harness in `pkg/sdk/sdktest`).
 * `.specs/` - Feature design documents and architectural specifications; start from `quarterback-core-engine.md`, and see `quarterback-ansible-builtin-assessment.md` for the operations the core ships, `quarterback-plan.md` for the v1 milestones and `quarterback-backlog.md` for the work agreed for later.
 * `packaging/` - Post-install script of the Linux packages.
 * `*.mk` - The build: `go.mk`, `help.mk` and `release.mk` are identical in raphael, veho and ligo (keep them in sync with those copies); `Makefile` and `custom.mk` hold this project's settings and targets. Run `make help`.

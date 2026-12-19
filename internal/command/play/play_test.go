@@ -169,15 +169,7 @@ func TestRunRecordDir(t *testing.T) {
 	}
 }
 
-func TestRootAndSplit(t *testing.T) {
-	dir := project(t, map[string]string{"quarterback.lock": "", "sub/deep/site.star": ""})
-	if r, err := Root(filepath.Join(dir, "sub", "deep", "site.star")); err != nil || r != dir {
-		t.Fatalf("Root = %s, %v", r, err)
-	}
-	bare := project(t, map[string]string{"a/site.star": ""})
-	if r, err := Root(filepath.Join(bare, "a", "site.star")); err != nil || r != filepath.Join(bare, "a") {
-		t.Fatalf("Root without lockfile = %s, %v", r, err)
-	}
+func TestSplit(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"site.star":           {"site.star", "main"},
 		"site.star:deploy":    {"site.star", "deploy"},

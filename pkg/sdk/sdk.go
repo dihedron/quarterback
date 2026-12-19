@@ -1,0 +1,408 @@
+// Package sdk is the Go SDK for quarterback plugins (spec §9). A plugin
+// declares its operations as values whose inputs and outputs are structs; the
+// SDK derives the schemas from the struct tags, converts values and secrets,
+// and serves the protocol.
+//
+//	type PackageIn struct {
+//		Name  string `quarterback:"name,required" doc:"package to manage"`
+//		State string `quarterback:"state,enum=present|absent,default=present"`
+//	}
+//
+//	func main() {
+//		sdk.Serve(&sdk.Plugin{Name: "pkg", Version: "1.0.0", Namespaces: []sdk.Namespace{{
+//			Name:       "pkg",
+//			Operations: []sdk.Operation{sdk.TargetOp[PackageIn, PackageOut]{Name: "package", ...}},
+//		}}})
+//	}
+//
+// Plugins never hold a connection to a host: target operations act on it
+// through Host, whose methods call back into the engine.
+package sdk
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"google.golang.org/grpc/status"
+
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+// Plugin is what a plugin exports.
+type Plugin struct {
+	Name    string
+	Version string // MAJOR.MINOR.PATCH
+	Doc     string
+	// Config receives the plugin's settings, if it has any.
+	Config Configurer
+	// Inventory lists hosts, if the plugin is an inventory source.
+	Inventory  InventoryLister
+	Namespaces []Namespace
+}
+
+// Namespace groups operations: load("@op//name", "name").
+type Namespace struct {
+	Name string
+	// Connect makes the endpoints the API operations of the namespace take.
+	Connect    Connector
+	Operations []Operation
+}
+
+// Plan is what Check found: whether a change is due, a description of it, and
+// the output as far as it can be predicted (all of it without a change).
+type Plan[Out any] struct {
+	Changed bool
+	Diff    string
+	Out     Out
+}
+
+// Operation is a TargetOp, an APIOp or a LocalOp.
+type Operation interface {
+	build() (*operation, error)
+}
+
+// Connector is an Endpoint.
+type Connector interface {
+	connector() (*connector, error)
+}
+
+// Configurer is a Settings.
+type Configurer interface {
+	schema() (*pluginv1.Schema, error)
+	configure(ctx context.Context, config *pluginv1.Map, secrets map[string][]byte) error
+}
+
+// InventoryLister is an InventoryList.
+type InventoryLister interface {
+	schema() (*pluginv1.Schema, error)
+	list(ctx context.Context, config *pluginv1.Map, secrets map[string][]byte) (*Inventory, error)
+}
+
+// TargetOp is an operation on a host.
+//
+// An idempotent operation has a Check, which finds out whether a change is
+// due, and an Apply, which makes it; or a Fused, which does both in one round
+// trip, next to the Check that check mode needs. An operation that is not
+// idempotent has an Apply only, and always counts as a change.
+type TargetOp[In, Out any] struct {
+	Name, Doc  string
+	Idempotent bool
+	// HostConcurrent lets it run on a host next to another operation.
+	HostConcurrent bool
+	RequiresBecome bool
+	Timeout        time.Duration // 0: the engine's default
+	Check          func(ctx Ctx, h Host, in In) (Plan[Out], error)
+	Apply          func(ctx Ctx, h Host, in In, p Plan[Out]) (Out, error)
+	Fused          func(ctx Ctx, h Host, in In) (Plan[Out], error)
+}
+
+func (o TargetOp[In, Out]) build() (*operation, error) {
+	return build(&pluginv1.Operation{
+		Name: o.Name, Doc: o.Doc, Kind: pluginv1.OperationKind_OPERATION_KIND_TARGET,
+		Idempotent: o.Idempotent, HostConcurrent: o.HostConcurrent, RequiresBecome: o.RequiresBecome,
+	}, o.Timeout, o.Check, o.Apply, o.Fused)
+}
+
+// APIOp is an operation on an endpoint; S is the session type its
+// namespace's Endpoint makes.
+type APIOp[S, In, Out any] struct {
+	Name, Doc  string
+	Idempotent bool
+	Timeout    time.Duration
+	Check      func(ctx Ctx, session S, in In) (Plan[Out], error)
+	Apply      func(ctx Ctx, session S, in In, p Plan[Out]) (Out, error)
+	Fused      func(ctx Ctx, session S, in In) (Plan[Out], error)
+}
+
+func (o APIOp[S, In, Out]) build() (*operation, error) {
+	return build(&pluginv1.Operation{
+		Name: o.Name, Doc: o.Doc, Kind: pluginv1.OperationKind_OPERATION_KIND_API, Idempotent: o.Idempotent,
+	}, o.Timeout, o.Check, o.Apply, o.Fused)
+}
+
+// LocalOp is an operation inside the plugin, without a remote effect.
+type LocalOp[In, Out any] struct {
+	Name, Doc  string
+	Idempotent bool
+	Timeout    time.Duration
+	Check      func(ctx Ctx, in In) (Plan[Out], error)
+	Apply      func(ctx Ctx, in In, p Plan[Out]) (Out, error)
+}
+
+func (o LocalOp[In, Out]) build() (*operation, error) {
+	var (
+		check func(Ctx, struct{}, In) (Plan[Out], error)
+		apply func(Ctx, struct{}, In, Plan[Out]) (Out, error)
+	)
+	if o.Check != nil {
+		check = func(ctx Ctx, _ struct{}, in In) (Plan[Out], error) { return o.Check(ctx, in) }
+	}
+	if o.Apply != nil {
+		apply = func(ctx Ctx, _ struct{}, in In, p Plan[Out]) (Out, error) { return o.Apply(ctx, in, p) }
+	}
+	return build(&pluginv1.Operation{
+		Name: o.Name, Doc: o.Doc, Kind: pluginv1.OperationKind_OPERATION_KIND_LOCAL, Idempotent: o.Idempotent,
+	}, o.Timeout, check, apply, nil)
+}
+
+// operation is an Operation ready to serve.
+type operation struct {
+	desc  *pluginv1.Operation
+	check func(ctx Ctx, target any, req *pluginv1.CallRequest) (*pluginv1.CallResponse, error)
+	apply func(ctx Ctx, target any, req *pluginv1.CallRequest) (*pluginv1.CallResponse, error)
+}
+
+func build[T, In, Out any](desc *pluginv1.Operation, timeout time.Duration,
+	check func(Ctx, T, In) (Plan[Out], error),
+	apply func(Ctx, T, In, Plan[Out]) (Out, error),
+	fused func(Ctx, T, In) (Plan[Out], error),
+) (*operation, error) {
+	switch {
+	case desc.Idempotent && check == nil:
+		return nil, errors.New("an idempotent operation needs a Check")
+	case fused != nil && (apply != nil || !desc.Idempotent):
+		return nil, errors.New("a Fused operation is idempotent and has no Apply")
+	case fused == nil && apply == nil:
+		return nil, errors.New("no Apply")
+	}
+	var err error
+	if desc.Input, err = schemaOf[In](false); err != nil {
+		return nil, fmt.Errorf("input: %w", err)
+	}
+	if desc.Output, err = schemaOf[Out](true); err != nil {
+		return nil, fmt.Errorf("output: %w", err)
+	}
+	desc.FusedCheck = fused != nil
+	if timeout > 0 {
+		desc.DefaultTimeout = timeout.String()
+	}
+
+	// respond encodes a plan; predicted leaves out what Check cannot know.
+	respond := func(p Plan[Out], predicted bool) (*pluginv1.CallResponse, error) {
+		m, secrets, err := encode(p.Out, predicted)
+		if err != nil {
+			return nil, fmt.Errorf("output: %w", err)
+		}
+		return &pluginv1.CallResponse{Changed: p.Changed, Diff: p.Diff, Output: m, Secrets: secrets}, nil
+	}
+	target := func(v any) (T, error) {
+		t, ok := v.(T)
+		if !ok {
+			return t, fmt.Errorf("the namespace's endpoints hold a %T, the operation wants a %T", v, t)
+		}
+		return t, nil
+	}
+	o := &operation{desc: desc}
+	o.check = func(ctx Ctx, v any, req *pluginv1.CallRequest) (*pluginv1.CallResponse, error) {
+		if check == nil {
+			return &pluginv1.CallResponse{Changed: true}, nil
+		}
+		t, err := target(v)
+		if err != nil {
+			return nil, err
+		}
+		in, err := decode[In](req.GetArgs(), req.GetSecrets())
+		if err != nil {
+			return nil, err
+		}
+		p, err := check(ctx, t, in)
+		if err != nil {
+			return nil, err
+		}
+		return respond(p, p.Changed)
+	}
+	o.apply = func(ctx Ctx, v any, req *pluginv1.CallRequest) (*pluginv1.CallResponse, error) {
+		t, err := target(v)
+		if err != nil {
+			return nil, err
+		}
+		in, err := decode[In](req.GetArgs(), req.GetSecrets())
+		if err != nil {
+			return nil, err
+		}
+		if fused != nil {
+			p, err := fused(ctx, t, in)
+			if err != nil {
+				return nil, err
+			}
+			return respond(p, false)
+		}
+		p := Plan[Out]{Changed: true}
+		if pl := req.GetPlan(); pl != nil {
+			if p.Out, err = decode[Out](pl.GetOutput(), pl.GetSecrets()); err != nil {
+				return nil, fmt.Errorf("plan: %w", err)
+			}
+			p.Changed, p.Diff = pl.GetChanged(), pl.GetDiff()
+		}
+		out, err := apply(ctx, t, in, p)
+		if err != nil {
+			return nil, err
+		}
+		return respond(Plan[Out]{Changed: true, Diff: p.Diff, Out: out}, false)
+	}
+	return o, nil
+}
+
+// Endpoint makes the endpoints of a namespace: Connect authenticates and
+// returns the session that its API operations share.
+type Endpoint[S, In any] struct {
+	Doc        string
+	Connect    func(ctx context.Context, in In) (S, error)
+	Disconnect func(ctx context.Context, session S) error // optional
+}
+
+type connector struct {
+	desc       *pluginv1.Operation
+	connect    func(context.Context, *pluginv1.Map, map[string][]byte) (any, error)
+	disconnect func(context.Context, any) error
+}
+
+func (e Endpoint[S, In]) connector() (*connector, error) {
+	if e.Connect == nil {
+		return nil, errors.New("no Connect")
+	}
+	in, err := schemaOf[In](false)
+	if err != nil {
+		return nil, fmt.Errorf("input: %w", err)
+	}
+	return &connector{
+		desc: &pluginv1.Operation{Name: "connect", Doc: e.Doc, Kind: pluginv1.OperationKind_OPERATION_KIND_CONNECT, Input: in},
+		connect: func(ctx context.Context, m *pluginv1.Map, secrets map[string][]byte) (any, error) {
+			in, err := decode[In](m, secrets)
+			if err != nil {
+				return nil, err
+			}
+			return e.Connect(ctx, in)
+		},
+		disconnect: func(ctx context.Context, s any) error {
+			if e.Disconnect == nil {
+				return nil
+			}
+			return e.Disconnect(ctx, s.(S)) // made by e.Connect
+		},
+	}, nil
+}
+
+// Settings receives a plugin's settings, once, before anything else.
+type Settings[In any] func(ctx context.Context, in In) error
+
+func (Settings[In]) schema() (*pluginv1.Schema, error) { return schemaOf[In](false) }
+
+func (f Settings[In]) configure(ctx context.Context, m *pluginv1.Map, secrets map[string][]byte) error {
+	in, err := decode[In](m, secrets)
+	if err != nil {
+		return err
+	}
+	return f(ctx, in)
+}
+
+// InventoryList lists hosts, given the settings of the source.
+type InventoryList[In any] func(ctx context.Context, in In) (*Inventory, error)
+
+func (InventoryList[In]) schema() (*pluginv1.Schema, error) { return schemaOf[In](false) }
+
+func (f InventoryList[In]) list(ctx context.Context, m *pluginv1.Map, secrets map[string][]byte) (*Inventory, error) {
+	in, err := decode[In](m, secrets)
+	if err != nil {
+		return nil, err
+	}
+	return f(ctx, in)
+}
+
+// Inventory is what an inventory source found.
+type Inventory struct {
+	Groups []InventoryGroup
+	Hosts  []InventoryHost
+}
+
+// InventoryGroup is a group and its variables: plain data (nil, bool, int64,
+// float64, string, []any, map[string]any).
+type InventoryGroup struct {
+	Name string
+	Vars map[string]any
+}
+
+// InventoryHost is a host; Vars as for InventoryGroup.
+type InventoryHost struct {
+	Name, Address, User, Become string
+	Port                        int32
+	Groups                      []string
+	Vars                        map[string]any
+}
+
+// Error is a failure with a kind the program can tell apart, such as
+// "missing_tool"; a plain error has the kind "error".
+type Error struct {
+	Kind    string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Errorf makes an Error.
+func Errorf(kind, format string, args ...any) error {
+	return &Error{Kind: kind, Message: fmt.Sprintf(format, args...)}
+}
+
+// wire turns an operation's error into its message.
+func wire(err error) *pluginv1.Error {
+	var e *Error
+	if errors.As(err, &e) {
+		return &pluginv1.Error{Kind: e.Kind, Message: err.Error()}
+	}
+	return &pluginv1.Error{Message: err.Error()}
+}
+
+// FromStatus recovers the Error the engine attached to a gRPC status, so that
+// its kind survives the way through a plugin.
+func FromStatus(err error) error {
+	if err == nil {
+		return nil
+	}
+	s, ok := status.FromError(err)
+	if !ok {
+		return err
+	}
+	for _, d := range s.Details() {
+		if e, ok := d.(*pluginv1.Error); ok {
+			return &Error{Kind: e.GetKind(), Message: e.GetMessage()}
+		}
+	}
+	return errors.New(s.Message())
+}
+
+// Ctx is the context of one call, with a way to report on it.
+type Ctx struct {
+	context.Context
+	handle string
+	events pluginv1.EventsClient
+}
+
+// Debug, Info, Warn and Progress add an event to the run's stream; fields
+// are name, value pairs. Never put a secret in them.
+func (c Ctx) Debug(msg string, fields ...string) { c.emit(pluginv1.Level_LEVEL_DEBUG, msg, fields) }
+
+// Info reports something worth knowing; see Debug.
+func (c Ctx) Info(msg string, fields ...string) { c.emit(pluginv1.Level_LEVEL_INFO, msg, fields) }
+
+// Warn reports a problem that does not stop the operation; see Debug.
+func (c Ctx) Warn(msg string, fields ...string) { c.emit(pluginv1.Level_LEVEL_WARN, msg, fields) }
+
+// Progress reports how far a long operation is; see Debug.
+func (c Ctx) Progress(msg string, fields ...string) {
+	c.emit(pluginv1.Level_LEVEL_PROGRESS, msg, fields)
+}
+
+func (c Ctx) emit(l pluginv1.Level, msg string, kv []string) {
+	fields := map[string]string{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		fields[kv[i]] = kv[i+1]
+	}
+	// an event that cannot be delivered does not fail the operation
+	if _, err := c.events.Emit(c, &pluginv1.EmitRequest{Handle: c.handle, Level: l, Message: msg, Fields: fields}); err != nil {
+		slog.Warn("cannot emit event", "err", err)
+	}
+}

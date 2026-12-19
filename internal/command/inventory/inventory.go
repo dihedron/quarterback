@@ -4,6 +4,7 @@
 package inventory
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/dihedron/quarterback/internal/exitcode"
 	inv "github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/plugin"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -27,7 +29,7 @@ type Inventory struct {
 
 // Show prints the inventory, or one host.
 type Show struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file; repeatable, merged in order (default: inventory.star)" value-name:"FILE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: inventory.star)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each inventory file" default:"10000000"`
 	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
@@ -42,7 +44,7 @@ func (c *Show) Execute([]string) error {
 	if len(files) == 0 {
 		files = []string{"inventory.star"}
 	}
-	i, err := lang.LoadInventory(files, c.MaxSteps)
+	i, err := lang.LoadInventorySources(files, c.MaxSteps, list)
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
@@ -80,6 +82,21 @@ func (c *Show) Execute([]string) error {
 	}
 	_, err = io.WriteString(Stdout, b.String())
 	return err
+}
+
+// list starts the project's plugins to ask one of them for its hosts.
+func list(b *inv.Builder, name string) error {
+	root, err := plugin.Root(".")
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root})
+	if err != nil {
+		return err
+	}
+	defer plugins.Close()
+	return plugins.List(ctx, b, name)
 }
 
 func writeHost(b *strings.Builder, h inv.HostView) {

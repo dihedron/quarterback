@@ -22,17 +22,16 @@ import (
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
 	"github.com/dihedron/quarterback/internal/output"
+	"github.com/dihedron/quarterback/internal/plugin"
 	"github.com/dihedron/quarterback/internal/record"
 	"github.com/dihedron/quarterback/internal/redact"
 	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/quarterback/internal/secret"
 	"github.com/dihedron/quarterback/pkg/metadata"
 )
 
 // Stdout is where the commands print; tests replace it.
 var Stdout io.Writer = os.Stdout
-
-// Lockfile marks the project root.
-const Lockfile = "quarterback.lock"
 
 // DefaultInventory is the inventory read when none is named.
 const DefaultInventory = "inventory.star"
@@ -72,35 +71,15 @@ func identifier(s string) bool {
 	return true
 }
 
-// Root is the project root of file: the nearest directory, from the file's
-// own up, that holds quarterback.lock; without one, the file's directory.
-func Root(file string) (string, error) {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Dir(abs)
-	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, Lockfile)); err == nil {
-			return d, nil
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return dir, nil
-		}
-		d = up
-	}
-}
-
 // Sources are the options that build the inventory.
 type Sources struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file; repeatable, merged in order (default: inventory.star in the project root, if there is one)" value-name:"FILE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: inventory.star in the project root, if there is one)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection that narrows every selection the play makes" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
 }
 
 // build loads the inventory of a project.
-func (s Sources) build(root string) (*inventory.Inventory, []string, error) {
+func (s Sources) build(ctx context.Context, root string, plugins *plugin.Set) (*inventory.Inventory, []string, error) {
 	files := s.Inventory
 	if len(files) == 0 {
 		def := filepath.Join(root, DefaultInventory)
@@ -108,7 +87,9 @@ func (s Sources) build(root string) (*inventory.Inventory, []string, error) {
 			files = []string{def}
 		}
 	}
-	inv, err := lang.LoadInventory(files, s.MaxSteps)
+	inv, err := lang.LoadInventorySources(files, s.MaxSteps, func(b *inventory.Builder, name string) error {
+		return plugins.List(ctx, b, name)
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -170,7 +151,8 @@ func (c *Run) Execute([]string) error {
 	if err != nil {
 		return err
 	}
-	bus := event.NewBus(runID, redact.New(), time.Now, rec, sink)
+	red := redact.New()
+	bus := event.NewBus(runID, red, time.Now, rec, sink)
 	file, entry := c.split()
 	_ = bus.Emit("", event.RunStart, map[string]any{
 		"play":       file + ":" + entry,
@@ -183,7 +165,7 @@ func (c *Run) Execute([]string) error {
 		"timeout":    timeout.String(),
 		"op_timeout": opTimeout.String(),
 	})
-	code, value, runErr := c.run(bus, rec, runID, file, entry, params, timeout, opTimeout)
+	code, value, runErr := c.run(bus, red, rec, runID, file, entry, params, timeout, opTimeout)
 	end := map[string]any{"exit_code": code, "duration_ms": time.Since(start).Milliseconds()}
 	if value != nil {
 		end["main"] = value
@@ -198,23 +180,33 @@ func (c *Run) Execute([]string) error {
 	if code == exitcode.OK {
 		return nil
 	}
-	return exitcode.With(code, runErr)
+	// main prints it: a plugin's message may quote a secret
+	return exitcode.With(code, errors.New(red.String(runErr.Error())))
 }
 
-func (c *Run) run(bus *event.Bus, rec *record.Writer, runID, file, entry string, params map[string]string, timeout, opTimeout time.Duration) (int, any, error) {
-	root, err := Root(file)
+func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, runID, file, entry string, params map[string]string, timeout, opTimeout time.Duration) (int, any, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	root, err := plugin.Root(filepath.Dir(file))
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
-	inv, sources, err := c.build(root)
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunID: runID, Events: bus})
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	defer plugins.Close()
+	inv, sources, err := c.build(ctx, root, plugins)
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
 	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
-	if err := snapshot(rec, inv, params); err != nil {
+	if err := snapshot(rec, inv, params, plugins.Info()); err != nil {
 		return exitcode.Usage, nil, err
 	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
 		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
 	}})
 	if err != nil {
@@ -225,10 +217,6 @@ func (c *Run) run(bus *event.Bus, rec *record.Writer, runID, file, entry string,
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	v, err := p.Run(ctx, lang.RunOptions{
 		RunID:     runID,
 		Now:       time.Now(),
@@ -236,6 +224,8 @@ func (c *Run) run(bus *event.Bus, rec *record.Writer, runID, file, entry string,
 		Inventory: inv,
 		Events:    bus,
 		MaxSteps:  c.MaxSteps,
+		Resolve:   secret.Resolver{Root: root}.Resolve,
+		Protect:   red.Add,
 		Sched:     sched.Options{Forks: c.Forks, OpTimeout: opTimeout},
 	})
 	switch {
@@ -252,9 +242,9 @@ func (c *Run) run(bus *event.Bus, rec *record.Writer, runID, file, entry string,
 	}
 }
 
-// snapshot keeps the inventory and the parameters in the run record.
-func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]string) error {
-	for name, v := range map[string]any{"inventory.json": inv.Describe(), "params.json": params} {
+// snapshot keeps the inventory, the parameters and the plugins in the run record.
+func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
+	for name, v := range map[string]any{"inventory.json": inv.Describe(), "params.json": params, "plugins.json": plugins} {
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
@@ -298,11 +288,16 @@ type Lint struct {
 // Execute loads the play and prints what it found.
 func (c *Lint) Execute([]string) error {
 	file, entry := c.split()
-	root, err := Root(file)
+	root, err := plugin.Root(filepath.Dir(file))
 	if err != nil {
 		return usage(err)
 	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, MaxSteps: c.MaxSteps})
+	plugins, err := plugin.Open(context.Background(), plugin.Options{Root: root})
+	if err != nil {
+		return usage(err)
+	}
+	defer plugins.Close()
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps})
 	if err != nil {
 		return usage(err)
 	}

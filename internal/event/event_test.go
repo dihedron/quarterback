@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -272,5 +273,30 @@ func TestJSONRoundTrip(t *testing.T) {
 	}
 	if back.Seq != 1 || back.TaskID != m.events[0].TaskID || !back.TS.Equal(m.events[0].TS) || back.Attrs["changed"] != true || back.Attrs["duration_ms"] != float64(12) {
 		t.Errorf("%+v", back)
+	}
+}
+
+// Long text is cut in the events of operations, after redaction: the piece
+// of a secret that a cut leaves would not be recognised.
+func TestClip(t *testing.T) {
+	red := redact.New()
+	red.Add("0123456789")
+	s := &memory{}
+	b := NewBus("r", red, nil, s)
+	long := strings.Repeat("a", MaxText-5) + "0123456789" + strings.Repeat("b", 100)
+	for _, typ := range []Type{OpEnd, RunEnd} {
+		if err := b.Emit("", typ, map[string]any{"x": map[string]any{"y": []any{long, "short", 3}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(i int) []any { return s.events[i].Attrs["x"].(map[string]any)["y"].([]any) }
+	if got := get(0)[0].(string); len(got) > MaxText+30 || strings.Contains(got, "012") || !strings.HasSuffix(got, " bytes)") {
+		t.Errorf("clipped to %d bytes ending in %q", len(got), got[len(got)-40:])
+	}
+	if get(0)[1] != "short" || get(0)[2] != 3 {
+		t.Errorf("changed %v", get(0)[1:])
+	}
+	if got := get(1)[0].(string); len(got) < len(long)-10 {
+		t.Error("what main returned was cut")
 	}
 }

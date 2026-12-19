@@ -1,0 +1,125 @@
+// Package plugin is the plugin object of the command line (spec §9, §13):
+// quarterback plugin install | lock | list.
+package plugin
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/dihedron/quarterback/internal/exitcode"
+	"github.com/dihedron/quarterback/internal/plugin"
+)
+
+// Stdout is where the commands print; tests replace it.
+var Stdout io.Writer = os.Stdout
+
+// Plugin groups the verbs on plugins.
+type Plugin struct {
+	Install Install `command:"install" description:"Install a plugin from its binary and pin it in quarterback.lock"`
+	Lock    Lock    `command:"lock" description:"Pin installed plugins in quarterback.lock for this platform"`
+	List    List    `command:"list" description:"List the plugins of the project and whether they can start"`
+}
+
+// options locate the project of the current directory and the plugins.
+func options() (plugin.Options, error) {
+	root, err := plugin.Root(".")
+	if err != nil {
+		return plugin.Options{}, err
+	}
+	dir, err := plugin.DataDir()
+	return plugin.Options{Root: root, DataDir: dir}, err
+}
+
+// parse reads NAME@VERSION.
+func parse(s string) (plugin.Pin, error) {
+	name, version, ok := strings.Cut(s, "@")
+	if !ok {
+		return plugin.Pin{}, fmt.Errorf("plugin %q: want NAME@VERSION", s)
+	}
+	return plugin.Pin{Name: name, Version: version}, plugin.CheckName(name, version)
+}
+
+// Install installs a plugin.
+type Install struct {
+	Args struct {
+		Plugin string `positional-arg-name:"NAME@VERSION" description:"The plugin and its version" required:"yes"`
+		File   string `positional-arg-name:"FILE" description:"Its binary for this platform; it is run to check it" required:"yes"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+// Execute installs and pins the plugin.
+func (c *Install) Execute([]string) error {
+	p, err := parse(c.Args.Plugin)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	o, err := options()
+	if err != nil {
+		return err
+	}
+	if err := plugin.Install(context.Background(), o, p.Name, p.Version, c.Args.File); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(Stdout, "installed %s %s and pinned it in %s\n", p.Name, p.Version, plugin.Lockfile)
+	return err
+}
+
+// Lock pins installed plugins.
+type Lock struct {
+	Args struct {
+		Plugins []string `positional-arg-name:"NAME@VERSION" description:"Plugins to pin (default: those of the lockfile that are not pinned for this platform)"`
+	} `positional-args:"yes"`
+}
+
+// Execute pins the plugins and prints the pins it wrote.
+func (c *Lock) Execute([]string) error {
+	pins := make([]plugin.Pin, len(c.Args.Plugins))
+	for i, s := range c.Args.Plugins {
+		var err error
+		if pins[i], err = parse(s); err != nil {
+			return exitcode.With(exitcode.Usage, err)
+		}
+	}
+	o, err := options()
+	if err != nil {
+		return err
+	}
+	done, err := plugin.Relock(context.Background(), o, pins)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, p := range done {
+		fmt.Fprintf(&b, "%s %s %s %s\n", p.Name, p.Version, plugin.Platform, p.SHA256[plugin.Platform])
+	}
+	if len(done) == 0 {
+		b.WriteString("nothing to pin\n")
+	}
+	_, err = io.WriteString(Stdout, b.String())
+	return err
+}
+
+// List lists the pinned plugins.
+type List struct{}
+
+// Execute prints the plugins; it starts none.
+func (c *List) Execute([]string) error {
+	o, err := options()
+	if err != nil {
+		return err
+	}
+	ss, err := plugin.Statuses(o)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "PLUGIN\tVERSION\tSTATE\nstd\t-\tbuilt in") // Flush reports errors
+	for _, s := range ss {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name, s.Version, s.State)
+	}
+	return w.Flush()
+}

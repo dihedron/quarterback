@@ -32,7 +32,7 @@ func StdFS() fs.FS {
 var fileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
 
 // Ops resolves an operation namespace for load("@op//ns", ...): the names it
-// exports. It is the plugin registry's job (M6).
+// exports. Registry.Ops implements it.
 type Ops func(namespace string) (starlark.StringDict, error)
 
 // LoaderOptions configure a Loader.
