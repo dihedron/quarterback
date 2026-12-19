@@ -317,7 +317,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 | Namespace | Operations | Needs on the target, beyond the required tools |
 | --- | --- | --- |
-| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `qblib`) | none |
+| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `qblib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent) | none |
 | `file` | `content`, `copy`, `directory`, `link`, `absent`, `attrs`, `stat`, `read`, `fetch`, `find`, `line`, `block`, `replace`, `tempdir`, `download`, `unpack` | a checksum tool; `tar` or `unzip`, and the decompressor, for `unpack` |
 | `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
 | `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
@@ -326,6 +326,8 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 | `conn` | `ping` | none |
 | `system` | `hostname`, `reboot` | none |
 | `http` | `get` (changes nothing), `request` | none: they run on the controller |
+
+**Preflight.** An operation that needs something of the host (root, a tool, a group, a directory) checks it before the first change. If it is missing, the operation fails with `permission`, `missing_tool` or `precondition`, names what is missing and what provides it, and leaves the host as it was: on BusyBox, "changing the shell of user bea needs usermod, which is not installed: Alpine has it in the package shadow". In check mode the same finding is a warning, because an earlier step of the program may be what provides it.
 
 An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `quarterback operation show file.content` prints the arguments of one. What holds for all of them:
 
