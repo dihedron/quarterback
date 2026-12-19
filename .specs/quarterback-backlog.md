@@ -24,3 +24,5 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-20 | A secret as part of a text, in `template.render` | §4 | The result would be a secret too |
 | B-21 | `masked` in `service.service`, lists of packages in `pkg.package`, mount options in `facts.gather` | §6 | Found by the CIS play |
 | B-22 | `src` in `cmd.query` and `cmd.ensure`: scripts in files of the project | §6 | As `cmd.script`; long scripts in Starlark strings need care with escapes |
+| B-23 | Showcase: a k3s cluster, after `k3s-ansible` | §3, §6 | Next, after the CIS play for Rocky Linux 9. One node gives a token to the others: secrets between hosts, order between groups |
+| B-24 | Showcase: PostgreSQL, after the role `geerlingguy.postgresql` | §3, §6 | Next, after B-23. Databases, users and settings that differ by distribution; it shows what a `postgresql` plugin would need |
