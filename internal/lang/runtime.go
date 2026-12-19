@@ -14,6 +14,7 @@ import (
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/quarterback/internal/secret"
 )
 
 // DefaultMaxSteps is the step budget of one Starlark thread (spec §3).
@@ -43,6 +44,34 @@ type runtime struct {
 	hosts hostCache
 
 	budget atomic.Bool // a thread ran out of steps
+
+	resolve func(context.Context, secret.Ref) ([]byte, error)
+	protect func(string)
+
+	lastEndpoint atomic.Int64
+	endpoints    []*Endpoint // opened ones, under mu
+}
+
+// reveal returns the value of a secret, registered with the redactor first.
+func (r *runtime) reveal(ctx context.Context, s *Secret) ([]byte, error) {
+	v := s.value
+	if v == nil {
+		if r.resolve == nil {
+			return nil, fmt.Errorf("secret %s: no secret store", s.ref)
+		}
+		var err error
+		if v, err = r.resolve(ctx, s.ref); err != nil {
+			return nil, err
+		}
+	}
+	r.hide(v)
+	return v, nil
+}
+
+func (r *runtime) hide(v []byte) {
+	if r.protect != nil {
+		r.protect(string(v))
+	}
 }
 
 func newRuntime(events Events, log *slog.Logger, maxSteps uint64, sleep func(context.Context, time.Duration) error) *runtime {

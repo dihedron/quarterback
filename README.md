@@ -8,7 +8,9 @@ The design is in [`.specs/quarterback-core-engine.md`](.specs/quarterback-core-e
 
 ## Status
 
-Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/quarterback-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with plain and JSON renderers, run records with the `record` commands, the inventory model with host sets and the selection language, the scheduler (parallel, serial, spawn/join, failure policies, limits, deadlines) behind the durability interface, and the language runtime: Starlark modules, `inventory.star`, parameters, the builtins, `play run`, `play lint` and `inventory show`. Plays run, but there are no operations yet: nothing reaches a host.
+Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/quarterback-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with plain and JSON renderers, run records with the `record` commands, the inventory model with host sets and the selection language, the scheduler (parallel, serial, spawn/join, failure policies, limits, deadlines) behind the durability interface, and the language runtime: Starlark modules, `inventory.star`, parameters, the builtins, `play run`, `play lint` and `inventory show`; and the plugin protocol: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `quarterback.lock`, operations on hosts, APIs and the controller, and inventory plugins.
+
+Known limits: there is no SSH transport yet, so nothing reaches a host (the built-in `cmd.run` fails as unreachable); operations that run in a plugin or against an API work. Plugins cannot be given settings yet, and only `env:` and `file:` secrets resolve.
 
 ## Build
 
@@ -31,6 +33,13 @@ quarterback play run site.star -p env=prod       # run main(ctx) of site.star; s
 quarterback play run site.star --limit 'group:web' # narrow every selection the play makes
 quarterback play lint site.star                  # load the play and its modules, list its parameters
 quarterback inventory show [HOST]                # hosts, groups and merged variables, with their origin
+quarterback inventory show -i plugin:NAME        # the hosts an inventory plugin finds; play run takes it too
+
+quarterback plugin install NAME@VERSION FILE     # install a plugin's binary and pin it in quarterback.lock
+quarterback plugin lock [NAME@VERSION...]        # pin installed plugins for this platform
+quarterback plugin list                          # pinned plugins, and whether they can start
+quarterback operation list                       # operations of the project's plugins
+quarterback operation show cmd.run               # arguments and output of an operation
 
 quarterback record list                 # runs recorded in .quarterback/runs, newest first
 quarterback record show RUN_ID          # a run's events, as it printed them (-o json for JSON Lines)

@@ -461,7 +461,8 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 - Handshake: `go-plugin` magic cookie `QUARTERBACK_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
 - Location: `$XDG_DATA_HOME/quarterback/plugins/<name>/<version>/<os>_<arch>/`.
-- `quarterback.lock` pins every plugin by name, version and SHA-256 of the binary. The engine refuses to start an unpinned or mismatched plugin. `quarterback plugin install` and `quarterback plugin lock` manage the file.
+- `quarterback.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `quarterback plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `quarterback plugin lock` pins installed plugins for this controller’s platform.
+- A plugin starts with an empty environment, and the gRPC connection uses mutual TLS with certificates made for that one process.
 - A namespace may be provided by exactly one plugin; a collision fails at startup.
 
 ### gRPC services
@@ -487,9 +488,11 @@ The engine owns SSH. When it invokes `Check` or `Apply` on a `target` operation,
 
 | RPC | Purpose |
 | --- | --- |
-| `Exec(handle, script, interpreter, stdin, env, become)` | Run a scriptlet; returns exit code, stdout, stderr and parsed protocol records (section 10) |
+| `Exec(handle, name, script, args, interpreter, stdin, env)` | Run a scriptlet; returns exit code, stdout, stderr and parsed protocol records (section 10) |
 | `Put(handle, path, mode, owner, stream)` / `Get(handle, path)` | Transfer files atomically (write to temp, fsync, rename) |
 | `Features(handle, names)` | Return cached feature-test results (`bash`, `systemctl`, `apt-get`, `sha256sum`, ...) |
+
+The user a request runs as is not in it: the call decides (`_become`, or `requires_become` in the manifest), so a plugin cannot escalate on its own. A handle belongs to one plugin, and when its call ends the engine stops the requests still running under it before the host is free for the next operation.
 
 Consequences: plugins never see SSH keys, passwords or `sudo` credentials; every command a plugin runs on a host appears in the engine's event stream; a plugin cannot reach a host the program did not hand it.
 
@@ -518,6 +521,18 @@ Plugins make their API calls from their own process on the controller. Their net
 
 An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `quarterback.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
 
+### Threat model
+
+| Threat | Mitigation | Residual risk |
+| --- | --- | --- |
+| The binary of a plugin is replaced | Its SHA-256 is checked against the lockfile before every start | Someone who can write the plugin directory can swap the file between the check and the start; they already run as the operator |
+| A malicious plugin is installed | Installing is explicit, one file at a time, and the lockfile shows in review | `plugin install` runs the binary to read its manifest. A plugin is code with the operator’s rights: nothing sandboxes it |
+| A plugin reaches a host it was not given, or after its call | Random handles, one per call, valid for one plugin and one host, revoked when the call ends | Within its call, a plugin does what it wants on that host; every request is in the event stream |
+| A plugin reads the operator’s secrets | Empty environment; secrets are resolved by the engine for the arguments declared `secret` only | It can still read the operator’s files |
+| A plugin echoes a secret | Values are registered with the redactor before they are sent; a generated secret is registered before its result is used | A value the plugin transforms (encodes, splits) is not recognised; values under 4 bytes are not masked |
+| A manifest or a result is malformed or hostile | Schemas are checked when the plugin starts, results against them; nesting and message sizes are bounded; fuzz targets | |
+| A plugin crashes or hangs | The call fails with `kind = "plugin"`, or at its deadline with `timeout` | Later calls to a crashed plugin fail too: it is not restarted within a run |
+
 ### Plugin SDK (Go)
 
 ```go
@@ -530,6 +545,7 @@ type PackageOut struct {
     InstalledVersion string `quarterback:"installed_version,known_after_apply"`
 }
 
+// listed in sdk.Plugin{Namespaces: ...Operations}, which main passes to sdk.Serve
 var Package = sdk.TargetOp[PackageIn, PackageOut]{
     Name: "package", Idempotent: true,
     Check: func(ctx sdk.Ctx, h sdk.Host, in PackageIn) (sdk.Plan[PackageOut], error) { ... },

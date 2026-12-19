@@ -89,3 +89,8 @@ vuln: ## check go.mod and the code for known vulnerabilities with govulncheck (r
 	go run golang.org/x/vuln/cmd/govulncheck@latest -C cmd/quarterback -scan module || rc=1; \
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./... || rc=1; \
 	exit $$rc
+
+.PHONY: proto
+proto: ## regenerate the Go code of the plugin protocol (needs protoc, protoc-gen-go and protoc-gen-go-grpc)
+	@protoc --proto_path=. --go_out=. --go_opt=paths=source_relative \
+		--go-grpc_out=. --go-grpc_opt=paths=source_relative pkg/plugin/v1/plugin.proto

@@ -1,0 +1,333 @@
+// The plugin protocol of spec §9, version 1. The engine starts a plugin with
+// HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
+// list hosts, InventorySource. Plugins call back Executor and Events, which
+// the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
+//
+// Regenerate with "make proto".
+syntax = "proto3";
+
+package quarterback.plugin.v1;
+
+option go_package = "github.com/dihedron/quarterback/pkg/plugin/v1;pluginv1";
+
+// Provider is implemented by every plugin.
+service Provider {
+  // GetManifest describes what the plugin exports; called once, first.
+  rpc GetManifest(GetManifestRequest) returns (Manifest);
+  // Configure hands over the plugin's settings and the callback address;
+  // called once, before anything below.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  // Check inspects the current state and changes nothing.
+  rpc Check(CallRequest) returns (CallResponse);
+  // Apply makes the change Check found (CallRequest.plan).
+  rpc Apply(CallRequest) returns (CallResponse);
+  // Connect opens an endpoint: it authenticates and keeps the session.
+  rpc Connect(ConnectRequest) returns (ConnectResponse);
+  // Disconnect releases the session of an endpoint.
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse);
+  // Shutdown announces the end of the run.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+// InventorySource is implemented by plugins whose manifest has an inventory
+// schema.
+service InventorySource {
+  rpc List(ListRequest) returns (ListResponse);
+}
+
+// Executor is implemented by the engine, which owns every SSH connection.
+// A handle is valid for one host, for the duration of one Check or Apply.
+service Executor {
+  rpc Exec(ExecRequest) returns (ExecResponse);
+  // Put writes a file atomically: a header, then chunks.
+  rpc Put(stream PutRequest) returns (PutResponse);
+  rpc Get(GetRequest) returns (stream GetResponse);
+  // Features returns cached feature-test results.
+  rpc Features(FeaturesRequest) returns (FeaturesResponse);
+}
+
+// Events is implemented by the engine.
+service Events {
+  rpc Emit(EmitRequest) returns (EmitResponse);
+}
+
+// ---- Values ----
+
+// Value mirrors the schema types. A Value with no kind set is None. Paths,
+// durations ("1m30s") and enums travel as strings, records as maps. A secret
+// never travels in a Value: its place holds None, and its bytes are in the
+// message's secrets map, under its field path (password, auth.token,
+// keys[0], users["bob"]).
+message Value {
+  oneof kind {
+    bool bool = 1;
+    int64 int = 2;
+    double float = 3;
+    string string = 4;
+    bytes bytes = 5;
+    List list = 6;
+    Map map = 7;
+  }
+}
+
+message List {
+  repeated Value items = 1;
+}
+
+message Map {
+  map<string, Value> fields = 1;
+}
+
+// ---- Schemas ----
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_BOOL = 1;
+  KIND_INT = 2;
+  KIND_FLOAT = 3;
+  KIND_STRING = 4;
+  KIND_BYTES = 5;
+  KIND_SECRET = 6;
+  KIND_PATH = 7;
+  KIND_DURATION = 8;
+  KIND_ENUM = 9;
+  KIND_LIST = 10;
+  KIND_MAP = 11;
+  KIND_OPTIONAL = 12;
+  KIND_RECORD = 13;
+}
+
+message Type {
+  Kind kind = 1;
+  Type elem = 2;              // list, map, optional
+  repeated string values = 3; // enum
+  Schema record = 4;          // record
+}
+
+message Schema {
+  repeated Field fields = 1;
+}
+
+message Field {
+  string name = 1;
+  Type type = 2;
+  // Inputs: the caller must give it. An input that is neither required nor
+  // has a default may be None. Ignored for outputs, which are always
+  // present unless their type is optional.
+  bool required = 3;
+  Value default = 4; // inputs only
+  // Outputs only: Check cannot predict it when a change is due.
+  bool known_after_apply = 5;
+  string doc = 6;
+}
+
+// ---- Manifest ----
+
+message GetManifestRequest {}
+
+message Manifest {
+  string name = 1;
+  string version = 2; // MAJOR.MINOR.PATCH
+  string doc = 3;
+  repeated Operation operations = 4;
+  Schema config = 5;    // settings, plugins.<name> in quarterback.yaml
+  Schema inventory = 6; // set if the plugin implements InventorySource
+}
+
+enum OperationKind {
+  OPERATION_KIND_UNSPECIFIED = 0;
+  OPERATION_KIND_TARGET = 1; // on a host, through Executor
+  OPERATION_KIND_API = 2;    // in the plugin, on an endpoint
+  OPERATION_KIND_LOCAL = 3;  // in the plugin, no remote effect
+  // Makes an endpoint for the API operations of its namespace. Always named
+  // "connect"; it has no output and is served by Connect, not Check/Apply.
+  OPERATION_KIND_CONNECT = 4;
+}
+
+message Operation {
+  string namespace = 1;
+  string name = 2;
+  OperationKind kind = 3;
+  Schema input = 4;
+  Schema output = 5;
+  // Apply then Check reports no change. Otherwise the operation is applied
+  // without a Check and always counts as a change.
+  bool idempotent = 6;
+  // Apply checks and changes in one round trip and reports changed itself.
+  bool fused_check = 7;
+  // May run on a host next to another operation.
+  bool host_concurrent = 8;
+  bool requires_become = 9;
+  string default_timeout = 10; // a duration; empty: the engine's default
+  string doc = 11;
+}
+
+// ---- Provider messages ----
+
+message ConfigureRequest {
+  string run_id = 1;
+  uint32 callback_id = 2; // go-plugin broker ID of Executor and Events
+  Map config = 3;
+  map<string, bytes> secrets = 4;
+}
+
+message ConfigureResponse {}
+
+message CallRequest {
+  string operation = 1; // namespace.name
+  Map args = 2;
+  map<string, bytes> secrets = 3;
+  // Identifies this call to Executor (target operations) and Events.
+  string handle = 4;
+  string host = 5;        // target operations: the host's name, for messages
+  string endpoint_id = 6; // API operations
+  CallResponse plan = 7;  // Apply: what Check answered
+}
+
+message CallResponse {
+  bool changed = 1;
+  // What changed or would change, as a unified diff or a short text.
+  string diff = 2;
+  // Complete after Apply, and after a Check that found no change. A Check
+  // that found one leaves out the fields known after apply only.
+  Map output = 3;
+  map<string, bytes> secrets = 4;
+  Error error = 5; // set: the operation failed
+}
+
+// Error is a failure of the operation itself; gRPC status errors are
+// failures of the plugin.
+message Error {
+  string kind = 1; // a word, such as missing_tool; empty: "error"
+  string message = 2;
+}
+
+message ConnectRequest {
+  string namespace = 1;
+  string endpoint_id = 2;
+  Map config = 3;
+  map<string, bytes> secrets = 4;
+}
+
+message ConnectResponse {
+  Error error = 1;
+}
+
+message DisconnectRequest {
+  string endpoint_id = 1;
+}
+
+message DisconnectResponse {}
+
+message ShutdownRequest {}
+
+message ShutdownResponse {}
+
+// ---- InventorySource messages ----
+
+message ListRequest {
+  Map config = 1;
+  map<string, bytes> secrets = 2;
+}
+
+message ListResponse {
+  repeated Group groups = 1;
+  repeated Host hosts = 2;
+}
+
+message Group {
+  string name = 1;
+  Map vars = 2;
+}
+
+message Host {
+  string name = 1;
+  string address = 2;
+  int32 port = 3; // 0: the default
+  string user = 4;
+  string become = 5;
+  repeated string groups = 6;
+  Map vars = 7;
+}
+
+// ---- Executor messages ----
+
+message ExecRequest {
+  string handle = 1;
+  string name = 2;   // the scriptlet's name, for events
+  string script = 3; // sent on stdin, never in argv
+  repeated string args = 4;
+  string interpreter = 5; // empty: sh
+  // What the script reads on its standard input.
+  bytes stdin = 6;
+  map<string, string> env = 7; // never secrets
+}
+
+message ExecResponse {
+  int32 exit_code = 1;
+  bytes stdout = 2; // without the records
+  bytes stderr = 3;
+  bool truncated = 4;
+  repeated Record records = 5;
+}
+
+// Record is one result record of a scriptlet (spec §10).
+message Record {
+  string type = 1; // out, changed, diff, log, warn or fail
+  string key = 2;
+  bytes value = 3;
+}
+
+message PutRequest {
+  oneof part {
+    PutHeader header = 1; // first message
+    bytes chunk = 2;
+  }
+}
+
+message PutHeader {
+  string handle = 1;
+  string path = 2;
+  uint32 mode = 3;  // permission bits
+  string owner = 4; // user[:group]; empty: unchanged
+}
+
+message PutResponse {}
+
+message GetRequest {
+  string handle = 1;
+  string path = 2;
+}
+
+message GetResponse {
+  bytes chunk = 1;
+}
+
+message FeaturesRequest {
+  string handle = 1;
+  repeated string names = 2;
+}
+
+message FeaturesResponse {
+  // The path of each feature found; absent features are left out.
+  map<string, string> features = 1;
+}
+
+// ---- Events messages ----
+
+enum Level {
+  LEVEL_UNSPECIFIED = 0; // info
+  LEVEL_DEBUG = 1;
+  LEVEL_INFO = 2;
+  LEVEL_WARN = 3;
+  LEVEL_PROGRESS = 4;
+}
+
+message EmitRequest {
+  string handle = 1;
+  Level level = 2;
+  string message = 3;
+  map<string, string> fields = 4;
+}
+
+message EmitResponse {}

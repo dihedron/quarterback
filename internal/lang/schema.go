@@ -247,6 +247,9 @@ func (t *Type) Check(v starlark.Value, at string) (starlark.Value, error) {
 		if r, ok := v.(*Record); ok && r.typ == t.record {
 			return v, nil
 		}
+		if given, ok := fieldsOf(v); ok && t.record.wire {
+			return t.record.build(given, at)
+		}
 		if r, ok := v.(*Record); ok {
 			return nil, fmt.Errorf("%s: want %s, got %s", at, t.record.name, r.typ.name)
 		}
@@ -273,6 +276,11 @@ type RecordType struct {
 	name   string
 	fields []string
 	types  map[string]*Type
+	// Record types of plugin manifests also have defaults, and take a dict,
+	// a struct or any record with the right fields: a program has no way to
+	// name them.
+	wire     bool
+	defaults map[string]starlark.Value
 }
 
 var _ starlark.Callable = (*RecordType)(nil)
@@ -293,10 +301,11 @@ func (rt *RecordType) CallInternal(_ *starlark.Thread, args starlark.Tuple, kwar
 	for _, kv := range kwargs {
 		given[string(kv[0].(starlark.String))] = kv[1]
 	}
-	return rt.build(given)
+	return rt.build(given, rt.name)
 }
 
-func (rt *RecordType) build(given map[string]starlark.Value) (*Record, error) {
+// build makes a record; at is its path in errors.
+func (rt *RecordType) build(given map[string]starlark.Value, at string) (*Record, error) {
 	var unknown []string
 	for k := range given {
 		if _, ok := rt.types[k]; !ok {
@@ -305,19 +314,22 @@ func (rt *RecordType) build(given map[string]starlark.Value) (*Record, error) {
 	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return nil, fmt.Errorf("%s: unknown field %s (fields: %s)", rt.name, strings.Join(unknown, ", "), strings.Join(rt.fields, ", "))
+		return nil, fmt.Errorf("%s: unknown field %s (fields: %s)", at, strings.Join(unknown, ", "), strings.Join(rt.fields, ", "))
 	}
 	r := &Record{typ: rt, values: make(map[string]starlark.Value, len(rt.fields))}
 	for _, f := range rt.fields {
 		t := rt.types[f]
 		v, ok := given[f]
 		if !ok {
+			v, ok = rt.defaults[f]
+		}
+		if !ok {
 			if t.kind != "optional" {
-				return nil, fmt.Errorf("%s: missing field %s", rt.name, f)
+				return nil, fmt.Errorf("%s: missing field %s", at, f)
 			}
 			v = starlark.None
 		}
-		cv, err := t.Check(v, rt.name+"."+f)
+		cv, err := t.Check(v, at+"."+f)
 		if err != nil {
 			return nil, err
 		}

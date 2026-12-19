@@ -1,0 +1,139 @@
+// Package operation is the operation object of the command line (spec §9,
+// §13): quarterback operation list | show, the reference that plugin
+// manifests carry.
+package operation
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/dihedron/quarterback/internal/exitcode"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/plugin"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+// Stdout is where the commands print; tests replace it.
+var Stdout io.Writer = os.Stdout
+
+// Operation groups the verbs on operations.
+type Operation struct {
+	List List `command:"list" description:"List the operations of the project's plugins"`
+	Show Show `command:"show" description:"Print the arguments and the output of an operation"`
+}
+
+// open starts the plugins of the current directory's project.
+func open() (*plugin.Set, error) {
+	root, err := plugin.Root(".")
+	if err != nil {
+		return nil, err
+	}
+	s, err := plugin.Open(context.Background(), plugin.Options{Root: root})
+	if err != nil {
+		return nil, exitcode.With(exitcode.Usage, err)
+	}
+	return s, nil
+}
+
+// List lists the operations.
+type List struct{}
+
+// Execute prints one operation per line.
+func (c *List) Execute([]string) error {
+	s, err := open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "OPERATION\tKIND\tPLUGIN\tDESCRIPTION") // Flush reports errors
+	for _, o := range s.Operations() {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", o.Name(), kind(o), o.Plugin, line(o.Desc.GetDoc()))
+	}
+	return w.Flush()
+}
+
+// Show describes one operation.
+type Show struct {
+	Args struct {
+		Name string `positional-arg-name:"NAMESPACE.NAME" description:"The operation" required:"yes"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+// Execute prints the operation.
+func (c *Show) Execute([]string) error {
+	s, err := open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	o := s.Operation(c.Args.Name)
+	if o == nil {
+		return exitcode.With(exitcode.Failed, fmt.Errorf("no operation %q: see \"quarterback operation list\"", c.Args.Name))
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s, plugin %s)\n", o.Name(), kind(o), o.Plugin)
+	if d := o.Desc.GetDoc(); d != "" {
+		fmt.Fprintf(&b, "%s\n", line(d))
+	}
+	b.WriteString(traits(o.Desc))
+	fields(&b, "Arguments", o.Inputs())
+	fields(&b, "Output", o.Outputs())
+	_, err = io.WriteString(Stdout, b.String())
+	return err
+}
+
+func kind(o *lang.Operation) string {
+	return strings.ToLower(strings.TrimPrefix(o.Desc.GetKind().String(), "OPERATION_KIND_"))
+}
+
+// traits says what the flags of the manifest mean for a caller.
+func traits(d *pluginv1.Operation) string {
+	if d.GetKind() == pluginv1.OperationKind_OPERATION_KIND_CONNECT {
+		return ""
+	}
+	ts := []string{"not idempotent"}
+	if d.GetIdempotent() {
+		ts[0] = "idempotent"
+	}
+	if d.GetRequiresBecome() {
+		ts = append(ts, "needs _become")
+	}
+	if d.GetHostConcurrent() {
+		ts = append(ts, "may run next to other operations on a host")
+	}
+	if t := d.GetDefaultTimeout(); t != "" {
+		ts = append(ts, "timeout "+t)
+	}
+	return strings.Join(ts, ", ") + "\n"
+}
+
+func fields(b *strings.Builder, title string, fs []lang.Field) {
+	if len(fs) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n%s:\n", title)
+	w := tabwriter.NewWriter(b, 0, 4, 2, ' ', 0)
+	for _, f := range fs {
+		doc := line(f.Doc)
+		if f.Default != "" {
+			doc = strings.TrimSpace(doc + " (default " + f.Default + ")")
+		}
+		_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\n", f.Name, f.Type, doc) // into memory
+	}
+	_ = w.Flush()
+}
+
+// line keeps a plugin's text to one line, without control characters.
+func line(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+}

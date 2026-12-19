@@ -10,3 +10,5 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-4 | Windows targets over WinRM | §1 (non-goals) | Transport abstraction leaves room for it |
 | B-5 | Trademark check of the name "Quarterback" | §14 | Before any public release |
 | B-6 | Lease takeover through `become` | §10, §14 | Only if a sticky `/tmp` proves a problem |
+| B-7 | `SecretSource` service in the plugin protocol, with `vault:` and `sops:` as first-party plugins | §4, §9 | Until then, only `env:` and `file:` references resolve |
+| B-8 | Distribution of plugins: `plugin install` from a URL or a registry, with signatures | §9 | Today it takes a local file |

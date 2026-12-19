@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -110,6 +111,10 @@ func (b *Bus) Emit(taskID string, t Type, attrs map[string]any) error {
 	e := Event{Schema: SchemaVersion, Seq: b.seq, TS: b.now().UTC(), RunID: b.runID, TaskID: taskID, Type: t}
 	if len(attrs) > 0 {
 		e.Attrs = clean(b.red, attrs)
+		switch t {
+		case OpStart, OpEnd, Exec, Log, Warn:
+			clip(e.Attrs)
+		}
 	}
 	kept := b.sinks[:0]
 	for _, s := range b.sinks {
@@ -185,6 +190,30 @@ func value(r *redact.Redactor, key string, v any) any {
 	default:
 		return r.String(fmt.Sprint(x))
 	}
+}
+
+// MaxText caps a string in the events of operations: a file's content or a
+// command's output is worth its beginning. Cutting comes after redaction: a
+// piece of a secret would not be recognised.
+const MaxText = 16 << 10
+
+// clip cuts the long strings in v, which clean has just copied.
+func clip(v any) any {
+	switch x := v.(type) {
+	case string:
+		if len(x) > MaxText {
+			return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(x[:MaxText], ""), len(x))
+		}
+	case []any:
+		for i := range x {
+			x[i] = clip(x[i])
+		}
+	case map[string]any:
+		for k := range x {
+			x[k] = clip(x[k])
+		}
+	}
+	return v
 }
 
 // runIDPattern is a run ID: the run's start in UTC and six random hex digits.

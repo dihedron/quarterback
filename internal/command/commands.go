@@ -6,7 +6,9 @@ package command
 
 import (
 	"github.com/dihedron/quarterback/internal/command/inventory"
+	"github.com/dihedron/quarterback/internal/command/operation"
 	"github.com/dihedron/quarterback/internal/command/play"
+	"github.com/dihedron/quarterback/internal/command/plugin"
 	"github.com/dihedron/quarterback/internal/command/record"
 	"github.com/dihedron/quarterback/internal/command/version"
 )
@@ -15,7 +17,9 @@ import (
 type Commands struct {
 	Completion Completion          `command:"completion" description:"Print the completion script of a shell: bash, fish, powershell or zsh"`
 	Inventory  inventory.Inventory `command:"inventory" description:"Inspect the inventory"`
+	Operation  operation.Operation `command:"operation" description:"Describe the operations plugins provide"`
 	Play       play.Play           `command:"play" description:"Run and check plays"`
+	Plugin     plugin.Plugin       `command:"plugin" description:"Install, pin and list plugins"`
 	Record     record.Record       `command:"record" description:"Inspect run records"`
 	Version    version.Version     `command:"version" description:"Show the version and exit"`
 }

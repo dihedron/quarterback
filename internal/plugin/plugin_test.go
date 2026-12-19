@@ -1,0 +1,612 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"go.starlark.net/starlark"
+
+	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/quarterback/internal/secret"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+// files is a Transport over a map: the hosts of the tests.
+type files struct {
+	mu     sync.Mutex
+	m      map[string]string
+	become []string
+}
+
+func (f *files) Exec(_ context.Context, _ *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.become = append(f.become, become)
+	s, ok := f.m[r.GetArgs()[0]]
+	if !ok {
+		return &pluginv1.ExecResponse{ExitCode: 3, Records: []*pluginv1.Record{{Type: "out", Key: "k"}}}, nil
+	}
+	return &pluginv1.ExecResponse{Stdout: []byte(s)}, nil
+}
+
+func (f *files) Put(_ context.Context, _ *inventory.Host, _ string, h *pluginv1.PutHeader, data io.Reader) error {
+	b, err := io.ReadAll(data)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil {
+		f.m[h.GetPath()] = string(b)
+	}
+	return err
+}
+
+func (f *files) Get(_ context.Context, _ *inventory.Host, _, path string, w io.Writer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, err := io.WriteString(w, f.m[path])
+	return err
+}
+
+func (f *files) Features(context.Context, *inventory.Host, []string) (map[string]string, error) {
+	return map[string]string{"sh": "/bin/sh"}, nil
+}
+
+type sink struct {
+	mu  sync.Mutex
+	got []event.Event
+}
+
+func (s *sink) Write(e event.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, e)
+	return nil
+}
+func (s *sink) Close() error { return nil }
+
+func (s *sink) text() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, _ := json.Marshal(s.got)
+	return string(b)
+}
+
+// run runs main of src against the demo plugin, in-process.
+func run(t *testing.T, tr Transport, src string) (starlark.Value, *sink, error) {
+	t.Helper()
+	out := &sink{}
+	red := redact.New()
+	bus := event.NewBus("20261219T080000Z-000000", red, nil, out)
+	set, err := Embed(t.Context(), demo(), Options{Events: bus, Transport: tr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	v, err := runSet(t, set, bus, red, src)
+	return v, out, err
+}
+
+func runSet(t *testing.T, set *Set, bus *event.Bus, red *redact.Redactor, src string) (starlark.Value, error) {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "site.star")
+	if err := os.WriteFile(file, []byte("load(\"@op//demo\", \"demo\")\nload(\"@op//cloud\", \"cloud\")\n"+src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := inventory.NewBuilder()
+	for _, n := range []string{"a", "b", "c"} {
+		if err := b.AddHost(inventory.Spec{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: dir, Ops: set.Ops})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	p, err := lang.Load(l, file, "")
+	if err != nil {
+		return nil, err
+	}
+	store := secret.Resolver{LookUp: func(n string) (string, bool) {
+		v, ok := map[string]string{"PW": "s3cr3t-value", "BAD": "wr0ng-value"}[n]
+		return v, ok
+	}}
+	return p.Run(t.Context(), lang.RunOptions{Now: time.Now(), Inventory: inv, Events: bus, Resolve: store.Resolve, Protect: red.Add})
+}
+
+func TestOperations(t *testing.T) {
+	tr := &files{m: map[string]string{}}
+	v, out, err := run(t, tr, `
+def main(ctx):
+    a = ctx.inventory.host("a")
+    r = [demo.content(a, path = "/etc//x", data = "hi", _name = "label", _become = "www") for _ in range(2)]
+    fan = parallel(ctx.inventory.all(), lambda h: demo.content(h, path = "/y-" + h.name, data = "" if h.name == "b" else "1"))
+    cond = demo.keypair()
+    return [(x.ok, x.changed, x.skipped, x.out.size, x.diff, x.host.name, x.op) for x in r] + [
+        fan.any_changed, fan.changed().names(), cond.changed, cond.host, type(cond.out.private), cond.out.private.ref]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[(True, True, False, 2, "content", "a", "demo.content"), (True, False, False, 2, "content", "a", "demo.content"), True, ["a", "b", "c"], False, None, "secret", "op:demo.keypair.private"]`
+	if v.String() != want {
+		t.Fatalf("got  %s\nwant %s", v, want)
+	}
+	if tr.m["/etc/x"] != "hi" {
+		t.Fatalf("files %v", tr.m)
+	}
+	if !slices.Contains(tr.become, "www") {
+		t.Fatalf("become %v", tr.become)
+	}
+	var types []string
+	for _, e := range out.got {
+		if e.TaskID == "main" && len(types) < 8 {
+			types = append(types, string(e.Type))
+		}
+	}
+	if got := strings.Join(types, " "); got != "task.start op.start exec log exec exec op.end op.start" {
+		t.Fatalf("events %s", got)
+	}
+	text := out.text()
+	for _, w := range []string{`"name":"label"`, `"script":"read"`, `"put":"/etc/x"`, `"fields":{"path":"/etc/x"}`, `"args":{"auth":null`} {
+		if !strings.Contains(text, w) {
+			t.Errorf("no %s in %s", w, text)
+		}
+	}
+	if strings.Contains(text, "generated-private-key") {
+		t.Error("a generated secret reached the events")
+	}
+}
+
+// Acceptance: a plugin never receives an unresolved secret, and what it
+// receives is redacted wherever it shows up again.
+func TestSecrets(t *testing.T) {
+	v, out, err := run(t, &files{m: map[string]string{}}, `
+def main(ctx):
+    pw = secret("env:PW")
+    r = demo.echo(ctx.inventory.host("a"), path = "/p", token = pw, auth = struct(user = "u", key = pw), keys = {"k": pw}, tags = ["x", "y"], wait = "90s")
+    demo.say(secret = demo.keypair().out.private)
+    e = attempt(demo.fails, secret = pw).error
+    return [r.out.text, e.kind, e.op, e.message, demo.say(secret = pw).out.text]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `["a /p present 644 s3cr3t-value 1m30s 0.5 [x y] u:s3cr3t-value s3cr3t-value", "denied", "demo.fails", "wrapped: no to s3cr3t-value", "s3cr3t-value"]`
+	if v.String() != want {
+		t.Fatalf("got  %s\nwant %s", v, want)
+	}
+	for _, s := range []string{"s3cr3t-value", "generated-private-key"} {
+		if strings.Contains(out.text(), s) {
+			t.Errorf("%s in the events: %s", s, out.text())
+		}
+	}
+	if !strings.Contains(out.text(), "it is ***") {
+		t.Errorf("no redacted warning in %s", out.text())
+	}
+
+	_, out, err = run(t, nil, "def main(ctx):\n    demo.say(secret = secret(\"env:NOPE\"))\n")
+	if err == nil || !strings.Contains(err.Error(), "secret: secret env:NOPE: environment variable not set") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(out.text(), "it is") {
+		t.Fatal("the plugin was called without its secret")
+	}
+}
+
+// Acceptance: arguments and results that break a schema are refused with the
+// field path, before anything starts.
+func TestRefused(t *testing.T) {
+	for src, want := range map[string]string{
+		`demo.content(h, path = 3)`:                                    "demo.content.path: want path, got int",
+		`demo.content(h)`:                                              "demo.content: missing field path",
+		`demo.content(h, path = "/x", pth = 1)`:                        "demo.content: unknown field pth",
+		`demo.content(h, path = "/x", state = "gone")`:                 `demo.content.state: "gone" is not one of present, absent`,
+		`demo.content(h, path = "/x", tags = ["a", 1])`:                "demo.content.tags[1]: want string, got int",
+		`demo.content(h, path = "/x", auth = {"user": 1})`:             "demo.content.auth.user: want string, got int",
+		`demo.content(h, path = "/x", auth = {"user": "u", "x": 1})`:   "demo.content.auth: unknown field x",
+		`demo.content(h, path = "/x", keys = {"k": "plain"})`:          `demo.content.keys["k"]: want secret, got string`,
+		`demo.content(h, path = "/x", token = "plain")`:                "demo.content.token: want secret, got string",
+		`demo.content(h, path = "/x", mode = 1 << 70)`:                 "mode: integer 1180591620717411303424 out of range",
+		`demo.content(h, "/x")`:                                        "want a host and then arguments by name, got 2",
+		`demo.content(ctx.inventory.all(), path = "/x")`:               "want a host, got hostset",
+		`demo.keypair(h)`:                                              "arguments are given by name",
+		`demo.content(h, path = "/x", _timeout = "x")`:                 "_timeout: invalid duration",
+		`demo.content(h, path = "/x", _timeout = 3)`:                   "_timeout: want a duration",
+		`demo.content(h, path = "/x", _check = True)`:                  "check mode is not available yet",
+		`demo.content(h, path = "/x", _check = 1)`:                     "_check: want True or False",
+		`demo.content(h, path = "/x", _name = 1)`:                      "_name: want a string",
+		`demo.content(h, path = "/x", _become = "a b")`:                "_become: want a user name",
+		`demo.content(h, path = "/x", _become = 1)`:                    "_become: want True, False or a user name",
+		`demo.content(h, path = "/x", _sudo = True)`:                   "unknown option _sudo",
+		`demo.keypair(_become = True)`:                                 "_become is for operations on hosts",
+		`demo.keep(h, _become = False)`:                                "needs _become",
+		`demo.liar()`:                                                  `broke its contract: output: demo.liar.mode: "c" is not one of a, b`,
+		`demo.panics()`:                                                "panic: boom",
+		`demo.hangs(_timeout = "50ms")`:                                "timed out after 50ms",
+		`cloud.item(h, name = "x")`:                                    "want an endpoint, got host",
+		`cloud.connect(url = "u", password = "plain")`:                 "cloud.connect.password: want secret, got string",
+		`cloud.connect(url = "u", password = secret("env:PW")) == ep`:  "endpoints cannot be compared",
+		`[demo.keep(h, _become = True), demo.reuse(h)]`:                "invalid handle",
+		`host("z", vars = {"k": demo.keypair().out.private})`:          "a secret made by an operation cannot be kept here",
+		`demo.content(host("z"), path = "/x", _check = False).out.nop`: "no .nop",
+	} {
+		_, _, err := run(t, &files{m: map[string]string{}}, "def main(ctx):\n    h = ctx.inventory.host(\"a\")\n    ep = cloud.connect(url = \"v\", password = secret(\"env:PW\"))\n    return "+src+"\n")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s\n got %v\nwant %s", src, err, want)
+		}
+	}
+	// not while a module loads
+	_, _, err := run(t, nil, "x = demo.keypair()\ndef main(ctx):\n    pass\n")
+	if err == nil || !strings.Contains(err.Error(), "only available while the play runs") {
+		t.Errorf("at load time: %v", err)
+	}
+}
+
+func TestErrorKinds(t *testing.T) {
+	v, out, err := run(t, nil, `
+def main(ctx):
+    h = ctx.inventory.host("a")
+    es = [attempt(f).error for f in [demo.liar, demo.panics, lambda: demo.content(h, path = "/x"), lambda: demo.hangs(_timeout = "20ms")]]
+    return [(e.kind, e.host, e.op) for e in es]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[("plugin_contract", "", "demo.liar"), ("plugin", "", "demo.panics"), ("unreachable", "a", "demo.content"), ("timeout", "-", "demo.hangs")]`; v.String() != want {
+		t.Fatalf("got  %s\nwant %s", v, want)
+	}
+	if s := out.text(); !strings.Contains(s, `"error_kind":"unreachable"`) || !strings.Contains(s, `"state_unknown":true`) {
+		t.Fatalf("events %s", s)
+	}
+}
+
+func TestEndpoints(t *testing.T) {
+	v, out, err := run(t, nil, `
+def main(ctx):
+    ep = cloud.connect(url = "sticky", password = secret("env:PW"), _name = "prod")
+    fan = parallel(ctx.inventory.all(), lambda h: cloud.item(ep, name = "x"))
+    bad = cloud.connect(url = "u", password = secret("env:BAD"))
+    e = attempt(cloud.item, bad, name = "x").error
+    return [ep, ep.name, ep.plugin, sorted([r.value.out.connects for _, r in fan.items()]), len(fan.changed()), e.kind, attempt(cloud.item, bad, name = "x").ok]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[endpoint("prod"), "prod", "demo", [1, 1, 1], 1, "endpoint_unreachable", False]`; v.String() != want {
+		t.Fatalf("got  %s\nwant %s", v, want)
+	}
+	s := out.text()
+	if !strings.Contains(s, "wrong password ***") || strings.Contains(s, "wr0ng-value") {
+		t.Errorf("events %s", s)
+	}
+	if !strings.Contains(s, "cannot close endpoint") || !strings.Contains(s, "will not close") {
+		t.Errorf("no warning about the endpoint that did not close: %s", s)
+	}
+}
+
+// --- Child processes ---
+
+// project makes a project and a data directory, and a copy of the test
+// binary to install.
+func newProject(t *testing.T) (Options, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QB_TEST_SECRET", "x")
+	return Options{Root: t.TempDir(), DataDir: t.TempDir()}, exe
+}
+
+func TestInstallAndRun(t *testing.T) {
+	o, exe := newProject(t)
+	ctx := t.Context()
+	if err := Install(ctx, o, "demo", "1.2.3", exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(ctx, o, "demo", "1.2.3", exe); err != nil {
+		t.Fatalf("again: %v", err)
+	}
+	if ss, err := Statuses(o); err != nil || len(ss) != 1 || ss[0].State != "ok" {
+		t.Fatalf("status %v, %v", ss, err)
+	}
+
+	out, red := &sink{}, redact.New()
+	bus := event.NewBus("20261219T080000Z-000000", red, nil, out)
+	o.Events, o.Transport = bus, &files{m: map[string]string{}}
+	set, err := Open(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	if i := set.Info(); len(i) != 2 || i[0].Name != "std" || i[1].Version != "1.2.3" || i[1].SHA256 == "" {
+		t.Fatalf("info %v", i)
+	}
+	v, err := runSet(t, set, bus, red, `
+def main(ctx):
+    ep = cloud.connect(url = "u", password = secret("env:PW"))
+    r = demo.content(ctx.inventory.host("a"), path = "/x", data = "z" * 300000)
+    item = cloud.item(ep, name = "x").changed
+    dead = attempt(demo.dies).error
+    return [r.changed, r.out.size, item, dead.kind, attempt(demo.keypair).ok]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[True, 300000, True, "plugin", False]`; v.String() != want {
+		t.Fatalf("got %s, want %s", v, want)
+	}
+	if len(out.text()) > 200_000 {
+		t.Errorf("events of %d bytes: long text was not cut", len(out.text()))
+	}
+}
+
+func TestInventorySource(t *testing.T) {
+	o, exe := newProject(t)
+	if err := Install(t.Context(), o, "demo", "1.2.3", exe); err != nil {
+		t.Fatal(err)
+	}
+	set, err := Open(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	inv, err := lang.LoadInventorySources([]string{"plugin:demo"}, 0, func(b *inventory.Builder, n string) error { return set.List(t.Context(), b, n) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := inv.Host("vm-1")
+	if h == nil || h.Address != "10.0.0.1" || h.Port != 2222 || h.Vars["env"] != "prod" {
+		t.Fatalf("host %+v", h)
+	}
+	for n, want := range map[string]string{"nope": "no plugin", "std": "not an inventory source"} {
+		if err := set.List(t.Context(), inventory.NewBuilder(), n); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+	if _, err := lang.LoadInventory([]string{"plugin:demo"}, 0); err == nil {
+		t.Error("a plugin source without plugins")
+	}
+}
+
+// Acceptance: an unpinned or mismatched plugin does not start.
+func TestRefusesToStart(t *testing.T) {
+	o, exe := newProject(t)
+	ctx := t.Context()
+	if err := Install(ctx, o, "demo", "1.2.3", exe); err != nil {
+		t.Fatal(err)
+	}
+	good, err := os.ReadFile(filepath.Join(o.Root, Lockfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := Binary(o.DataDir, "demo", "1.2.3")
+	open := func(want string) {
+		t.Helper()
+		set, err := Open(ctx, o)
+		if err == nil {
+			set.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+	lock := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(o.Root, Lockfile), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(want string) {
+		t.Helper()
+		if ss, err := Statuses(o); err != nil || ss[0].State != want {
+			t.Errorf("status %v, %v, want %s", ss, err, want)
+		}
+	}
+
+	// installed but not pinned: it is not there
+	lock("")
+	set, err := Open(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Operation("demo.content") != nil || set.Operation("cmd.run") == nil {
+		t.Error("an unpinned plugin started, or std did not")
+	}
+	set.Close()
+
+	// pinned for another platform only, then pinned for this one
+	lock(strings.ReplaceAll(string(good), Platform, "plan9_mips"))
+	open("not pinned for " + Platform)
+	state("not pinned for " + Platform)
+	if done, err := Relock(ctx, o, nil); err != nil || len(done) != 1 {
+		t.Fatalf("Relock = %v, %v", done, err)
+	}
+	if l, err := ReadLock(o.Root); err != nil || len(l.Plugins[0].SHA256) != 2 {
+		t.Fatalf("lock %v, %v", l, err)
+	}
+	if done, err := Relock(ctx, o, nil); err != nil || done != nil {
+		t.Fatalf("Relock again = %v, %v", done, err)
+	}
+
+	// the binary changed
+	lock(string(good))
+	if err := os.Remove(path); err != nil { // not written in place: the kernel may still hold it as running
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("something else"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open("does not match quarterback.lock")
+	state("does not match the lockfile")
+	if err := Install(ctx, o, "demo", "1.2.3", exe); err == nil || !strings.Contains(err.Error(), "another binary is installed") {
+		t.Errorf("Install over another binary: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	open("not installed")
+	state("not installed")
+	if _, err := Relock(ctx, o, []Pin{{Name: "demo", Version: "1.2.3"}}); err == nil {
+		t.Error("pinned what is not installed")
+	}
+
+	// the wrong name: refused, nothing left behind or pinned
+	if err := Install(ctx, o, "other", "1.2.3", exe); err == nil || !strings.Contains(err.Error(), "says it is demo 1.2.3") {
+		t.Errorf("another name: %v", err)
+	}
+	if _, err := os.Stat(Binary(o.DataDir, "other", "1.2.3")); err == nil {
+		t.Error("a refused plugin stayed installed")
+	}
+	// not a plugin
+	if runtime.GOOS != "windows" {
+		sh := filepath.Join(t.TempDir(), "p")
+		if err := os.WriteFile(sh, []byte("#!/bin/sh\necho not a plugin >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := Install(ctx, o, "other", "1.0.0", sh); err == nil || !strings.Contains(err.Error(), "not a plugin") {
+			t.Errorf("a script: %v", err)
+		}
+	}
+	for _, n := range [][2]string{{"../x", "1.0.0"}, {"x", "../1"}, {"std", "1.0.0"}, {"x", "v1.0.0"}} {
+		if err := Install(ctx, o, n[0], n[1], exe); err == nil {
+			t.Errorf("installed %v", n)
+		}
+	}
+	if err := Install(ctx, o, "x", "1.0.0", filepath.Join(o.Root, "nope")); err == nil {
+		t.Error("installed a missing file")
+	}
+}
+
+func TestParseLock(t *testing.T) {
+	h := strings.Repeat("a", 64)
+	for src, want := range map[string]string{
+		`{"version":2}`:                 "version 2",
+		`{"plugin":[]}`:                 "unknown field",
+		`{} {}`:                         "more than one",
+		`{"plugins":[{"name":"../x"}]}`: "invalid plugin name",
+		`{"plugins":[{"name":"x"}]}`:    "invalid version",
+		`{"plugins":[{"name":"x","version":"1.0.0","sha256":{"a":"b"}}]}`:                               "invalid SHA-256",
+		`{"plugins":[{"name":"x","version":"1.0.0"},{"name":"x","version":"1.0.0"}]}`:                   "pinned twice",
+		`{"version":1,"plugins":[{"name":"x","version":"1.0.0","sha256":{"linux_amd64":"` + h + `"}}]}`: "",
+		" \n": "",
+	} {
+		_, err := ParseLock([]byte(src))
+		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", src, err, want)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, Lockfile), make([]byte, maxLock+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLock(dir); err == nil {
+		t.Error("read a huge lockfile")
+	}
+}
+
+func FuzzParseLock(f *testing.F) {
+	f.Add([]byte(`{"version":1,"plugins":[{"name":"x","version":"1.0.0","sha256":{}}]}`))
+	f.Add([]byte("{} {}"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		l, err := ParseLock(b)
+		if err != nil {
+			return
+		}
+		for _, p := range l.Plugins {
+			if rel, err := filepath.Rel("/d", Binary("/d", p.Name, p.Version)); err != nil || strings.HasPrefix(rel, "..") {
+				t.Fatalf("%q %q leads out of the data directory: %s", p.Name, p.Version, rel)
+			}
+		}
+	})
+}
+
+func TestRootAndDataDir(t *testing.T) {
+	dir := t.TempDir()
+	deep := filepath.Join(dir, "sub", "deep")
+	if err := os.MkdirAll(deep, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Root(deep); err != nil || r != deep {
+		t.Fatalf("Root without lockfile = %s, %v", r, err)
+	}
+	if err := (&Lock{Version: 1}).Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Root(deep); err != nil || r != dir {
+		t.Fatalf("Root = %s, %v", r, err)
+	}
+	t.Setenv("XDG_DATA_HOME", dir)
+	if d, err := DataDir(); err != nil || d != filepath.Join(dir, "quarterback", "plugins") {
+		t.Fatalf("DataDir = %s, %v", d, err)
+	}
+	t.Setenv("XDG_DATA_HOME", "relative")
+	if d, err := DataDir(); err != nil || !filepath.IsAbs(d) {
+		t.Fatalf("DataDir = %s, %v", d, err)
+	}
+}
+
+// slow is a Transport whose Exec outlasts its caller, unless told to stop.
+type slow struct {
+	noTransport
+	entered, left chan struct{}
+}
+
+func (s slow) Exec(ctx context.Context, _ *inventory.Host, _ string, _ *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	close(s.entered)
+	<-ctx.Done()
+	close(s.left)
+	return nil, ctx.Err()
+}
+
+// A handle dies with its call, and the call does not end before the requests
+// made under it.
+func TestHandles(t *testing.T) {
+	s := slow{entered: make(chan struct{}), left: make(chan struct{})}
+	c := newCallbacks("p", Options{Transport: s})
+	h, revoke := c.grant(t.Context(), lang.Scope{Op: "x.y", Host: &inventory.Host{Name: "a"}})
+	errs := make(chan error, 1)
+	go func() {
+		_, err := c.Exec(context.Background(), &pluginv1.ExecRequest{Handle: h})
+		errs <- err
+	}()
+	<-s.entered
+	revoke()
+	select {
+	case <-s.left:
+	default:
+		t.Fatal("revoke returned with a request still running")
+	}
+	if err := <-errs; err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := c.Features(t.Context(), &pluginv1.FeaturesRequest{Handle: h}); err == nil {
+		t.Fatal("a revoked handle works")
+	}
+	local, revoke := c.grant(t.Context(), lang.Scope{Op: "x.local"})
+	defer revoke()
+	if _, err := c.Exec(t.Context(), &pluginv1.ExecRequest{Handle: local}); err == nil || !strings.Contains(err.Error(), "x.local has no host") {
+		t.Fatalf("a local operation reached a host: %v", err)
+	}
+	if failure(nil) != nil || failure(errors.New("x")) == nil {
+		t.Fatal("failure")
+	}
+}

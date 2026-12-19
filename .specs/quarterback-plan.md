@@ -50,7 +50,7 @@ Acceptance: a program cannot loop forever (each mechanism of spec §3 has a test
 
 Moved: `wait_for` is declared and fails with a clear message until the SSH transport of M7 lands. Added: `inventory show`'s plain and JSON output, the inventory and parameter snapshots in the run record, and `@std//dicts.star` as the first standard-library module.
 
-## M6 — Plugin protocol and operation registry (needs protobuf, gRPC, go-plugin)
+## M6 — Plugin protocol and operation registry (needs protobuf, gRPC, go-plugin) — done
 
 - Protocol of spec §9: handshake, `Provider`, `InventorySource`, `Executor` and `Events` services, generic `Value`, separate `secrets` map, manifest and schemas.
 - Plugin host with lockfile pinning (`plugin install`, `plugin lock`, `plugin list`); operation registry with schema validation of inputs and outputs; `operation list`, `operation show`.
@@ -58,9 +58,12 @@ Moved: `wait_for` is declared and fails with a clear message until the SSH trans
 
 Acceptance: arguments and results that break a schema are refused with the field path; a plugin never receives an unresolved secret; an unpinned or mismatched plugin does not start.
 
+Moved: hosts are out of reach until the SSH transport of M7 lands, so `cmd.run`, the one operation of the `std` skeleton, fails with `kind = "unreachable"`; `_check` and Unknown values come with M9. Plugins and inventory sources get the defaults of their settings only, until `quarterback.yaml` is read (below, M7). `SecretSource` (`vault:`, `sops:`) is not part of the protocol yet: backlog B-7. Added: `PerHost.changed()` and `any_changed`, secrets returned by operations, `-i plugin:NAME`, `plugins.json` in the run record, a 16 KiB cap on strings in the events of operations.
+
 ## M7 — Remote execution (needs golang.org/x/crypto/ssh)
 
 - SSH transport: agent, keys and certificates, strict host keys, jump hosts, one multiplexed connection per host, channel cap.
+- `quarterback.yaml` (strict decoding, spec §13) with the settings of plugins, inventory sources and the transport; `config show`.
 - `qblib` (POSIX `sh`, embedded), feature probe, preamble, scriptlet invocation on stdin; result protocol parser; raw output capture with caps.
 - Privilege escalation: passwordless `sudo`/`doas`; password mode per group (spec §10).
 - File transfer (`cat` into temp, checksum, rename; SFTP for large files); host lease.

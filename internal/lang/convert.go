@@ -125,6 +125,9 @@ func fromStarlark(v starlark.Value, s Secrets, depth int) (any, error) {
 	case *Secret:
 		switch s {
 		case KeepSecrets:
+			if x.value != nil {
+				return nil, fmt.Errorf("a secret made by an operation cannot be kept here")
+			}
 			return x.ref, nil
 		case MaskSecrets:
 			return "<secret>", nil
