@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"go.starlark.net/starlark"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/inventory"
@@ -609,4 +611,27 @@ func TestHandles(t *testing.T) {
 	if failure(nil) != nil || failure(errors.New("x")) == nil {
 		t.Fatal("failure")
 	}
+}
+
+// A plugin whose clock is ahead reports the deadline before it is over here.
+func TestSettle(t *testing.T) {
+	late := status.Error(codes.DeadlineExceeded, "late")
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		err   error
+		want  error
+	}{
+		{"ours", 20 * time.Millisecond, late, context.DeadlineExceeded},
+		{"one of the plugin's own", time.Hour, late, nil},
+		{"another error", 500 * time.Millisecond, status.Error(codes.Internal, "x"), nil},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), c.after)
+		settle(ctx, c.err)
+		if err := ctx.Err(); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+		cancel()
+	}
+	settle(context.Background(), late) // no deadline: no wait
 }
