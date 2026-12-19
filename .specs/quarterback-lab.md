@@ -26,7 +26,7 @@ LXD virtual machines, with the images of Ubuntu and of `images.lxd.canonical.com
 
 Each has 2 virtual CPUs, 1 GiB of memory, a disk of 5 GiB and a fixed address in 10.247.0.0/24. `lab.env` holds the settings, and the git-ignored `lab.local.env` overrides them.
 
-The pool uses LXD's `dir` driver, which needs no privileges and no block device but stores each disk and each snapshot in full. So only the machines of `LAB_SNAPSHOTS` have one, by default `ubuntu`, which the CIS play needs clean each time: 35 GiB in all. The preflight asks for that much, and disks are trimmed after each start. Set `LAB_STORAGE_SOURCE` to a directory on a disk with room.
+The pool uses LXD's `dir` driver, which needs no privileges and no block device but stores each disk and each snapshot in full. So only the machines of `LAB_SNAPSHOTS` have one, by default `ubuntu`, which the CIS showcase needs clean each time. `ubuntu` also has an empty second disk of 6 GiB (`LAB_DATA_DISKS`). That makes 41 GiB in all. The preflight asks for that much, and disks are trimmed after each start. Set `LAB_STORAGE_SOURCE` to a directory on a disk with room.
 
 ## 3. How it works
 

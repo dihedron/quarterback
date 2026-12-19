@@ -125,6 +125,7 @@ project $LAB_PROJECT"
 		disk=$(($(df -Pk "$dir" | awk 'NR == 2 { print $4 }') / 1048576))
 		# the pool stores the disks and the snapshots in full
 		what=$((($(names | wc -l) + $(wc -w <<<"$LAB_SNAPSHOTS")) * ${LAB_DISK%GiB}))
+		for name in $LAB_DATA_DISKS; do name="${name#*=}" what=$((what + ${name%GiB})); done
 		((disk >= what)) && ok "disk: $what GiB needed, $disk GiB free under $dir" || fail "disk: $what GiB needed, $disk GiB free under $dir: set LAB_STORAGE_SOURCE"
 	fi
 	((CHECK_FAILS == 0)) || die "preflight: $CHECK_FAILS check(s) failed"
@@ -198,7 +199,20 @@ machine_up() {
 		-c limits.cpu="$LAB_CPUS" -c limits.memory="$LAB_MEMORY" \
 		-c cloud-init.user-data="$(cloud_config "$name")" >/dev/null
 	lxd config device add "$name" eth0 nic network="$LAB_NETWORK" name=eth0 ipv4.address="$(address "$name")" >/dev/null
+	data_disk "$name"
 	lxd start "$name"
+}
+
+# data_disk NAME: a new, empty second disk for the machines of LAB_DATA_DISKS.
+# Snapshots do not cover it.
+data_disk() {
+	local size
+	size="$(tr ' ' '\n' <<<"$LAB_DATA_DISKS" | sed -n "s/^$1=//p")"
+	[[ -n "$size" ]] || return 0
+	lxd config device remove "$1" data >/dev/null 2>&1 || :
+	lxd storage volume delete "$LAB_STORAGE_POOL" "$1-data" >/dev/null 2>&1 || :
+	lxd storage volume create "$LAB_STORAGE_POOL" "$1-data" --type=block size="$size" >/dev/null
+	lxd config device add "$1" data disk pool="$LAB_STORAGE_POOL" source="$1-data" >/dev/null
 }
 
 # wait_for NAME: its agent answers, cloud-init is done and sshd listens.
@@ -291,6 +305,7 @@ cmd_reset() {
 		if has_snapshot "$name"; then
 			! running "$name" || lxd stop "$name" --force
 			lxd restore "$name" "$SNAPSHOT"
+			data_disk "$name"
 		else
 			! exists "$name" || lxd delete "$name" --force
 		fi
@@ -314,6 +329,7 @@ cmd_down() {
 	local name
 	if ours project "$LAB_PROJECT"; then
 		for name in $(lxd list -c n -f csv); do lxd delete "$name" --force && info "$name deleted"; done
+		for name in $(lxd storage volume list "$LAB_STORAGE_POOL" type=custom -c n -f csv); do lxd storage volume delete "$LAB_STORAGE_POOL" "$name" >/dev/null; done
 		lxd profile device remove default root >/dev/null
 		lxc project delete "$LAB_PROJECT" >/dev/null
 	fi
