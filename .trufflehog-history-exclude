@@ -1,3 +1,6 @@
 # Paths TruffleHog skips in the history scans (CI and "make secrets"),
 # relative to the repository root. Keep this list to findings that are known
 # to be fake and cannot be removed without rewriting history.
+# Fake connection URLs in a durability test, in commit 34780d8 only; the file
+# no longer holds them, and the working-tree scan still covers it.
+^internal/durability/durability_test\.go$
