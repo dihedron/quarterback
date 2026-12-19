@@ -23,7 +23,7 @@ Acceptance: completion scripts list exactly the commands and options of the pars
 
 Acceptance: events arrive in `seq` order under concurrent producers; every sink sees redacted data only; a run record re-renders identically with `record show`.
 
-## M3 — Inventory model and selection (standard library)
+## M3 — Inventory model and selection (standard library) — done
 
 - Hosts, groups, vars; merge rule of spec §5 (host over group, conflicting groups fail with both names); runtime hosts.
 - Selection expression language (`group:`, `host:` globs, `var:` comparisons, `and`/`or`/`not`, parentheses) with a hand-written parser; `--limit` intersection; empty-selection warning.

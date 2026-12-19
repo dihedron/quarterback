@@ -225,7 +225,7 @@ A host's `vars` are computed once, at inventory build time:
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, inventory build **fails** and names both groups. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
