@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -343,21 +344,56 @@ func builtinRetry(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	return nil, fmt.Errorf("%s: %d attempts failed, the last with: %w", b.Name(), attempts, last)
 }
 
-// builtinWaitFor is wait_for(host, condition="ssh", timeout="5m"): returns
-// once the host accepts an SSH login, for a machine that was just made or
-// that is rebooting. It is not an operation: it takes no lease and changes
-// nothing.
+// Condition is what wait_for waits for on a host, beyond an SSH login.
+type Condition struct {
+	Kind  string // ssh, port, path or regex
+	Port  int
+	Path  string
+	Regex *regexp.Regexp // in the last 1 MiB of the file Path
+}
+
+// condition checks the arguments of wait_for.
+func condition(kind string, port int, path, regex string) (Condition, error) {
+	c := Condition{Kind: kind, Port: port, Path: path}
+	wants := map[string][3]bool{"ssh": {}, "port": {true}, "path": {false, true}, "regex": {false, true, true}}
+	want, ok := wants[kind]
+	if !ok {
+		return c, fmt.Errorf("unknown condition %q (ssh, port, path, regex)", kind)
+	}
+	if want != [3]bool{port != 0, path != "", regex != ""} {
+		return c, fmt.Errorf("condition %q: want port = for port, path = for path, path = and regex = for regex, and nothing else", kind)
+	}
+	if port < 0 || port > 65535 {
+		return c, fmt.Errorf("port %d out of range", port)
+	}
+	if regex != "" {
+		var err error
+		if c.Regex, err = regexp.Compile("(?m)" + regex); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}
+
+// builtinWaitFor is wait_for(host, condition="ssh", timeout="5m", port=,
+// path=, regex=): returns once the host accepts an SSH login, as a machine
+// that was just made or that is rebooting, and once something listens on the
+// port, the path exists or the file matches. It is not an operation: it
+// takes no lease and changes nothing.
 func builtinWaitFor(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var (
 		h         *Host
-		condition = "ssh"
+		kind      = "ssh"
 		timeout   = "5m"
+		port      int
+		path, reg string
 	)
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "host", &h, "condition?", &condition, "timeout?", &timeout); err != nil {
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "host", &h, "condition?", &kind, "timeout?", &timeout, "port?", &port, "path?", &path, "regex?", &reg); err != nil {
 		return nil, err
 	}
-	if condition != "ssh" {
-		return nil, fmt.Errorf("%s: unknown condition %q (ssh)", b.Name(), condition)
+	what, err := condition(kind, port, path, reg)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
 	d, err := ParseDuration(timeout)
 	if err != nil {
@@ -373,7 +409,7 @@ func builtinWaitFor(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	}
 	wait, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	if err := r.reach(wait, h.h); err != nil {
+	if err := r.reach(wait, h.h, what); err != nil {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
 		}

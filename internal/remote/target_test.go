@@ -343,7 +343,15 @@ func TestFeaturesAndBash(t *testing.T) {
 			t.Errorf("%v, %v", r, err)
 		}
 	}
-	r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; qb_changed"})
+	// no noise is dropped from a raw command, and it has no library
+	r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Interpreter: "raw", Script: "cat; qb_have sh; exit 3", Stdin: []byte("in")})
+	if err != nil || string(r.GetStdout()) != "noise\nin" || r.GetExitCode() != 3 || len(r.GetStderr()) == 0 {
+		t.Errorf("raw: %v, %v", r, err)
+	}
+	if _, err := tg.Exec(t.Context(), "root", &pluginv1.ExecRequest{Interpreter: "raw", Script: "id"}); err == nil {
+		t.Error("a raw command as another user")
+	}
+	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; qb_changed"})
 	if err != nil || !r.GetTruncated() || len(r.GetStdout()) != MaxOutput || len(r.GetRecords()) != 1 {
 		t.Errorf("long output: %d bytes, %v", len(r.GetStdout()), err)
 	}

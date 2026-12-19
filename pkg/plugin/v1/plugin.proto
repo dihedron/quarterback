@@ -257,10 +257,13 @@ message ExecRequest {
   string name = 2;   // the scriptlet's name, for events
   string script = 3; // sent on stdin, never in argv
   repeated string args = 4;
-  string interpreter = 5; // empty: sh
+  string interpreter = 5; // empty: sh; "raw": script is a command line for the login shell
   // What the script reads on its standard input.
   bytes stdin = 6;
-  map<string, string> env = 7; // never secrets
+  map<string, string> env = 7; // sent on stdin, like the script
+  // Run it when the run ends, as the same user, and answer at once with
+  // nothing: for what must not stay on the host.
+  bool at_end = 8;
 }
 
 message ExecResponse {

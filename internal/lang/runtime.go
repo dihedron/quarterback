@@ -47,7 +47,7 @@ type runtime struct {
 
 	resolve func(context.Context, secret.Ref) ([]byte, error)
 	protect func(string)
-	reach   func(context.Context, *inventory.Host) error
+	reach   func(context.Context, *inventory.Host, Condition) error
 
 	lastEndpoint atomic.Int64
 	endpoints    []*Endpoint // opened ones, under mu

@@ -1,6 +1,5 @@
-// Package output renders the event stream (spec §11): plain text for CI logs
-// and JSON Lines for machines. The human renderer (a live task tree) comes
-// with the core operations (plan M8). Sinks never redact: the event bus has
+// Package output renders the event stream (spec §11): a live view for people,
+// plain text for CI logs and JSON Lines for machines. Sinks never redact: the event bus has
 // done it before they see anything.
 package output
 
@@ -19,12 +18,20 @@ import (
 )
 
 // Kinds are the renderers New knows.
-var Kinds = []string{"json", "plain"}
+var Kinds = []string{"human", "json", "plain"}
 
-// New returns a sink that renders events of the given kind to w. Closing it
-// does not close w.
+// New returns a sink that renders events of the given kind to w; with no kind,
+// human on a terminal and plain elsewhere. Closing it does not close w.
 func New(kind string, w io.Writer) (event.Sink, error) {
+	if kind == "" {
+		kind = "plain"
+		if _, ok := terminal(w); ok {
+			kind = "human"
+		}
+	}
 	switch kind {
+	case "human":
+		return newHuman(w), nil
 	case "plain":
 		return &plain{w: w}, nil
 	case "json":

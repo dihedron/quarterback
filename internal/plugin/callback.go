@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,7 +72,17 @@ type callbacks struct {
 
 	mu     sync.Mutex
 	grants map[string]*grant
+	atEnd  []deferred
 }
+
+// deferred is a scriptlet for the end of the run.
+type deferred struct {
+	scope lang.Scope
+	req   *pluginv1.ExecRequest
+}
+
+// maxAtEnd bounds them, per plugin.
+const maxAtEnd = 10000
 
 // grant opens a handle for a call; revoke ends it, stops the requests it
 // still has and waits for them: nothing of a call outlives it.
@@ -159,6 +170,38 @@ func (c *callbacks) Exec(ctx context.Context, r *pluginv1.ExecRequest) (*pluginv
 		return nil, err
 	}
 	defer leave()
+	if r.GetAtEnd() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if len(c.atEnd) >= maxAtEnd {
+			return nil, failure(fmt.Errorf("more than %d scriptlets for the end of the run", maxAtEnd))
+		}
+		c.atEnd = append(c.atEnd, deferred{scope: g.scope, req: r})
+		return &pluginv1.ExecResponse{}, nil
+	}
+	return c.exec(ctx, g, r)
+}
+
+// finish runs what was left for the end of the run, last first.
+func (c *callbacks) finish(ctx context.Context) {
+	c.mu.Lock()
+	todo := c.atEnd
+	c.atEnd = nil
+	c.mu.Unlock()
+	for _, d := range slices.Backward(todo) {
+		g := &grant{scope: d.scope}
+		resp, err := c.exec(ctx, g, d.req)
+		if err == nil && resp.GetExitCode() != 0 {
+			err = fmt.Errorf("exit code %d", resp.GetExitCode())
+		}
+		if err != nil {
+			s, _ := status.FromError(err)
+			_ = c.emit(g, event.Warn, map[string]any{"msg": "cleaning up failed: " + d.req.GetName(), "error": s.Message()})
+		}
+	}
+}
+
+func (c *callbacks) exec(ctx context.Context, g *grant, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	start := time.Now()
 	resp, err := c.transport.Exec(ctx, g.scope.Host, g.scope.Become, r)
 	sum := sha256.Sum256([]byte(r.GetScript()))

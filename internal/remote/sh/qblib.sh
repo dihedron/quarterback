@@ -75,6 +75,8 @@ qb_stat() {
 				if (index("tT", substr(m, 9, 1)) > 0) s += 1
 				p = bits(substr(m, 1, 3)) bits(substr(m, 4, 3)) bits(substr(m, 7, 3))
 				if (s > 0) p = s p
+				sub(/^0+/, "", p)
+				if (p == "") p = 0
 				print p, $3, $4, $5
 				exit
 			}'

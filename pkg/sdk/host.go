@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"unicode/utf8"
 
 	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
 )
@@ -27,9 +29,9 @@ type Script struct {
 	Name        string // for events
 	Text        string
 	Args        []string
-	Interpreter string
+	Interpreter string // sh, bash, or raw: Text is a command line for the login shell
 	Stdin       []byte
-	Env         map[string]string // never secrets: they go on Stdin
+	Env         map[string]string // visible to the user it runs as, and to root
 }
 
 // Output is what a scriptlet left behind.
@@ -46,11 +48,84 @@ type Record struct {
 	Value     []byte
 }
 
-// Exec runs a scriptlet. An exit code other than 0 is not an error.
-func (h Host) Exec(ctx context.Context, s Script) (*Output, error) {
+// Get is what qb_emit out KEY reported; empty if nothing did.
+func (o *Output) Get(key string) string {
+	for _, r := range o.Records {
+		if r.Type == "out" && r.Key == key {
+			return string(r.Value)
+		}
+	}
+	return ""
+}
+
+// Changed says whether qb_changed reported a change.
+func (o *Output) Changed() bool {
+	for _, r := range o.Records {
+		if r.Type == "changed" && string(r.Value) == "true" {
+			return true
+		}
+	}
+	return false
+}
+
+// Diff is what qb_diff reported, one line each.
+func (o *Output) Diff() string {
+	var b strings.Builder
+	for _, r := range o.Records {
+		if r.Type == "diff" {
+			b.Write(r.Value)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// Err is the failure of a scriptlet: what qb_fail said, with its kind, or an
+// exit code other than 0, with the end of the standard error.
+func (o *Output) Err() error {
+	said := Tail(strings.TrimSpace(string(o.Stderr)), 500)
+	if said != "" {
+		said = ": " + said
+	}
+	for _, r := range o.Records {
+		if r.Type == "fail" {
+			return Errorf(r.Key, "%s%s", r.Value, said)
+		}
+	}
+	if o.ExitCode != 0 {
+		return Errorf("exit_code", "exit code %d%s", o.ExitCode, said)
+	}
+	return nil
+}
+
+// Tail keeps at most the last n bytes of s, where a command says why it
+// failed.
+func Tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[len(s)-n:]
+	for s != "" && !utf8.RuneStart(s[0]) {
+		s = s[1:]
+	}
+	return "..." + s
+}
+
+// Exec runs a scriptlet. An exit code other than 0 is not an error: see
+// Output.Err.
+func (h Host) Exec(ctx context.Context, s Script) (*Output, error) { return h.run(ctx, s, false) }
+
+// AtEnd leaves a scriptlet for the end of the run, whether it succeeds or
+// not: it removes what must not stay on the host. A failure is a warning.
+func (h Host) AtEnd(ctx context.Context, s Script) error {
+	_, err := h.run(ctx, s, true)
+	return err
+}
+
+func (h Host) run(ctx context.Context, s Script, atEnd bool) (*Output, error) {
 	r, err := h.exec.Exec(ctx, &pluginv1.ExecRequest{
 		Handle: h.handle, Name: s.Name, Script: s.Text, Args: s.Args,
-		Interpreter: s.Interpreter, Stdin: s.Stdin, Env: s.Env,
+		Interpreter: s.Interpreter, Stdin: s.Stdin, Env: s.Env, AtEnd: atEnd,
 	})
 	if err != nil {
 		return nil, FromStatus(err)

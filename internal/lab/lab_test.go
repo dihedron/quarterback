@@ -110,7 +110,7 @@ func TestLab(t *testing.T) {
 			h := &inventory.Host{Name: family, Address: l.ip[family], Port: 22, User: "deploy", Become: become}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			if err := p.Wait(ctx, h); err != nil {
+			if err := p.Wait(ctx, h, lang.Condition{Kind: "ssh"}); err != nil {
 				t.Fatal(err)
 			}
 			for user, want := range map[string]string{"": "deploy", "root": "root"} {

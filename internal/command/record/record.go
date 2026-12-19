@@ -70,7 +70,7 @@ func dash(s string) string {
 // Show prints the events of a run, as the run printed them.
 type Show struct {
 	Dir
-	Output string `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
+	Output string `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 	Args   struct {
 		RunID string `positional-arg-name:"RUN_ID" required:"yes"`
 	} `positional-args:"yes" required:"yes"`

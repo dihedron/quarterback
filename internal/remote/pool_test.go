@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
 	"github.com/dihedron/quarterback/internal/secret"
 	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
 )
@@ -255,6 +257,35 @@ func TestLeaseRace(t *testing.T) {
 	}
 }
 
+// The host is released, and somebody else wants it, between the moment a
+// controller looks and its claim: mkdir still works in the directory that was
+// moved away, and that claim is worth nothing.
+func TestLeaseMovedAway(t *testing.T) {
+	shells(t)
+	dir := filepath.Join(t.TempDir(), "lease")
+	late := `mkdir() {
+	case $1 in
+	*next.*)
+		mv "$dir" "$dir.gone" && command mkdir -p "$dir/next.0.none"
+		case $1 in /*) ;; *) command mkdir "$1" ;; esac ;;
+	*) command mkdir "$@" ;;
+	esac
+}
+`
+	r, err := (&Target{Run: local()}).do(context.Background(), "", request{
+		text: late + script("lease_take"), args: []string{"late", "c", "600", dir},
+	}, nil, io.Discard)
+	if err == nil {
+		err = r.err()
+	}
+	if kindOf(err) != KindLeased {
+		t.Errorf("got %v, want %s", err, KindLeased)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "holder")); err == nil {
+		t.Error("it wrote over the lease of the other")
+	}
+}
+
 func TestLeaseScript(t *testing.T) {
 	for name, sh := range shells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -358,7 +389,7 @@ func TestHostKeys(t *testing.T) {
 			// no use in waiting for the right key
 			if !c.ok {
 				start := time.Now()
-				if err := p.Wait(t.Context(), h); err == nil || time.Since(start) > time.Second {
+				if err := p.Wait(t.Context(), h, lang.Condition{Kind: "ssh"}); err == nil || time.Since(start) > time.Second {
 					t.Errorf("Wait: %v after %s", err, time.Since(start))
 				}
 			}
@@ -558,21 +589,42 @@ func TestJump(t *testing.T) {
 func TestWait(t *testing.T) {
 	b := newBed(t)
 	p, _ := b.pool(t, nil)
-	if err := p.Wait(t.Context(), b.host()); err != nil {
+	if err := p.Wait(t.Context(), b.host(), lang.Condition{Kind: "ssh"}); err != nil {
 		t.Error(err)
 	}
 	if _, err := os.Stat(b.lease); err == nil {
 		t.Error("waiting took a lease")
 	}
 	b.drop()
-	if err := p.Wait(t.Context(), b.host()); err != nil {
+	if err := p.Wait(t.Context(), b.host(), lang.Condition{Kind: "ssh"}); err != nil {
 		t.Errorf("after a cut: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	down := &inventory.Host{Name: "down", Address: "127.0.0.1", Port: 1}
-	if err := p.Wait(ctx, down); kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "refused") {
+	if err := p.Wait(ctx, down, lang.Condition{Kind: "ssh"}); kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("%v", err)
+	}
+	// beyond the login
+	file := filepath.Join(t.TempDir(), "log")
+	for _, c := range []struct {
+		lang.Condition
+		ok bool
+	}{
+		{lang.Condition{Kind: "port", Port: b.port}, true},
+		{lang.Condition{Kind: "port", Port: 1}, false},
+		{lang.Condition{Kind: "path", Path: file}, false},
+		{lang.Condition{Kind: "path", Path: b.known}, true},
+		{lang.Condition{Kind: "regex", Path: b.known, Regex: regexp.MustCompile("ssh-ed25519")}, true},
+		{lang.Condition{Kind: "regex", Path: b.known, Regex: regexp.MustCompile("nowhere")}, false},
+		{lang.Condition{Kind: "regex", Path: file, Regex: regexp.MustCompile("x")}, false},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		err := p.Wait(ctx, b.host(), c.Condition)
+		cancel()
+		if c.ok != (err == nil) || err != nil && kindOf(err) != KindNotYet {
+			t.Errorf("%+v: %v", c.Condition, err)
+		}
 	}
 	// a server that accepts and says nothing
 	l, err := net.Listen("tcp", "127.0.0.1:0")

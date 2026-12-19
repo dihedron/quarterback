@@ -1,12 +1,13 @@
-// Package std is the plugin embedded in the binary (spec §6): it speaks the
-// same protocol as the others, over memory. For now it holds cmd.run; the
-// other namespaces come with the core operations (plan M8).
+// Package std is the plugin embedded in the binary (spec §6): the operations
+// every server needs, over the same protocol as the other plugins, but in
+// memory. Each works on any POSIX target; what differs between distributions
+// is hidden in the scriptlets of sh/.
 package std
 
 import (
-	_ "embed"
+	"embed"
+	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/dihedron/quarterback/pkg/sdk"
 )
@@ -14,67 +15,127 @@ import (
 // Name is the name of the embedded plugin.
 const Name = "std"
 
-//go:embed cmd_run.sh
-var cmdRun string
-
-type runIn struct {
-	Argv  []string `quarterback:"argv,required" doc:"the command and its arguments, run without a shell"`
-	Dir   sdk.Path `quarterback:"dir" doc:"directory to run it in"`
-	Stdin []byte   `quarterback:"stdin" doc:"what the command reads on its standard input"`
-	OK    []int    `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+// Env is what the operations know of the controller.
+type Env struct {
+	Version string
+	Root    string // of the project: local paths start here
+	RunDir  string // of the run record; empty without one
 }
 
-type runOut struct {
-	ExitCode int    `quarterback:"exit_code"`
-	Stdout   string `quarterback:"stdout"`
-	Stderr   string `quarterback:"stderr"`
+// local is a path on the controller.
+func (e Env) local(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(e.Root, path)
 }
 
-// Plugin returns the std plugin; version is the engine's.
-func Plugin(version string) *sdk.Plugin {
+//go:embed sh/*.sh
+var scripts embed.FS
+
+// text joins embedded scriptlets.
+func text(names ...string) string {
+	var b strings.Builder
+	for _, n := range names {
+		s, err := scripts.ReadFile("sh/" + n + ".sh")
+		if err != nil {
+			panic(err) // a constant name: caught by the first test
+		}
+		b.Write(s)
+	}
+	return b.String()
+}
+
+// Plugin returns the std plugin.
+func Plugin(e Env) *sdk.Plugin {
 	return &sdk.Plugin{
-		Name: Name, Version: version, Doc: "The operations built into quarterback",
-		Namespaces: []sdk.Namespace{{
-			Name: "cmd",
-			Operations: []sdk.Operation{sdk.TargetOp[runIn, runOut]{
-				Name: "run", Doc: "Run a command; it always counts as a change",
-				Apply: run,
-			}},
-		}},
+		Name: Name, Version: e.Version, Doc: "The operations built into quarterback",
+		Namespaces: []sdk.Namespace{
+			{Name: "cmd", Operations: cmdOps(e)},
+			{Name: "file", Operations: fileOps(e)},
+			{Name: "user", Operations: userOps()},
+			{Name: "pkg", Operations: pkgOps()},
+			{Name: "service", Operations: serviceOps()},
+			{Name: "facts", Operations: factsOps()},
+			{Name: "conn", Operations: connOps()},
+			{Name: "system", Operations: systemOps()},
+			{Name: "http", Operations: httpOps()},
+		},
 	}
 }
 
-func run(ctx sdk.Ctx, h sdk.Host, in runIn, _ sdk.Plan[runOut]) (runOut, error) {
-	if len(in.Argv) == 0 || in.Argv[0] == "" {
-		return runOut{}, sdk.Errorf("invalid_argument", "argv: no command")
+// do runs one of the scriptlets and turns its failure into an error.
+func do(ctx sdk.Ctx, h sdk.Host, s sdk.Script) (*sdk.Output, error) {
+	if s.Text == "" {
+		s.Text = text(s.Name)
 	}
-	r, err := h.Exec(ctx, sdk.Script{Name: "cmd_run", Text: cmdRun, Args: append([]string{string(in.Dir)}, in.Argv...), Stdin: in.Stdin})
+	out, err := h.Exec(ctx, s)
 	if err != nil {
-		return runOut{}, err
+		return nil, err
 	}
-	if len(in.OK) == 0 {
-		in.OK = []int{0}
+	if err := out.Err(); err != nil {
+		return nil, err
 	}
-	for _, c := range in.OK {
-		if r.ExitCode == c {
-			return runOut{ExitCode: c, Stdout: string(r.Stdout), Stderr: string(r.Stderr)}, nil
+	return out, nil
+}
+
+// planned is an idempotent operation whose plan is made here, from what the
+// host reports; apply carries it out, and may complete the output.
+func planned[In, Out any](name, doc string, plan func(sdk.Ctx, sdk.Host, In) (p sdk.Plan[Out], apply func(*Out) error, err error)) sdk.Operation {
+	return sdk.TargetOp[In, Out]{
+		Name: name, Doc: doc, Idempotent: true,
+		Check: func(ctx sdk.Ctx, h sdk.Host, in In) (sdk.Plan[Out], error) {
+			p, _, err := plan(ctx, h, in)
+			return p, err
+		},
+		Fused: func(ctx sdk.Ctx, h sdk.Host, in In) (sdk.Plan[Out], error) {
+			p, apply, err := plan(ctx, h, in)
+			if err == nil && p.Changed {
+				err = apply(&p.Out)
+			}
+			return p, err
+		},
+	}
+}
+
+// scripted is an idempotent operation that a scriptlet plans and carries out,
+// with the vocabulary of change.sh.
+func scripted[In, Out any](name, doc string, script func(In) (sdk.Script, error), read func(*sdk.Output) (Out, error)) sdk.Operation {
+	run := func(mode string) func(sdk.Ctx, sdk.Host, In) (sdk.Plan[Out], error) {
+		return func(ctx sdk.Ctx, h sdk.Host, in In) (p sdk.Plan[Out], err error) {
+			s, err := script(in)
+			if err != nil {
+				return p, err
+			}
+			s.Args = append([]string{mode}, s.Args...)
+			s.Text = text("change") + s.Text
+			out, err := do(ctx, h, s)
+			if err != nil {
+				return p, err
+			}
+			p.Changed, p.Diff = out.Changed(), out.Diff()
+			p.Out, err = read(out)
+			return p, err
 		}
 	}
-	msg := tail(strings.TrimSpace(string(r.Stderr)), 500)
-	if msg != "" {
-		msg = ": " + msg
-	}
-	return runOut{}, sdk.Errorf("exit_code", "%s: exit code %d%s", in.Argv[0], r.ExitCode, msg)
+	return sdk.TargetOp[In, Out]{Name: name, Doc: doc, Idempotent: true, Check: run("check"), Fused: run("apply")}
 }
 
-// tail keeps the end of s, where a command says why it failed.
-func tail(s string, n int) string {
-	if len(s) <= n {
-		return s
+// query is an idempotent operation that only looks.
+func query[In, Out any](name, doc string, f func(sdk.Ctx, sdk.Host, In) (Out, error)) sdk.Operation {
+	return planned(name, doc, func(ctx sdk.Ctx, h sdk.Host, in In) (sdk.Plan[Out], func(*Out) error, error) {
+		out, err := f(ctx, h, in)
+		return sdk.Plan[Out]{Out: out}, nil, err
+	})
+}
+
+func invalid(format string, args ...any) error {
+	return sdk.Errorf("invalid_argument", format, args...)
+}
+
+func flag(b bool) string {
+	if b {
+		return "1"
 	}
-	s = s[len(s)-n:]
-	for !utf8.RuneStart(s[0]) {
-		s = s[1:]
-	}
-	return "..." + s
+	return "0"
 }

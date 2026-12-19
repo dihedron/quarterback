@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/quarterback/internal/config"
@@ -35,6 +36,8 @@ import (
 const (
 	startTimeout = 30 * time.Second // of a plugin: start, manifest and settings
 	stopTimeout  = 5 * time.Second
+	// finishTimeout bounds what plugins left for the end of the run.
+	finishTimeout = time.Minute
 	// stderrTail is how much of a plugin's stderr a failed start shows.
 	stderrTail = 2 << 10
 )
@@ -44,6 +47,7 @@ type Options struct {
 	Root      string      // the project root, with the lockfile
 	DataDir   string      // where plugins are installed; default DataDir()
 	RunID     string      // empty outside a run
+	RunDir    string      // the run record's directory, for what operations fetch
 	Events    lang.Events // may be nil
 	Transport Transport   // nil: hosts cannot be reached
 	// Config holds the settings of the plugins; nil: none.
@@ -80,7 +84,7 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 			s.Close()
 		}
 	}()
-	p, err := embedded(ctx, std.Plugin(stdVersion), o)
+	p, err := embedded(ctx, std.Plugin(std.Env{Version: stdVersion, Root: o.Root, RunDir: o.RunDir}), o)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +140,15 @@ func (s *Set) register() error {
 // the number means nothing on its own.
 const stdVersion = "0.0.0"
 
-// Close stops every plugin.
+// Close runs what the plugins left for the end of the run and stops them.
 func (s *Set) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), finishTimeout)
+	defer cancel()
 	var wg sync.WaitGroup
+	for _, p := range s.plugins {
+		wg.Go(func() { p.back.finish(ctx) })
+	}
+	wg.Wait()
 	for _, p := range s.plugins {
 		wg.Go(p.close)
 	}
@@ -416,6 +426,16 @@ func rpc(err error) error {
 	return fmt.Errorf("%s (%s)", s.Message(), s.Code())
 }
 
+// settle waits for the deadline of ctx if err says that it has passed. The
+// plugin has a timer of its own, which may fire a moment earlier; whoever asks
+// ctx next must hear of a timeout, not of a failure.
+func settle(ctx context.Context, err error) {
+	d, ok := ctx.Deadline()
+	if ok && status.Code(err) == codes.DeadlineExceeded && time.Until(d) < time.Second {
+		<-ctx.Done()
+	}
+}
+
 // Describe lists the settings of every plugin.
 func (s *Set) Describe() ([]config.Setting, error) {
 	var out []config.Setting
@@ -444,6 +464,7 @@ func (p *Plugin) Call(ctx context.Context, s lang.Scope, apply bool, req *plugin
 	}
 	resp, err := f(ctx, req)
 	if err != nil {
+		settle(ctx, err)
 		return nil, rpc(err)
 	}
 	return resp, nil
@@ -453,6 +474,7 @@ func (p *Plugin) Call(ctx context.Context, s lang.Scope, apply bool, req *plugin
 func (p *Plugin) Connect(ctx context.Context, req *pluginv1.ConnectRequest) error {
 	r, err := p.client.Connect(ctx, req)
 	if err != nil {
+		settle(ctx, err)
 		return rpc(err)
 	}
 	if e := r.GetError(); e != nil {

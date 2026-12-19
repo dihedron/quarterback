@@ -1,0 +1,215 @@
+package std
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/dihedron/quarterback/pkg/sdk"
+)
+
+type lineIn struct {
+	Path   sdk.Path `quarterback:"path,required"`
+	Line   string   `quarterback:"line,required" doc:"the line, without its end"`
+	State  string   `quarterback:"state,enum=present|absent,default=present"`
+	Match  string   `quarterback:"match" doc:"regular expression (RE2) of the line to replace, the last that matches; with state = \"absent\", of the lines to remove"`
+	After  string   `quarterback:"after" doc:"regular expression: a new line goes after the last line that matches (default: at the end)"`
+	Create bool     `quarterback:"create" doc:"make the file if there is none"`
+	Mode   string   `quarterback:"mode" doc:"octal"`
+	Owner  string   `quarterback:"owner"`
+	Group  string   `quarterback:"group"`
+}
+
+type blockIn struct {
+	Path   sdk.Path `quarterback:"path,required"`
+	Block  string   `quarterback:"block" doc:"the text between the markers; none removes the block"`
+	Marker string   `quarterback:"marker,default=# {mark} managed by quarterback" doc:"the lines around the block; {mark} becomes BEGIN and END"`
+	After  string   `quarterback:"after" doc:"regular expression: a new block goes after the last line that matches (default: at the end)"`
+	Create bool     `quarterback:"create" doc:"make the file if there is none"`
+	Mode   string   `quarterback:"mode" doc:"octal"`
+	Owner  string   `quarterback:"owner"`
+	Group  string   `quarterback:"group"`
+}
+
+type replaceIn struct {
+	Path  sdk.Path `quarterback:"path,required"`
+	Regex string   `quarterback:"regex,required" doc:"regular expression (RE2); ^ and $ match at every line"`
+	Repl  string   `quarterback:"repl" doc:"the replacement; $1 or ${name} is a group, $$ a dollar sign"`
+}
+
+func editOps() []sdk.Operation {
+	return []sdk.Operation{
+		planned("line", "Make sure a file has, or does not have, a line", func(ctx sdk.Ctx, h sdk.Host, in lineIn) (sdk.Plan[fileOut], func(*fileOut) error, error) {
+			return edit(ctx, h, in.Path, in.Create, in.Mode, in.Owner, in.Group, func(s string) (string, error) { return editLine(s, in) })
+		}),
+		planned("block", "Make sure a file has a block of lines between two markers", func(ctx sdk.Ctx, h sdk.Host, in blockIn) (sdk.Plan[fileOut], func(*fileOut) error, error) {
+			return edit(ctx, h, in.Path, in.Create, in.Mode, in.Owner, in.Group, func(s string) (string, error) { return editBlock(s, in) })
+		}),
+		planned("replace", "Replace what matches a regular expression in a file", func(ctx sdk.Ctx, h sdk.Host, in replaceIn) (sdk.Plan[fileOut], func(*fileOut) error, error) {
+			return edit(ctx, h, in.Path, false, "", "", "", func(s string) (string, error) { return editReplace(s, in) })
+		}),
+	}
+}
+
+// edit reads a file, changes its text here and writes it back, unless someone
+// changed it in the meantime.
+func edit(ctx sdk.Ctx, h sdk.Host, path sdk.Path, create bool, mode, owner, group string, f func(string) (string, error)) (p sdk.Plan[fileOut], _ func(*fileOut) error, err error) {
+	a, err := attrsOf(mode, owner, group)
+	if err != nil {
+		return p, nil, err
+	}
+	s, err := look(ctx, h, path, false)
+	if err == nil {
+		err = s.regular(path)
+	}
+	if err != nil {
+		return p, nil, err
+	}
+	if s.Type == "absent" && !create {
+		return p, nil, sdk.Errorf("precondition", "%s does not exist", path)
+	}
+	old, err := content(ctx, h, path, s)
+	if err != nil {
+		return p, nil, err
+	}
+	if s.Type == "file" {
+		s.Sum = checksum(old) // of what is edited, not of what may be there by now
+	}
+	text, err := f(string(old))
+	if err != nil {
+		return p, nil, err
+	}
+	if s.Type == "absent" && text == "" {
+		p.Out = fileOut{Path: string(path)} // nothing to remove from nothing
+		return p, nil, nil
+	}
+	return write(ctx, h, path, s, old, []byte(text), a, "", false)
+}
+
+// pattern compiles a regular expression of a play.
+func pattern(name, s string) (*regexp.Regexp, error) {
+	if s == "" {
+		return nil, nil
+	}
+	re, err := regexp.Compile("(?m)" + s)
+	if err != nil {
+		return nil, invalid("%s: %v", name, err)
+	}
+	return re, nil
+}
+
+// split gives the lines of a text without their ends, and join puts them
+// back with one at the end of the last.
+func split(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+}
+
+func join(ls []string) string {
+	if len(ls) == 0 {
+		return ""
+	}
+	return strings.Join(ls, "\n") + "\n"
+}
+
+// place is the index where new lines go: after the last line that matches, or
+// at the end.
+func place(ls []string, after string) (int, error) {
+	re, err := pattern("after", after)
+	if err != nil || re == nil {
+		return len(ls), err
+	}
+	for i, l := range slices.Backward(ls) {
+		if re.MatchString(l) {
+			return i + 1, nil
+		}
+	}
+	return len(ls), nil
+}
+
+func editLine(s string, in lineIn) (string, error) {
+	if strings.Contains(in.Line, "\n") {
+		return "", invalid("line: it has more than one line; use file.block")
+	}
+	re, err := pattern("match", in.Match)
+	if err != nil {
+		return "", err
+	}
+	ls := split(s)
+	if in.State == "absent" {
+		kept := slices.DeleteFunc(slices.Clone(ls), func(l string) bool { return l == in.Line || re != nil && re.MatchString(l) })
+		if len(kept) == len(ls) {
+			return s, nil
+		}
+		return join(kept), nil
+	}
+	if re != nil {
+		for i, l := range slices.Backward(ls) {
+			if re.MatchString(l) {
+				if l == in.Line {
+					return s, nil
+				}
+				ls[i] = in.Line
+				return join(ls), nil
+			}
+		}
+	}
+	if slices.Contains(ls, in.Line) {
+		return s, nil
+	}
+	i, err := place(ls, in.After)
+	if err != nil {
+		return "", err
+	}
+	return join(slices.Insert(ls, i, in.Line)), nil
+}
+
+func editBlock(s string, in blockIn) (string, error) {
+	if strings.Count(in.Marker, "{mark}") != 1 || strings.Contains(in.Marker, "\n") {
+		return "", invalid("marker: want one line with {mark} in it")
+	}
+	begin, end := strings.Replace(in.Marker, "{mark}", "BEGIN", 1), strings.Replace(in.Marker, "{mark}", "END", 1)
+	var block []string
+	if in.Block != "" {
+		body := split(in.Block)
+		if slices.Contains(body, begin) || slices.Contains(body, end) {
+			return "", invalid("block: it has the marker in it")
+		}
+		block = slices.Concat([]string{begin}, body, []string{end})
+	}
+	ls := split(s)
+	from, to := slices.Index(ls, begin), slices.Index(ls, end)
+	switch {
+	case from < 0 && to < 0:
+		if block == nil {
+			return s, nil
+		}
+		i, err := place(ls, in.After)
+		if err != nil {
+			return "", err
+		}
+		return join(slices.Insert(ls, i, block...)), nil
+	case from < 0 || to < from:
+		return "", sdk.Errorf("precondition", "the markers of the block are damaged: put them right by hand")
+	case slices.Equal(ls[from:to+1], block):
+		return s, nil
+	}
+	return join(slices.Replace(ls, from, to+1, block...)), nil
+}
+
+func editReplace(s string, in replaceIn) (string, error) {
+	re, err := pattern("regex", in.Regex)
+	if err != nil {
+		return "", err
+	}
+	if re == nil {
+		return "", invalid("regex: no expression")
+	}
+	out := re.ReplaceAllString(s, in.Repl)
+	if again := re.ReplaceAllString(out, in.Repl); again != out {
+		return "", invalid("regex %q matches its own replacement: every run would change the file again", in.Regex)
+	}
+	return out, nil
+}

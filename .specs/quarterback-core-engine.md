@@ -102,7 +102,7 @@ Termination is structural, then enforced by budget:
 | Per-operation deadline (default 10 min, overridable per call) | Hung remote commands |
 | Run deadline (`--timeout`, default 4 h) | A run that never finishes |
 
-Anything that looks like it needs an unbounded loop ("wait until the VM answers SSH") is a bounded builtin: `retry(fn, attempts=, delay=, backoff=)` and `wait_for(host, condition=, timeout=)`. The bound is always visible at the call site, and no flag re-enables while loops: termination stays structural.
+Anything that looks like it needs an unbounded loop ("wait until the VM answers SSH") is a bounded builtin: `retry(fn, attempts=, delay=, backoff=)` and `wait_for(host, condition=, timeout=)`, whose conditions are `ssh` (the host answers and runs a scriptlet), `port` (`port=` accepts connections on the host itself), `path` (`path=` exists) and `regex` (`regex=` matches the content of `path=`). The bound is always visible at the call site, and no flag re-enables while loops: termination stays structural.
 
 ### Determinism
 
@@ -315,14 +315,28 @@ Every operation declared `idempotent: true` in its manifest must satisfy: apply 
 
 The binary embeds a `std` plugin (same protocol, in-process) so a fresh install is useful and the transport is testable without external plugins:
 
-| Namespace | Operations |
-| --- | --- |
-| `cmd` | `run(h, argv=)`, `script(h, body=, interpreter="sh")` |
-| `file` | `content(h, path=, data=)`, `copy(h, src=, dest=)`, `directory`, `link`, `absent`, `stat`, `fetch` |
-| `facts` | `gather(h, subsets=["os", "net", "mounts", ...])` |
-| `user` | `user`, `group`, `authorized_key` |
-| `pkg` | `package`, `repository` (apt, dnf/yum, apk, zypper, pacman detected by feature test) |
-| `service` | `service(h, name=, state=, enabled=)`, `restart`, `reload` (systemd, OpenRC, sysvinit, runit detected) |
+| Namespace | Operations | Needs on the target, beyond the required tools |
+| --- | --- | --- |
+| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `qblib`) | none |
+| `file` | `content`, `copy`, `directory`, `link`, `absent`, `attrs`, `stat`, `read`, `fetch`, `find`, `line`, `block`, `replace`, `tempdir`, `download`, `unpack` | a checksum tool; `tar` or `unzip`, and the decompressor, for `unpack` |
+| `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
+| `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
+| `service` | `service`, `restart`, `reload` | systemd, OpenRC, SysV init or runit |
+| `facts` | `gather` (`os`, `hardware`, `net`, `mounts`, `packages`, `services`), `getent` | none |
+| `conn` | `ping` | none |
+| `system` | `hostname`, `reboot` | none |
+| `http` | `get` (changes nothing), `request` | none: they run on the controller |
+
+An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `quarterback operation show file.content` prints the arguments of one. What holds for all of them:
+
+- **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself.
+- **Attributes.** `mode` is a string of octal digits. A mode, an owner or a group that is not given stays as it is; new files get 0644 and new directories 0755.
+- **Edits happen on the controller.** `file.line`, `file.block` and `file.replace` read the file, change its text here and write it back with the checksum of what they read. If the file is another one by then, they fail with `kind = "concurrent_modification"` and write nothing. `file.content` does the same, and takes an `if_sha256=` of the program’s own. Expressions are RE2. An expression of `file.replace` that matches its own replacement is refused, because every run would change the file again.
+- **Downloads are checked.** `file.download` needs `sha256=`, or an explicit `insecure = True`. With `via = "controller"`, the default, the controller downloads and sends on, so the host needs no network access; with `via = "target"` the host downloads by itself.
+- **Archives.** `file.unpack` needs `creates=`, a path the archive brings: what tells an unpacked archive from a missing one.
+- **Secrets** have arguments of their own (`secret_data`, `secret_env`, `secret_headers`, `password_hash`), and no diff shows them. Secret headers are dropped when a server redirects to another one.
+- **Temporary directories** of `file.tempdir` are removed when the run ends, whether it succeeds or not.
+- **Reboots.** `system.reboot` needs root, compares the boot ID, and fails with `kind = "timeout"` if the host is not back in time.
 
 **Facts are never gathered implicitly.** A program that needs the OS family calls `facts.gather(h, subsets = ["os"])` and uses the returned record. Plugins that need facts internally (e.g. `pkg` choosing a package manager) obtain them through the feature-test layer (section 10), not through program state.
 
@@ -490,6 +504,7 @@ The engine owns SSH. When it invokes `Check` or `Apply` on a `target` operation,
 | --- | --- |
 | `Exec(handle, name, script, args, interpreter, stdin, env)` | Run a scriptlet; returns exit code, stdout, stderr and parsed protocol records (section 10) |
 | `Put(handle, path, mode, owner, stream)` / `Get(handle, path)` | Transfer files atomically (write to a temporary file, check, rename) |
+| `Exec(..., at_end = true)` | Leave a scriptlet for the end of the run, last first; a failure is then a warning |
 | `Features(handle, names)` | Return cached feature-test results (`bash`, `systemctl`, `apt-get`, `sha256sum`, ...) |
 
 The user a request runs as is not in it: the call decides (`_become`, or `requires_become` in the manifest), so a plugin cannot escalate on its own. A handle belongs to one plugin, and when its call ends the engine stops the requests still running under it before the host is free for the next operation.
@@ -532,6 +547,10 @@ An API plugin is therefore trusted with the credentials of its endpoints. Pinnin
 | A plugin echoes a secret | Values are registered with the redactor before they are sent; a generated secret is registered before its result is used | A value the plugin transforms (encodes, splits) is not recognised; values under 4 bytes are not masked |
 | A manifest or a result is malformed or hostile | Schemas are checked when the plugin starts, results against them; nesting and message sizes are bounded; fuzz targets | |
 | A plugin crashes or hangs | The call fails with `kind = "plugin"`, or at its deadline with `timeout` | Later calls to a crashed plugin fail too: it is not restarted within a run |
+
+### First-party plugins
+
+What does not belong in the core is released on its own, each plugin with its own conformance tests: `debian` (apt, repositories, debconf), `redhat` (dnf, repositories, RPM keys), `python` (pip), `vcs` (git, Subversion), `firewall` (nftables, iptables), `sched` (cron, systemd timers) and `ssh` (`known_hosts`, authorized keys).
 
 ### Plugin SDK (Go)
 
@@ -655,6 +674,10 @@ Before its first operation on a host, a run takes a lease there, so that two con
 | A local user plants files in `/tmp` | The lease is written only in a directory of the login user; temporary files come from `mktemp`, next to their destination | A local user can create the lease directory first and keep runs off the host until it is removed |
 | A host is worked on by two runs | The lease | It is advisory: `--no-lease`, other tools and people are not held by it. A controller suspended for longer than the lease can come back and find that another took over: its next operation fails |
 | The password of `sudo` leaks | It is read only for hosts that have a `become_password`, redacted before use, and sent first on standard input | |
+| A host changes a file while an operation edits it | The write carries the checksum of what was read, compared right before the rename | A change in the instant between the two is lost |
+| A download is replaced on its way | `sha256=` is required, and checked before the file is put in place | `insecure = True` accepts anything |
+| A name given to an operation is read as an option or as shell | Names of users, packages and services are checked against a pattern; values reach scriptlets as arguments, never as text | `cmd.sh` and `cmd.raw` run what the program builds |
+| An archive writes outside its destination | Archives come from the project, not from the host | `tar` and `unzip` of the target decide about hostile names |
 | A jump host is taken over | It only forwards an encrypted channel; the engine logs in on the target itself, and never forwards the agent | It can cut the connection |
 
 ## 11. Output
@@ -683,7 +706,7 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 | Flag | Output |
 | --- | --- |
-| `--output human` (default on a TTY) | Live tree of tasks; per-host lines collapse when `ok`, expand with diff when `changed`, expand with error and the failing scriptlet's stderr when `failed`; final recap table |
+| `--output human` (default on a TTY) | Live tree of tasks; per-host lines collapse when `ok`, expand with diff when `changed`, expand with error and the failing scriptlet's stderr when `failed`; final recap table. Control characters in text from hosts are shown, not sent to the terminal; `NO_COLOR` is respected |
 | `--output plain` (default otherwise) | Line-oriented, no cursor control, suitable for CI logs |
 | `--output json` | JSON Lines on stdout, one event per line |
 | `--events-file path` | JSON Lines copy regardless of `--output` |
@@ -930,6 +953,7 @@ Still open:
 - [ ] **Trademark.** Confirm “Quarterback” is free for a public release.
 - [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 15, and how the controller is authorised to request SVIDs.
 - [ ] **Lease takeover.** `/tmp` is sticky, so only the lease owner or root can take over an expired lease: accept that, or take leases through `become`.
+- [ ] **Long commands.** How a command on a target survives a lost connection. Candidate: `cmd.run(..., detach = True)`, with `nohup` and a status file that is polled, bounded by `_timeout` (backlog B-13).
 
 ## 15. Workload identity (proposed)
 

@@ -6,6 +6,9 @@ if [ -f "$dir/holder" ]; then
 	if [ "$run" = "$1" ] && [ "$expires" -gt "$(date +%s)" ]; then
 		# in one step, so that nobody sees half of it
 		mv -- "$dir" "$dir.$QB_NONCE"
-		rm -rf -- "$dir.$QB_NONCE"
+		# somebody who still wants it may be writing in there
+		for _ in 1 2 3 4 5; do
+			! rm -rf -- "$dir.$QB_NONCE" 2>/dev/null || break
+		done
 	fi
 fi
