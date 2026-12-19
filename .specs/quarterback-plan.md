@@ -31,7 +31,7 @@ Acceptance: events arrive in `seq` order under concurrent producers; every sink 
 
 Acceptance: every merge conflict is reported with both groups; selection results are deterministic and in inventory order; fuzz target on the expression parser.
 
-## M4 — Scheduler and durability interface (standard library)
+## M4 — Scheduler and durability interface (standard library) — done
 
 - `Durability` interface of spec §12 and its `direct` implementation (the only one in v1).
 - Scheduler: `parallel`, `serial` (integer, percentage and canary batches, `pause`), `spawn`/`join`, failure policies (`max_fail`, `fail_fast`), `--forks`, per-host operation lock, cooperative cancellation, deadlines per operation and per run.

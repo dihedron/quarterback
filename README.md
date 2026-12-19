@@ -8,7 +8,7 @@ The design is in [`.specs/quarterback-core-engine.md`](.specs/quarterback-core-e
 
 ## Status
 
-Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/quarterback-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with plain and JSON renderers, run records with the `record` commands, and the inventory model with host sets and the selection language. Plays cannot run yet.
+Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/quarterback-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with plain and JSON renderers, run records with the `record` commands, the inventory model with host sets and the selection language, and the scheduler (parallel, serial, spawn/join, failure policies, limits, deadlines) behind the durability interface. Plays cannot run yet.
 
 ## Build
 

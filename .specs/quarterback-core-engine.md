@@ -352,13 +352,13 @@ serial(reload_targets, lambda h: service.reload(h, name = "nginx"), batch = 1)
 
 `batch` accepts an integer, a percentage string or a list (`[1, "25%", "100%"]`, canary-style). `pause` waits between batches (bounded, e.g. `"30s"`).
 
-A `Fanout` is a `PerHost` of `Outcome` values with helpers: `ok()` and `failed()` return `HostSet`s; `values()` returns the successful values in inventory order; `res[h]` is that host's `Outcome`. **Failed hosts are never silently dropped**: if later stages should only touch survivors, the program says `res.ok()`.
+A `Fanout` is a `PerHost` of `Outcome` values with helpers: `ok()` and `failed()` return `HostSet`s; `values()` returns the successful values in inventory order; `res[h]` is that host's `Outcome`. **Failed hosts are never silently dropped**: if later stages should only touch survivors, the program says `res.ok()`. Each `Outcome` is in one of four states: `ok`, `failed`, `cancelled` (a failure policy stopped the body before it ended) or `skipped` (the body never started). Only `failed` counts against `max_fail`.
 
 ### Failure policy
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `max_fail` | `0` | Number or percentage of hosts allowed to fail; exceeding it makes the builtin raise *after* running bodies finish |
+| `max_fail` | `0` | Number or percentage of hosts allowed to fail (a percentage rounds down: `"10%"` of 9 hosts allows none); exceeding it makes the builtin raise *after* running bodies finish |
 | `fail_fast` | `False` | On the first failure beyond `max_fail`, stop starting new bodies; running operations finish their current scriptlet, then their bodies are cancelled |
 | `serial(..., max_fail=)` | `0` | Evaluated per batch and cumulatively; a breach stops further batches (rolling-update safety) |
 
@@ -632,7 +632,7 @@ Every run produces one ordered stream of structured events. Terminal output, CI 
 
 ### Task tree
 
-Each unit of concurrent work has a stable, hierarchical task ID derived from the program structure, e.g. `main/parallel@site.star:42/web-01` or `main/spawn@site.star:57#1`. Events carry the task ID, so any line of output can be traced to a call site and a host, and two runs of the same program produce comparable IDs.
+Each unit of concurrent work has a stable, hierarchical task ID derived from the program structure, e.g. `main/parallel@site.star:42/web-01` or `main/spawn@site.star:57#1`. Events carry the task ID, so any line of output can be traced to a call site and a host, and two runs of the same program produce comparable IDs. A `spawn` is always numbered by its occurrence within its task (`#1`, `#2`, …); a `parallel` or `serial` is numbered only from its second occurrence at the same call site (`parallel@site.star:42#2`), as when it sits in a loop. A task’s body is sequential, so these counters, and the position of each operation call within the task, do not depend on goroutine scheduling.
 
 ### Event types
 
@@ -721,6 +721,7 @@ type Durability interface {
     Run(ctx context.Context, run RunSpec, main func(context.Context) (Value, error)) (Value, error)
     Task(ctx context.Context, taskID string, body func(context.Context) (Value, error)) (Value, error)
     Step(ctx context.Context, key StepKey, call func(context.Context) (Result, error)) (Result, error)
+    Name() string // the tier: "none", "sqlite", "postgres"
 }
 ```
 
