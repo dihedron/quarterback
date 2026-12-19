@@ -3,6 +3,8 @@ package inventory
 import (
 	"strings"
 	"testing"
+
+	"github.com/dihedron/quarterback/internal/secret"
 )
 
 // the example inventory of spec §5
@@ -14,9 +16,9 @@ func example(t *testing.T) *Inventory {
 			t.Fatal(err)
 		}
 	}
-	must(b.AddGroup("web", map[string]any{"env": "prod", "http_port": 80}))
-	must(b.AddGroup("db", map[string]any{"env": "prod"}))
-	must(b.AddGroup("canary", map[string]any{"env": "prod", "drain": true}))
+	must(b.AddGroup("web", map[string]any{"env": "prod", "http_port": 80}, Access{}))
+	must(b.AddGroup("db", map[string]any{"env": "prod"}, Access{}))
+	must(b.AddGroup("canary", map[string]any{"env": "prod", "drain": true}, Access{}))
 	must(b.AddHost(Spec{Name: "web-01", Address: "10.0.1.11", User: "qb", Groups: []string{"web", "canary"}}))
 	must(b.AddHost(Spec{Name: "web-02", Address: "10.0.1.12", User: "qb", Groups: []string{"web"}, Vars: map[string]any{"http_port": 8080}}))
 	must(b.AddHost(Spec{Name: "db-01", Address: "10.0.2.21", User: "qb", Port: 2222, Groups: []string{"db"}, Vars: map[string]any{"pg_role": "primary"}}))
@@ -57,8 +59,8 @@ func TestBuild(t *testing.T) {
 // two groups of one host disagree on a key: the build fails naming both
 func TestConflict(t *testing.T) {
 	b := NewBuilder()
-	_ = b.AddGroup("web", map[string]any{"env": "prod"})
-	_ = b.AddGroup("staging", map[string]any{"env": "staging"})
+	_ = b.AddGroup("web", map[string]any{"env": "prod"}, Access{})
+	_ = b.AddGroup("staging", map[string]any{"env": "staging"}, Access{})
 	_ = b.AddHost(Spec{Name: "web-01", Groups: []string{"web", "staging"}})
 	_, err := b.Build()
 	if err == nil {
@@ -71,9 +73,9 @@ func TestConflict(t *testing.T) {
 	}
 	// the same value in both groups is no conflict, and the host may override
 	b = NewBuilder()
-	_ = b.AddGroup("web", map[string]any{"env": "prod", "tags": []any{"a", "b"}})
-	_ = b.AddGroup("canary", map[string]any{"env": "prod", "tags": []any{"a", "b"}})
-	_ = b.AddGroup("other", map[string]any{"env": "staging"})
+	_ = b.AddGroup("web", map[string]any{"env": "prod", "tags": []any{"a", "b"}}, Access{})
+	_ = b.AddGroup("canary", map[string]any{"env": "prod", "tags": []any{"a", "b"}}, Access{})
+	_ = b.AddGroup("other", map[string]any{"env": "staging"}, Access{})
 	_ = b.AddHost(Spec{Name: "web-01", Groups: []string{"web", "canary"}})
 	_ = b.AddHost(Spec{Name: "web-02", Groups: []string{"web", "other"}, Vars: map[string]any{"env": "mixed"}})
 	inv, err := b.Build()
@@ -88,8 +90,8 @@ func TestConflict(t *testing.T) {
 // every conflict is reported, not only the first
 func TestAllConflicts(t *testing.T) {
 	b := NewBuilder()
-	_ = b.AddGroup("a", map[string]any{"x": 1, "y": 1})
-	_ = b.AddGroup("b", map[string]any{"x": 2, "y": 2})
+	_ = b.AddGroup("a", map[string]any{"x": 1, "y": 1}, Access{})
+	_ = b.AddGroup("b", map[string]any{"x": 2, "y": 2}, Access{})
 	_ = b.AddHost(Spec{Name: "h1", Groups: []string{"a", "b"}})
 	_ = b.AddHost(Spec{Name: "h2", Groups: []string{"a", "b"}})
 	_, err := b.Build()
@@ -104,11 +106,11 @@ func TestInvalid(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"empty group", b.AddGroup("", nil)},
-		{"bad group name", b.AddGroup("we b", nil)},
-		{"bad var name", b.AddGroup("g", map[string]any{"bad-key": 1})},
-		{"bad var type", b.AddGroup("g2", map[string]any{"f": func() {}})},
-		{"bad nested type", b.AddGroup("g3", map[string]any{"m": map[string]any{"k": struct{}{}}})},
+		{"empty group", b.AddGroup("", nil, Access{})},
+		{"bad group name", b.AddGroup("we b", nil, Access{})},
+		{"bad var name", b.AddGroup("g", map[string]any{"bad-key": 1}, Access{})},
+		{"bad var type", b.AddGroup("g2", map[string]any{"f": func() {}}, Access{})},
+		{"bad nested type", b.AddGroup("g3", map[string]any{"m": map[string]any{"k": struct{}{}}}, Access{})},
 		{"empty host", b.AddHost(Spec{})},
 		{"bad host name", b.AddHost(Spec{Name: "../x"})},
 		{"bad port", b.AddHost(Spec{Name: "h", Port: 70000})},
@@ -118,10 +120,10 @@ func TestInvalid(t *testing.T) {
 			t.Errorf("%s: accepted", c.name)
 		}
 	}
-	if err := b.AddGroup("ok", nil); err != nil {
+	if err := b.AddGroup("ok", nil, Access{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AddGroup("ok", nil); err == nil {
+	if err := b.AddGroup("ok", nil, Access{}); err == nil {
 		t.Error("a duplicate group was accepted")
 	}
 	if err := b.AddHost(Spec{Name: "h3"}); err != nil {
@@ -201,4 +203,55 @@ func names(s HostSet) string {
 		n = append(n, h.Name)
 	}
 	return strings.Join(n, " ")
+}
+
+func TestAccess(t *testing.T) {
+	a, z := secret.Ref{Backend: "env", Location: "A"}, secret.Ref{Backend: "env", Location: "Z"}
+	build := func(hosts ...Spec) (*Inventory, error) {
+		b := NewBuilder()
+		for name, acc := range map[string]Access{
+			"dmz": {Jump: "bastion", BecomePassword: a}, "same": {Jump: "bastion"}, "other": {Jump: "web", BecomePassword: z},
+		} {
+			if err := b.AddGroup(name, nil, acc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, h := range hosts {
+			if err := b.AddHost(h); err != nil {
+				return nil, err
+			}
+		}
+		return b.Build()
+	}
+	inv, err := build(
+		Spec{Name: "bastion", Groups: []string{"dmz"}},
+		Spec{Name: "web", Groups: []string{"dmz", "same"}},
+		Spec{Name: "db", Groups: []string{"dmz", "other"}, Access: Access{Jump: "web", Password: z, BecomePassword: z}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bastion, web, db := inv.Host("bastion"), inv.Host("web"), inv.Host("db")
+	if bastion.Jump != nil || web.Jump != bastion || db.Jump != web || web.BecomePassword != a || db.BecomePassword != z || db.Password != z {
+		t.Errorf("%+v\n%+v\n%+v", bastion, web, db)
+	}
+	if v := inv.Describe()[2]; v.Jump != "web" || v.Password != "env:Z" || v.BecomePassword != "env:Z" {
+		t.Errorf("%+v", v)
+	}
+	if h, err := inv.NewHost(Spec{Name: "new", Access: Access{Jump: "web"}}); err != nil || h.Jump != web {
+		t.Errorf("%+v, %v", h, err)
+	}
+	if _, err := inv.NewHost(Spec{Name: "new", Access: Access{Jump: "gone"}}); err == nil {
+		t.Error("an unknown jump host")
+	}
+	for want, hosts := range map[string][]Spec{
+		"unknown jump host": {{Name: "x", Access: Access{Jump: "gone"}}},
+		"own jump host":     {{Name: "x", Access: Access{Jump: "x"}}},
+		"form a loop":       {{Name: "x", Access: Access{Jump: "y"}}, {Name: "y", Access: Access{Jump: "x"}}},
+		"jump is bastion in group dmz and web in group other": {{Name: "bastion"}, {Name: "web"}, {Name: "x", Groups: []string{"dmz", "other"}}},
+	} {
+		if _, err := build(hosts...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
 }

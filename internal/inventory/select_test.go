@@ -114,7 +114,7 @@ func FuzzParse(f *testing.F) {
 	}
 	inv := func() *Inventory {
 		b := NewBuilder()
-		_ = b.AddGroup("web", map[string]any{"env": "prod"})
+		_ = b.AddGroup("web", map[string]any{"env": "prod"}, Access{})
 		_ = b.AddHost(Spec{Name: "web-01", Groups: []string{"web"}, Vars: map[string]any{"x": 1}})
 		i, _ := b.Build()
 		return i

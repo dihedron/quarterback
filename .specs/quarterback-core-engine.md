@@ -225,7 +225,7 @@ A host's `vars` are computed once, at inventory build time:
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
@@ -489,7 +489,7 @@ The engine owns SSH. When it invokes `Check` or `Apply` on a `target` operation,
 | RPC | Purpose |
 | --- | --- |
 | `Exec(handle, name, script, args, interpreter, stdin, env)` | Run a scriptlet; returns exit code, stdout, stderr and parsed protocol records (section 10) |
-| `Put(handle, path, mode, owner, stream)` / `Get(handle, path)` | Transfer files atomically (write to temp, fsync, rename) |
+| `Put(handle, path, mode, owner, stream)` / `Get(handle, path)` | Transfer files atomically (write to a temporary file, check, rename) |
 | `Features(handle, names)` | Return cached feature-test results (`bash`, `systemctl`, `apt-get`, `sha256sum`, ...) |
 
 The user a request runs as is not in it: the call decides (`_become`, or `requires_become` in the manifest), so a plugin cannot escalate on its own. A handle belongs to one plugin, and when its call ends the engine stops the requests still running under it before the host is free for the next operation.
@@ -563,29 +563,31 @@ The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptle
 
 | Tier | Requirement | Used for |
 | --- | --- | --- |
-| Required | `sshd`; a POSIX `sh` at `/bin/sh` (dash, busybox ash, bash, ksh); POSIX utilities `cat` `printf` `mkdir` `mv` `rm` `chmod` `chown` `ls` `sed` `awk` `od` | Everything |
+| Required | `sshd`; a POSIX `sh` at `/bin/sh` (dash, busybox ash, bash, ksh); POSIX utilities `cat` `printf` `mkdir` `rmdir` `mv` `rm` `chmod` `chown` `ls` `sed` `awk` `od` `dd` `cut` `id` `date` (with `+%s`) | Everything |
 | Required for privilege escalation | `sudo` or `doas` | `_become` |
-| Optional, detected | `bash`, `sha256sum`/`shasum`/`openssl`, `stat` (GNU/BSD), `mktemp`, `curl`/`wget`, `systemctl`, `sftp-server`, package managers | Faster or richer paths; specific operations |
+| Optional, detected | `bash`, `sha256sum`/`shasum`/`openssl`, `stat` (GNU/BSD), `mktemp`, `curl`/`wget`, `systemctl`, package managers | Faster or richer paths; specific operations |
 
 ### SSH transport
 
 - Go `golang.org/x/crypto/ssh`, no dependency on a local OpenSSH client.
-- Authentication: ssh-agent, key files, OpenSSH certificates. Passwords only via the secret store, never on the command line.
-- Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag and every accepted key is an event.
-- Jump hosts: `ProxyJump`-style chains declared per host or group in the inventory.
-- One TCP connection per host, multiplexed into SSH channels; the per-host channel cap defaults to 8 to stay under the common `MaxSessions 10`.
+- Authentication: key files with the OpenSSH certificates next to them (`FILE-cert.pub`), then ssh-agent. A key with a passphrase goes through the agent. Passwords only as `password = secret(...)` in the inventory, never on the command line.
+- Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag, every accepted key is recorded in the first `known_hosts` file and is a warning event; a key that differs from the known one is never accepted.
+- Jump hosts: `jump = "HOST"` on a host or a group of the inventory; the jump host may have one of its own. A group's jump host is itself reached directly. No scriptlet runs on a jump host and no lease is taken there.
+- One TCP connection per host, multiplexed into SSH channels; the per-host channel cap is 8, to stay under the common `MaxSessions 10`. A connection lost between two operations is opened again; one lost during an operation fails it with `kind = "unreachable"`, because its effect is not known.
+- A cancelled operation, or one past its deadline, gets SIGTERM and loses its channel. What it started as another user may outlive it.
 
 ### Invocation
 
 Every scriptlet runs as:
 
+
 ```sh
-exec /bin/sh -s -- <args...>        # stdin: preamble + qblib + scriptlet
+/bin/sh -s        # stdin: preamble + arguments + qblib + scriptlet
 ```
 
-The script never appears in argv (no leaks via `ps`, no quoting hazards, no length limits). The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
+Neither the script nor its arguments and environment appear in argv (no leaks via `ps`, no quoting hazards, no length limits). The whole program is one compound command, so a connection cut while it is sent runs nothing. When the scriptlet reads data of its own, a one-line loader takes the program off standard input first and leaves the data. The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
 
-**Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per inventory group with `become_password = secret(...)`. Since stdin then carries the password, the engine writes the script to a `0700` temporary file in the login user's private temp directory, runs `sudo -S -p '' -- /bin/sh <file>`, sends the password on stdin, and removes the file in a trap. The password comes from the secret store and is redacted.
+**Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per inventory group with `become_password = secret(...)`. The command is then `sudo -k -S -p ''`: the password is the first line of standard input, a line with the nonce follows, and the loader skips everything up to it, so that a password `sudo` did not ask for never reaches the scriptlet. Nothing is written to the target. `doas` has no such mode and needs a `nopass` rule. The password comes from the secret store and is redacted.
 
 ### qblib: the shim library
 
@@ -603,7 +605,7 @@ The script never appears in argv (no leaks via `ps`, no quoting hazards, no leng
 | `qb_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
 | `qb_emit`, `qb_changed`, `qb_diff`, `qb_fail` | protocol output (below) | — |
 
-Feature tests run once per host per run (a single probe scriptlet returning all features), are cached in the engine, and are visible to plugins through `Executor.Features`. `qblib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
+Feature tests run on request (a single probe scriptlet for all the names asked), and are visible to plugins through `Executor.Features`. What a host has is remembered for the run; what it lacks is tested again, because an operation may have installed it. `qblib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
 
 ### Result protocol
 
@@ -630,17 +632,30 @@ qb_emit out sha256 "${have_sum:-}"
 
 ### File transfer
 
-`Put` streams content over an SSH channel into `cat > tmp` and renames atomically after verifying the checksum, so neither `scp` nor `sftp` is required. If `sftp-server` is available and the file is large (default > 8 MiB), SFTP is used for throughput. Unchanged files (same checksum, mode, owner) are not transferred.
+`Put` streams content over an SSH channel into `cat > tmp` and renames atomically after verifying the checksum, so neither `scp` nor `sftp` is required. SFTP is not used: in the lab, `cat` moves 64 MiB in under half a second. The file is not flushed to disk (`fsync` has no POSIX command): a crash of the target right after the rename can lose it. Unchanged files (same checksum, mode, owner) are not transferred.
 
 ### Host lease
 
 Before its first operation on a host, a run takes a lease there, so that two controllers never configure the same host at once.
 
-- **Mechanism:** a directory created atomically with `mkdir` at `/tmp/.quarterback-lease`, holding the run ID, the controller’s identity and an expiry (default 10 minutes).
+- **Mechanism:** the directory `/tmp/.quarterback-lease`, whose `holder` file has the run ID, the controller’s identity and an expiry (10 minutes, by the target’s clock). A lease that is free or expired changes hands through a claim: a directory named after the holder it replaces, which `mkdir` gives to one controller only.
 - **Conflict:** a run that finds a live lease fails that host with `kind = "host_leased"`, naming the holder; the host counts against `max_fail` like any failure.
-- **Expiry:** the run renews its leases while it works; an expired lease (a crashed controller) is taken over and reported as a warning event.
+- **Expiry:** the run renews its leases while it works; an expired lease (a crashed controller) is taken over and reported as a warning event. If a renewal fails, the next operation takes the lease again or fails. A lease that another user left is not written to, since its files may be links: the error asks to remove it.
 - **Cleanup:** leases are removed when the run ends, so nothing stays on the target.
 - **Opt-out:** `--no-lease` skips the mechanism for hosts the operator knows to be exclusive.
+
+### Threat model
+
+| Threat | Mitigation | Residual risk |
+| --- | --- | --- |
+| Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
+| A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
+| The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
+| Other users of the target read arguments or passwords | Everything goes through standard input, nothing through argv or files | The `environ` of a process is readable by its own user and root |
+| A local user plants files in `/tmp` | The lease is written only in a directory of the login user; temporary files come from `mktemp`, next to their destination | A local user can create the lease directory first and keep runs off the host until it is removed |
+| A host is worked on by two runs | The lease | It is advisory: `--no-lease`, other tools and people are not held by it. A controller suspended for longer than the lease can come back and find that another took over: its next operation fails |
+| The password of `sudo` leaks | It is read only for hosts that have a `become_password`, redacted before use, and sent first on standard input | |
+| A jump host is taken over | It only forwards an encrypted channel; the engine logs in on the target itself, and never forwards the agent | It can cut the connection |
 
 ## 11. Output
 
@@ -800,7 +815,25 @@ site/
 - **One document per file**, UTF-8, at most 1 MiB.
 - **Secrets are references** (`vault:...`, `env:...`, `file:...`), never literal values; a setting typed `secret` that holds a literal is an error.
 
-`quarterback config show` prints the effective configuration, with the file and line each value came from and secrets masked.
+```yaml
+inventory: [inventory.star, "plugin:openstack"]   # sources, merged in order
+forks: 50
+timeout: 4h
+op_timeout: 10m
+ssh:
+  user: deploy                    # for hosts that name none
+  identities: [~/.ssh/deploy]     # default: ~/.ssh/id_ed25519, id_ecdsa, id_rsa
+  known_hosts: [known_hosts]      # default: ~/.ssh/known_hosts, /etc/ssh/ssh_known_hosts
+  connect_timeout: 15s
+plugins:                          # settings each plugin declares
+  openstack: {ca_file: ca.pem}
+sources:                          # settings of plugins as inventory sources
+  openstack: {cloud: prod, token: env:OS_TOKEN}
+```
+
+Relative paths start from the project root; a command line option overrides its setting.
+
+`quarterback config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
 
 ### Commands
 

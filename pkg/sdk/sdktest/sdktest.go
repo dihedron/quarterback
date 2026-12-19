@@ -4,7 +4,6 @@
 package sdktest
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +20,7 @@ import (
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
 	"github.com/dihedron/quarterback/internal/plugin"
+	"github.com/dihedron/quarterback/internal/remote"
 	"github.com/dihedron/quarterback/internal/secret"
 	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
 	"github.com/dihedron/quarterback/pkg/sdk"
@@ -97,80 +96,42 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call st
 
 // Shell is a target reached by a command that runs its arguments there, such
 // as {"docker", "exec", "-i", NAME} or {"lxc", "exec", NAME, "--"}; without
-// one, the target is this machine. _become is ignored: choose the user in
-// Argv.
+// one, the target is this machine. Scriptlets run as they do over SSH, qblib
+// included, but _become is ignored: choose the user in Argv.
 type Shell struct{ Argv []string }
 
 var _ Target = Shell{}
 
-func (s Shell) run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, env map[string]string, script string, args ...string) error {
-	argv := append([]string{}, s.Argv...)
-	if len(env) > 0 {
-		argv = append(argv, "env")
-		for k, v := range env {
-			argv = append(argv, k+"="+v)
+func (s Shell) target() *remote.Target {
+	return &remote.Target{Run: func(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+		argv := append(append([]string{}, s.Argv...), "sh", "-c", command)
+		c := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // a test runs the command it was given
+		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+		err := c.Run()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() >= 0 {
+			return exit.ExitCode(), nil
 		}
-	}
-	argv = append(append(argv, "sh", "-c", script, "sh"), args...)
-	c := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // a test runs the command it was given
-	c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
-	return c.Run()
+		return 0, err
+	}}
 }
 
-// must runs a script of the harness itself.
-func (s Shell) must(ctx context.Context, stdin io.Reader, stdout io.Writer, script string, args ...string) error {
-	var stderr bytes.Buffer
-	if err := s.run(ctx, stdin, stdout, &stderr, nil, script, args...); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return nil
-}
-
-// Exec runs a scriptlet. Interpreters other than sh are refused.
+// Exec runs a scriptlet.
 func (s Shell) Exec(ctx context.Context, _ *inventory.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
-	if i := r.GetInterpreter(); i != "" && i != "sh" {
-		return nil, fmt.Errorf("sdktest: interpreter %q is not supported", i)
-	}
-	var stdout, stderr bytes.Buffer
-	err := s.run(ctx, bytes.NewReader(r.GetStdin()), &stdout, &stderr, r.GetEnv(), r.GetScript(), r.GetArgs()...)
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() < 0) {
-		return nil, err
-	}
-	code := 0
-	if exit != nil {
-		code = exit.ExitCode()
-	}
-	return &pluginv1.ExecResponse{ExitCode: int32(code), Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}, nil //nolint:gosec // an exit code
+	return s.target().Exec(ctx, "", r)
 }
 
 // Put writes a file atomically.
 func (s Shell) Put(ctx context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, data io.Reader) error {
-	b, err := io.ReadAll(data) // a transfer cut short must not be renamed into place
-	if err != nil {
-		return err
-	}
-	return s.must(ctx, bytes.NewReader(b), nil,
-		`set -eu; t="$1.qb$$"; trap 'rm -f "$t"' EXIT; cat >"$t"; chmod "$2" "$t"; [ -z "$3" ] || chown "$3" "$t"; mv "$t" "$1"`,
-		f.GetPath(), strconv.FormatUint(uint64(f.GetMode()), 8), f.GetOwner())
+	return s.target().Put(ctx, "", f, data)
 }
 
 // Get reads a file.
 func (s Shell) Get(ctx context.Context, _ *inventory.Host, _, path string, w io.Writer) error {
-	return s.must(ctx, nil, w, `cat -- "$1"`, path)
+	return s.target().Get(ctx, "", path, w)
 }
 
 // Features looks the names up in the PATH.
 func (s Shell) Features(ctx context.Context, _ *inventory.Host, names []string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, n := range names {
-		var b bytes.Buffer
-		if err := s.must(ctx, nil, &b, `command -v -- "$1" || :`, n); err != nil {
-			return nil, err
-		}
-		if p := strings.TrimSpace(b.String()); p != "" {
-			out[n] = p
-		}
-	}
-	return out, nil
+	return s.target().Features(ctx, names)
 }

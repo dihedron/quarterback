@@ -4,4 +4,5 @@ shift
 if [ -n "$dir" ]; then
 	cd -- "$dir" || exit 4
 fi
-exec "$@"
+# a daemon it starts must not hold the records' descriptor
+exec "$@" 3>&-

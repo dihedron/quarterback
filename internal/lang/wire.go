@@ -290,17 +290,3 @@ func PlainMap(m *pluginv1.Map) (map[string]any, error) {
 	out, _ := p.(map[string]any)
 	return out, nil
 }
-
-// Defaults is the message for a schema nothing was given for: its defaults,
-// or an error naming the first required field. what names the settings.
-func Defaults(s *pluginv1.Schema, what string) (*pluginv1.Map, error) {
-	rt, err := schemaFrom(s, what, false, 0)
-	if err != nil {
-		return nil, err
-	}
-	r, err := rt.build(nil, what)
-	if err != nil {
-		return nil, err
-	}
-	return wireRecord(r, "", map[string]*Secret{})
-}

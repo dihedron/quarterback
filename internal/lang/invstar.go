@@ -74,10 +74,11 @@ func addInventory(b *inventory.Builder, file string, maxSteps uint64) error {
 		}),
 		"group": starlark.NewBuiltin("group", func(_ *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			var (
-				name string
-				vars *starlark.Dict
+				name   string
+				vars   *starlark.Dict
+				access access
 			)
-			if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "name", &name, "vars?", &vars); err != nil {
+			if err := starlark.UnpackArgs(fn.Name(), args, kwargs, append([]any{"name", &name, "vars?", &vars}, access.args()...)...); err != nil {
 				return nil, err
 			}
 			var m map[string]any
@@ -88,7 +89,11 @@ func addInventory(b *inventory.Builder, file string, maxSteps uint64) error {
 				}
 				m = v.(map[string]any)
 			}
-			if err := b.AddGroup(name, m); err != nil {
+			a, err := access.Access()
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", fn.Name(), err)
+			}
+			if err := b.AddGroup(name, m, a); err != nil {
 				return nil, err
 			}
 			return starlark.None, nil

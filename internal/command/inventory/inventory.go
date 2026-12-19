@@ -13,10 +13,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dihedron/quarterback/internal/config"
 	"github.com/dihedron/quarterback/internal/exitcode"
 	inv "github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
 	"github.com/dihedron/quarterback/internal/plugin"
+	"github.com/dihedron/quarterback/internal/secret"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -29,7 +31,7 @@ type Inventory struct {
 
 // Show prints the inventory, or one host.
 type Show struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: inventory.star)" value-name:"SOURCE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of quarterback.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each inventory file" default:"10000000"`
 	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
@@ -40,11 +42,19 @@ type Show struct {
 
 // Execute builds the inventory and prints it.
 func (c *Show) Execute([]string) error {
-	files := c.Inventory
-	if len(files) == 0 {
-		files = []string{"inventory.star"}
+	root, err := plugin.Root(".")
+	if err != nil {
+		return err
 	}
-	i, err := lang.LoadInventorySources(files, c.MaxSteps, list)
+	cfg, err := config.Load(root)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	files := cfg.Sources(c.Inventory)
+	if len(files) == 0 {
+		return exitcode.With(exitcode.Usage, fmt.Errorf("no inventory: the project has no %s; name one with -i", config.DefaultInventory))
+	}
+	i, err := lang.LoadInventorySources(files, c.MaxSteps, func(b *inv.Builder, name string) error { return list(b, root, cfg, name) })
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
@@ -85,13 +95,9 @@ func (c *Show) Execute([]string) error {
 }
 
 // list starts the project's plugins to ask one of them for its hosts.
-func list(b *inv.Builder, name string) error {
-	root, err := plugin.Root(".")
-	if err != nil {
-		return err
-	}
+func list(b *inv.Builder, root string, cfg *config.Config, name string) error {
 	ctx := context.Background()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root})
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Config: cfg, Secret: secret.Resolver{Root: root}.Resolve})
 	if err != nil {
 		return err
 	}
@@ -110,6 +116,15 @@ func writeHost(b *strings.Builder, h inv.HostView) {
 	}
 	if h.Become != "" {
 		fmt.Fprintf(b, " become %s", h.Become)
+	}
+	if h.Jump != "" {
+		fmt.Fprintf(b, " jump %s", h.Jump)
+	}
+	if h.Password != "" {
+		fmt.Fprintf(b, " password %s", h.Password)
+	}
+	if h.BecomePassword != "" {
+		fmt.Fprintf(b, " become_password %s", h.BecomePassword)
 	}
 	if len(h.Groups) > 0 {
 		fmt.Fprintf(b, " groups %s", strings.Join(h.Groups, ","))

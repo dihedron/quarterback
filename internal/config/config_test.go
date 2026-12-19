@@ -1,0 +1,207 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+func load(t *testing.T, src string) (*Config, error) {
+	t.Helper()
+	dir := t.TempDir()
+	if src != "" {
+		if err := os.WriteFile(filepath.Join(dir, File), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return Load(dir)
+}
+
+func cloud() *pluginv1.Schema {
+	return &pluginv1.Schema{Fields: []*pluginv1.Field{
+		{Name: "url", Type: kind(pluginv1.Kind_KIND_STRING), Required: true},
+		{Name: "token", Type: kind(pluginv1.Kind_KIND_SECRET)},
+		{Name: "verify", Type: kind(pluginv1.Kind_KIND_BOOL), Default: &pluginv1.Value{Kind: &pluginv1.Value_Bool{Bool: true}}},
+		{Name: "ratio", Type: kind(pluginv1.Kind_KIND_FLOAT)},
+		{Name: "labels", Type: &pluginv1.Type{Kind: pluginv1.Kind_KIND_MAP, Elem: kind(pluginv1.Kind_KIND_STRING)}},
+		{Name: "proxy", Type: &pluginv1.Type{Kind: pluginv1.Kind_KIND_RECORD, Record: &pluginv1.Schema{Fields: []*pluginv1.Field{
+			{Name: "password", Type: kind(pluginv1.Kind_KIND_SECRET)},
+			{Name: "ports", Type: &pluginv1.Type{Kind: pluginv1.Kind_KIND_LIST, Elem: kind(pluginv1.Kind_KIND_INT)}},
+		}}}},
+	}}
+}
+
+func TestDefaults(t *testing.T) {
+	for _, src := range []string{"", "# nothing\n", "---\n"} {
+		c, err := load(t, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Forks != 50 || c.Timeout != 4*time.Hour || c.OpTimeout != 10*time.Minute || c.SSH.ConnectTimeout != 15*time.Second || c.Inventory != nil {
+			t.Errorf("%+v", c)
+		}
+		if c.Sources(nil) != nil || !slices.Equal(c.Sources([]string{"x"}), []string{"x"}) {
+			t.Error("sources")
+		}
+		for _, s := range c.Settings() {
+			if s.Origin != "default" {
+				t.Errorf("%+v", s)
+			}
+		}
+	}
+	c, _ := load(t, "")
+	def := filepath.Join(c.root, DefaultInventory)
+	if err := os.WriteFile(def, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Sources(nil); !slices.Equal(got, []string{def}) {
+		t.Errorf("%v", got)
+	}
+}
+
+const full = `inventory:
+  - hosts/prod.star
+  - plugin:cloud
+forks: 08
+timeout: 1h
+ssh:
+  user: no
+  identities: [~/.ssh/deploy, keys/id]
+plugins:
+  cloud:
+    url: on
+    token: env:TOKEN
+    labels: {a b: 1:30}
+    proxy:
+      password: file:pw
+      ports: [80, 443]
+sources:
+  cloud: {url: "https://x"}
+`
+
+func TestLoad(t *testing.T) {
+	c, err := load(t, full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Forks != 8 || c.Timeout != time.Hour || c.SSH.User != "no" ||
+		!slices.Equal(c.SSH.Identities, []string{"~/.ssh/deploy", filepath.Join(c.root, "keys/id")}) ||
+		!slices.Equal(c.Sources(nil), []string{filepath.Join(c.root, "hosts/prod.star"), "plugin:cloud"}) {
+		t.Errorf("%+v", c)
+	}
+	m, refs, err := c.Plugin("cloud", cloud())
+	if err != nil || m.GetFields()["url"].GetString_() != "on" || refs["token"].String() != "env:TOKEN" || refs["proxy.password"].String() != "file:pw" {
+		t.Errorf("%v, %v, %v", m, refs, err)
+	}
+	if m, _, err := c.Source("cloud", cloud()); err != nil || m.GetFields()["url"].GetString_() != "https://x" {
+		t.Errorf("%v, %v", m, err)
+	}
+	if err := c.Check([]string{"std", "cloud"}); err != nil {
+		t.Error(err)
+	}
+	if err := c.Check([]string{"std"}); err == nil || !strings.Contains(err.Error(), "yaml:10: plugins.cloud: the project has no such plugin") {
+		t.Errorf("%v", err)
+	}
+
+	ss, err := c.Describe("cloud", cloud(), nil)
+	if err == nil {
+		t.Errorf("settings of a source that the plugin is not: %v", ss)
+	}
+	if ss, err = c.Describe("cloud", cloud(), cloud()); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, s := range append(c.Settings(), ss...) {
+		lines = append(lines, s.Name+"="+s.Value+" "+s.Origin)
+	}
+	got := strings.Join(lines, "\n")
+	for _, want := range []string{
+		"forks=8 quarterback.yaml:4", "op_timeout=10m0s default", "ssh.user=no quarterback.yaml:7", "ssh.known_hosts=- default",
+		"plugins.cloud.token=env:TOKEN quarterback.yaml:12", "plugins.cloud.verify=true default", `plugins.cloud.labels={"a b": "1:30"} quarterback.yaml:13`,
+		"plugins.cloud.proxy.password=file:pw quarterback.yaml:15", "plugins.cloud.proxy.ports=[80, 443] quarterback.yaml:16", "sources.cloud.url=https://x quarterback.yaml:18",
+	} {
+		if !strings.Contains(got+"\n", want+"\n") {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if m, _, err := (*Config)(nil).Plugin("x", &pluginv1.Schema{}); err != nil || len(m.GetFields()) != 0 {
+		t.Errorf("no configuration: %v, %v", m, err)
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	for src, want := range map[string]string{
+		"frks: 1":                    "yaml:1: frks: unknown setting; did you mean forks?",
+		"pluggins: {}":               "did you mean plugins?",
+		"zzzzzz: 1":                  "zzzzzz: unknown setting",
+		"a: 1\nssh:\n  usr: x":       "unknown setting",
+		"ssh:\n  usr: x":             "yaml:2: ssh.usr: unknown setting; did you mean user?",
+		"ssh: x":                     "want settings",
+		"forks: many":                "yaml:1: forks: want an integer, not \"many\"",
+		"forks: 0":                   "forks 0 out of range",
+		"forks: [1]":                 "want",
+		"forks:":                     "it has no value",
+		"timeout: 5":                 "yaml:1: timeout: invalid duration",
+		"inventory: x":               "inventory: want a list",
+		"inventory: [a, [b]]":        "inventory[1]: want string",
+		"forks: 1\nforks: 2":         "yaml:2: forks is set twice",
+		"forks: &a 1":                "anchors and aliases",
+		"inventory: &a [x]\nssh: *a": "anchors and aliases",
+		"forks: !!int 1":             "tags are not allowed",
+		"forks: 1\n---\nforks: 2":    "more than one document",
+		"- a":                        "want settings",
+		"[a]: b":                     "yaml:1: ",
+		"plugins: x":                 "under its name",
+		"a: {":                       "yaml: ",
+		"# \xff":                     "UTF-8",
+		strings.Repeat("#", 1<<20+1): "larger than",
+		"plugins:\n  cloud: {}":      "plugins.cloud: missing field url",
+		"plugins:\n  cloud: {url: x, verify: yes}":         "want true or false, not \"yes\"",
+		"plugins:\n  cloud: {url: x, ratio: .inf}":         "want a number",
+		"plugins:\n  cloud: {url: x, labels: [a]}":         "want a mapping",
+		"plugins:\n  cloud: {url: x, proxy: {ports: [x]}}": "plugins.cloud.proxy.ports[0]: want an integer",
+		"plugins:\n  cloud: {url: x, proxy: {prts: [x]}}":  "did you mean ports?",
+	} {
+		c, err := load(t, src)
+		if err == nil {
+			_, _, err = c.Plugin("cloud", cloud())
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.60q: %v, want %s", src, err, want)
+		}
+	}
+	// a secret written in the file is not repeated in the error
+	c, err := load(t, "plugins:\n  cloud: {url: x, token: hunter2}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = c.Plugin("cloud", cloud()); err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "never its value") {
+		t.Errorf("%v", err)
+	}
+}
+
+// FuzzLoad: the file is hand-written; whatever it holds, reading it gives
+// settings or an error.
+func FuzzLoad(f *testing.F) {
+	f.Add([]byte(full))
+	f.Add([]byte("ssh: {user: &a x}\n"))
+	dir := f.TempDir()
+	f.Fuzz(func(t *testing.T, src []byte) {
+		if err := os.WriteFile(filepath.Join(dir, File), src, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(dir)
+		if err != nil {
+			return
+		}
+		if c.Forks < 1 || c.Timeout <= 0 {
+			t.Fatalf("%+v", c)
+		}
+		_, _, _ = c.Plugin("cloud", cloud())
+	})
+}

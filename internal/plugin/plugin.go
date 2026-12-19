@@ -23,8 +23,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 
+	"github.com/dihedron/quarterback/internal/config"
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/secret"
 	"github.com/dihedron/quarterback/internal/std"
 	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
 	"github.com/dihedron/quarterback/pkg/sdk"
@@ -44,11 +46,20 @@ type Options struct {
 	RunID     string      // empty outside a run
 	Events    lang.Events // may be nil
 	Transport Transport   // nil: hosts cannot be reached
+	// Config holds the settings of the plugins; nil: none.
+	Config *config.Config
+	// Secret resolves a secret of the settings and registers the value with
+	// the redactor.
+	Secret func(context.Context, secret.Ref) ([]byte, error)
+	// Manifests starts the plugins only as far as their manifests: without
+	// settings, they describe their operations but run none.
+	Manifests bool
 }
 
 // Set is the running plugins and the registry of their operations.
 type Set struct {
 	*lang.Registry
+	o       Options
 	plugins []*Plugin
 }
 
@@ -63,7 +74,7 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 			return nil, err
 		}
 	}
-	s := &Set{}
+	s := &Set{o: o}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -81,6 +92,15 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 		}
 		s.plugins = append(s.plugins, p)
 	}
+	if o.Config != nil {
+		var names []string
+		for _, p := range s.plugins {
+			names = append(names, p.manifest.GetName())
+		}
+		if err := o.Config.Check(names); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.register(); err != nil {
 		return nil, err
 	}
@@ -94,7 +114,7 @@ func Embed(ctx context.Context, p *sdk.Plugin, o Options) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{plugins: []*Plugin{pl}}
+	s := &Set{o: o, plugins: []*Plugin{pl}}
 	if err := s.register(); err != nil {
 		s.Close()
 		return nil, err
@@ -154,12 +174,15 @@ func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error
 	if p.manifest.GetInventory() == nil {
 		return fmt.Errorf("plugin %s is not an inventory source", name)
 	}
-	// shortcut: defaults only, until quarterback.yaml gives sources settings
-	config, err := lang.Defaults(p.manifest.GetInventory(), "inventory")
+	settings, refs, err := s.o.Config.Source(name, p.manifest.GetInventory())
 	if err != nil {
 		return err
 	}
-	r, err := pluginv1.NewInventorySourceClient(p.conn).List(ctx, &pluginv1.ListRequest{Config: config})
+	secrets, err := s.o.reveal(ctx, refs)
+	if err != nil {
+		return err
+	}
+	r, err := pluginv1.NewInventorySourceClient(p.conn).List(ctx, &pluginv1.ListRequest{Config: settings, Secrets: secrets})
 	if err != nil {
 		return rpc(err)
 	}
@@ -168,7 +191,7 @@ func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error
 		if err != nil {
 			return fmt.Errorf("group %s: %w", g.GetName(), err)
 		}
-		if err := b.AddGroup(g.GetName(), vars); err != nil {
+		if err := b.AddGroup(g.GetName(), vars, inventory.Access{}); err != nil {
 			return err
 		}
 	}
@@ -215,7 +238,7 @@ func embedded(ctx context.Context, p *sdk.Plugin, o Options) (*Plugin, error) {
 		return nil, err
 	}
 	pl := &Plugin{conn: conn, client: pluginv1.NewProviderClient(conn), back: back, stop: stop}
-	if err := pl.setUp(ctx, o.RunID, 0); err != nil {
+	if err := pl.setUp(ctx, o, 0); err != nil {
 		stop()
 		return nil, fmt.Errorf("plugin %s: %w", p.Name, err)
 	}
@@ -328,7 +351,7 @@ func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 	}
 	l := raw.(*link) // made by wired
 	p := &Plugin{hash: want, conn: l.conn, client: pluginv1.NewProviderClient(l.conn), back: back, stop: client.Kill}
-	if err := p.setUp(ctx, o.RunID, l.id); err != nil {
+	if err := p.setUp(ctx, o, l.id); err != nil {
 		return failed(err)
 	}
 	if n, v := p.manifest.GetName(), p.manifest.GetVersion(); n != pin.Name || v != pin.Version {
@@ -337,20 +360,42 @@ func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 	return p, nil
 }
 
+// reveal resolves the secrets of a plugin's settings.
+func (o Options) reveal(ctx context.Context, refs map[string]secret.Ref) (map[string][]byte, error) {
+	out := make(map[string][]byte, len(refs))
+	for at, r := range refs {
+		if o.Secret == nil {
+			return nil, fmt.Errorf("%s: secret %s cannot be read here", at, r)
+		}
+		v, err := o.Secret(ctx, r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", at, err)
+		}
+		out[at] = v
+	}
+	return out, nil
+}
+
 // setUp reads the manifest and configures the plugin.
-func (p *Plugin) setUp(ctx context.Context, runID string, callback uint32) error {
+func (p *Plugin) setUp(ctx context.Context, o Options, callback uint32) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	var err error
 	if p.manifest, err = p.client.GetManifest(ctx, &pluginv1.GetManifestRequest{}); err != nil {
 		return rpc(err)
 	}
-	// shortcut: defaults only, until quarterback.yaml gives plugins settings
-	config, err := lang.Defaults(p.manifest.GetConfig(), "config")
+	if o.Manifests {
+		return nil
+	}
+	settings, refs, err := o.Config.Plugin(p.manifest.GetName(), p.manifest.GetConfig())
 	if err != nil {
 		return err
 	}
-	_, err = p.client.Configure(ctx, &pluginv1.ConfigureRequest{RunId: runID, CallbackId: callback, Config: config})
+	secrets, err := o.reveal(ctx, refs)
+	if err != nil {
+		return err
+	}
+	_, err = p.client.Configure(ctx, &pluginv1.ConfigureRequest{RunId: o.RunID, CallbackId: callback, Config: settings, Secrets: secrets})
 	return rpc(err)
 }
 
@@ -369,6 +414,20 @@ func rpc(err error) error {
 	}
 	s, _ := status.FromError(err)
 	return fmt.Errorf("%s (%s)", s.Message(), s.Code())
+}
+
+// Describe lists the settings of every plugin.
+func (s *Set) Describe() ([]config.Setting, error) {
+	var out []config.Setting
+	for _, p := range s.plugins {
+		m := p.manifest
+		ss, err := s.o.Config.Describe(m.GetName(), m.GetConfig(), m.GetInventory())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ss...)
+	}
+	return out, nil
 }
 
 // Manifest is what the plugin exports.

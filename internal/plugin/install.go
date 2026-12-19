@@ -60,6 +60,7 @@ func Install(ctx context.Context, o Options, name, version, file string) error {
 
 // try starts a plugin, checks its manifest and stops it.
 func try(ctx context.Context, o Options, pin Pin) error {
+	o.Manifests = true // a plugin may need settings that nobody wrote yet
 	p, err := start(ctx, pin, o)
 	if err != nil {
 		return err

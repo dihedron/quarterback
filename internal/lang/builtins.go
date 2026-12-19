@@ -343,8 +343,48 @@ func builtinRetry(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	return nil, fmt.Errorf("%s: %d attempts failed, the last with: %w", b.Name(), attempts, last)
 }
 
-func builtinWaitFor(_ *starlark.Thread, b *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
-	return nil, fmt.Errorf("%s: not available yet: it needs the SSH transport", b.Name())
+// builtinWaitFor is wait_for(host, condition="ssh", timeout="5m"): returns
+// once the host accepts an SSH login, for a machine that was just made or
+// that is rebooting. It is not an operation: it takes no lease and changes
+// nothing.
+func builtinWaitFor(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		h         *Host
+		condition = "ssh"
+		timeout   = "5m"
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "host", &h, "condition?", &condition, "timeout?", &timeout); err != nil {
+		return nil, err
+	}
+	if condition != "ssh" {
+		return nil, fmt.Errorf("%s: unknown condition %q (ssh)", b.Name(), condition)
+	}
+	d, err := ParseDuration(timeout)
+	if err != nil {
+		return nil, fmt.Errorf("%s: timeout: %w", b.Name(), err)
+	}
+	_, ctx, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	r := runtimeOf(thr)
+	if r.reach == nil {
+		return nil, fmt.Errorf("%s: hosts cannot be reached here", b.Name())
+	}
+	wait, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	if err := r.reach(wait, h.h); err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		kind := "unreachable"
+		var oe *OpError
+		if errors.As(err, &oe) {
+			kind = oe.Kind
+		}
+		return nil, &OpError{Kind: kind, Host: h.h.Name, Op: b.Name(), Message: fmt.Sprintf("%s: %s: %v", b.Name(), h.h.Name, err)}
+	}
+	return starlark.None, nil
 }
 
 // threshold reads max_fail: a count or a percentage string ("10%").
@@ -608,16 +648,50 @@ func builtinRuntimeHost(thr *starlark.Thread, b *starlark.Builtin, args starlark
 	return r.hosts.get(h)
 }
 
+// access is the arguments of host() and group() that say how to reach hosts.
+type access struct {
+	jump             string
+	password, become *Secret
+}
+
+func (a *access) args() []any {
+	return []any{"jump?", &a.jump, "password?", &a.password, "become_password?", &a.become}
+}
+
+func (a *access) Access() (inventory.Access, error) {
+	out := inventory.Access{Jump: a.jump}
+	for _, f := range []struct {
+		name string
+		from *Secret
+		to   *secret.Ref
+	}{{"password", a.password, &out.Password}, {"become_password", a.become, &out.BecomePassword}} {
+		if f.from == nil {
+			continue
+		}
+		if f.from.value != nil {
+			// shortcut: references only, until an operation that returns a login password needs more
+			return out, fmt.Errorf("%s: want secret(...), not a secret that an operation returned", f.name)
+		}
+		*f.to = f.from.ref
+	}
+	return out, nil
+}
+
 // hostSpec reads the arguments of host() in programs and inventories.
 func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (inventory.Spec, error) {
 	var (
 		s      inventory.Spec
 		groups *starlark.List
 		vars   *starlark.Dict
+		access access
 	)
-	if err := starlark.UnpackArgs(fname, args, kwargs, "name", &s.Name, "address?", &s.Address, "port?", &s.Port,
-		"user?", &s.User, "become?", &s.Become, "groups?", &groups, "vars?", &vars); err != nil {
+	if err := starlark.UnpackArgs(fname, args, kwargs, append([]any{"name", &s.Name, "address?", &s.Address, "port?", &s.Port,
+		"user?", &s.User, "become?", &s.Become, "groups?", &groups, "vars?", &vars}, access.args()...)...); err != nil {
 		return s, err
+	}
+	var err error
+	if s.Access, err = access.Access(); err != nil {
+		return s, fmt.Errorf("%s: %w", fname, err)
 	}
 	if groups != nil {
 		for i := range groups.Len() {

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dihedron/quarterback/internal/config"
 	"github.com/dihedron/quarterback/internal/std"
 	"github.com/dihedron/quarterback/pkg/semver"
 )
@@ -178,15 +179,17 @@ func writeFile(path string, r io.Reader, mode fs.FileMode) error {
 }
 
 // Root is the project root of dir: the nearest directory, from dir up, that
-// holds quarterback.lock; without one, dir itself.
+// holds quarterback.lock or quarterback.yaml; without one, dir itself.
 func Root(dir string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
 	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, Lockfile)); err == nil {
-			return d, nil
+		for _, f := range []string{Lockfile, config.File} {
+			if _, err := os.Stat(filepath.Join(d, f)); err == nil {
+				return d, nil
+			}
 		}
 		up := filepath.Dir(d)
 		if up == d {

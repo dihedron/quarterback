@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dihedron/quarterback/internal/config"
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/exitcode"
 	"github.com/dihedron/quarterback/internal/inventory"
@@ -25,6 +26,7 @@ import (
 	"github.com/dihedron/quarterback/internal/plugin"
 	"github.com/dihedron/quarterback/internal/record"
 	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/quarterback/internal/remote"
 	"github.com/dihedron/quarterback/internal/sched"
 	"github.com/dihedron/quarterback/internal/secret"
 	"github.com/dihedron/quarterback/pkg/metadata"
@@ -32,9 +34,6 @@ import (
 
 // Stdout is where the commands print; tests replace it.
 var Stdout io.Writer = os.Stdout
-
-// DefaultInventory is the inventory read when none is named.
-const DefaultInventory = "inventory.star"
 
 // Play groups the verbs on plays.
 type Play struct {
@@ -73,20 +72,14 @@ func identifier(s string) bool {
 
 // Sources are the options that build the inventory.
 type Sources struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: inventory.star in the project root, if there is one)" value-name:"SOURCE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of quarterback.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection that narrows every selection the play makes" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
 }
 
 // build loads the inventory of a project.
-func (s Sources) build(ctx context.Context, root string, plugins *plugin.Set) (*inventory.Inventory, []string, error) {
-	files := s.Inventory
-	if len(files) == 0 {
-		def := filepath.Join(root, DefaultInventory)
-		if _, err := os.Stat(def); err == nil {
-			files = []string{def}
-		}
-	}
+func (s Sources) build(ctx context.Context, cfg *config.Config, plugins *plugin.Set) (*inventory.Inventory, []string, error) {
+	files := cfg.Sources(s.Inventory)
 	inv, err := lang.LoadInventorySources(files, s.MaxSteps, func(b *inventory.Builder, name string) error {
 		return plugins.List(ctx, b, name)
 	})
@@ -107,9 +100,11 @@ type Run struct {
 	Sources
 	Params    []string `short:"p" long:"param" description:"Parameter of the play; repeatable" value-name:"NAME=VALUE"`
 	Check     bool     `long:"check" description:"Predict changes, make none (not available yet)"`
-	Forks     int      `long:"forks" description:"Operations running at once, across the run" default:"50"`
-	Timeout   string   `long:"timeout" description:"Deadline of the run" default:"4h"`
-	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none" default:"10m"`
+	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: quarterback.yaml, or 50)"`
+	Timeout   string   `long:"timeout" description:"Deadline of the run (default: quarterback.yaml, or 4h)"`
+	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: quarterback.yaml, or 10m)"`
+	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
+	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
 	Dir       string   `long:"dir" description:"Directory of the run records" default:".quarterback/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
 }
@@ -126,16 +121,17 @@ func (c *Run) Execute([]string) error {
 	if err != nil {
 		return usage(err)
 	}
-	timeout, err := lang.ParseDuration(c.Timeout)
+	file, entry := c.split()
+	root, err := plugin.Root(filepath.Dir(file))
 	if err != nil {
-		return usage(fmt.Errorf("--timeout: %w", err))
+		return usage(err)
 	}
-	opTimeout, err := lang.ParseDuration(c.OpTimeout)
+	cfg, err := config.Load(root)
 	if err != nil {
-		return usage(fmt.Errorf("--op-timeout: %w", err))
+		return usage(err)
 	}
-	if c.Forks < 1 {
-		return usage(fmt.Errorf("--forks %d: must be 1 or more", c.Forks))
+	if err := c.override(cfg); err != nil {
+		return usage(err)
 	}
 	sink, err := output.New(c.Output, Stdout)
 	if err != nil {
@@ -153,19 +149,18 @@ func (c *Run) Execute([]string) error {
 	}
 	red := redact.New()
 	bus := event.NewBus(runID, red, time.Now, rec, sink)
-	file, entry := c.split()
 	_ = bus.Emit("", event.RunStart, map[string]any{
 		"play":       file + ":" + entry,
 		"mode":       "apply",
 		"params":     params,
 		"limit":      c.Limit,
 		"state":      "none",
-		"forks":      c.Forks,
+		"forks":      cfg.Forks,
 		"engine":     version(),
-		"timeout":    timeout.String(),
-		"op_timeout": opTimeout.String(),
+		"timeout":    cfg.Timeout.String(),
+		"op_timeout": cfg.OpTimeout.String(),
 	})
-	code, value, runErr := c.run(bus, red, rec, runID, file, entry, params, timeout, opTimeout)
+	code, value, runErr := c.run(bus, red, rec, cfg, root, runID, file, entry, params)
 	end := map[string]any{"exit_code": code, "duration_ms": time.Since(start).Milliseconds()}
 	if value != nil {
 		end["main"] = value
@@ -184,21 +179,59 @@ func (c *Run) Execute([]string) error {
 	return exitcode.With(code, errors.New(red.String(runErr.Error())))
 }
 
-func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, runID, file, entry string, params map[string]string, timeout, opTimeout time.Duration) (int, any, error) {
+// override puts the options given in place of the settings of the project.
+func (c *Run) override(cfg *config.Config) error {
+	for _, d := range []struct {
+		option, value string
+		to            *time.Duration
+	}{{"--timeout", c.Timeout, &cfg.Timeout}, {"--op-timeout", c.OpTimeout, &cfg.OpTimeout}} {
+		if d.value == "" {
+			continue
+		}
+		v, err := lang.ParseDuration(d.value)
+		if err != nil {
+			return fmt.Errorf("%s: %w", d.option, err)
+		}
+		*d.to = v
+	}
+	if c.Forks != nil {
+		if *c.Forks < 1 {
+			return fmt.Errorf("--forks %d: must be 1 or more", *c.Forks)
+		}
+		cfg.Forks = *c.Forks
+	}
+	return nil
+}
+
+func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (int, any, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
-	root, err := plugin.Root(filepath.Dir(file))
+	// every secret the engine reads is masked before anything uses it
+	resolver := secret.Resolver{Root: root}
+	reveal := func(ctx context.Context, r secret.Ref) ([]byte, error) {
+		v, err := resolver.Resolve(ctx, r)
+		if err == nil {
+			red.Add(string(v))
+		}
+		return v, err
+	}
+	hosts, err := remote.New(remote.Options{
+		RunID: runID, User: cfg.SSH.User, Identities: cfg.SSH.Identities, KnownHosts: cfg.SSH.KnownHosts,
+		ConnectTimeout: cfg.SSH.ConnectTimeout, AcceptNew: c.AcceptNew, NoLease: c.NoLease,
+		Agent: os.Getenv("SSH_AUTH_SOCK"), Secret: reveal, Events: bus,
+	})
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunID: runID, Events: bus})
+	defer hosts.Close()
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: reveal})
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
 	defer plugins.Close()
-	inv, sources, err := c.build(ctx, root, plugins)
+	inv, sources, err := c.build(ctx, cfg, plugins)
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
@@ -224,9 +257,10 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, runI
 		Inventory: inv,
 		Events:    bus,
 		MaxSteps:  c.MaxSteps,
-		Resolve:   secret.Resolver{Root: root}.Resolve,
+		Resolve:   reveal,
+		Reach:     hosts.Wait,
 		Protect:   red.Add,
-		Sched:     sched.Options{Forks: c.Forks, OpTimeout: opTimeout},
+		Sched:     sched.Options{Forks: cfg.Forks, OpTimeout: cfg.OpTimeout},
 	})
 	switch {
 	case err == nil:
@@ -292,7 +326,7 @@ func (c *Lint) Execute([]string) error {
 	if err != nil {
 		return usage(err)
 	}
-	plugins, err := plugin.Open(context.Background(), plugin.Options{Root: root})
+	plugins, err := plugin.Open(context.Background(), plugin.Options{Root: root, Manifests: true})
 	if err != nil {
 		return usage(err)
 	}
