@@ -1,0 +1,656 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"os"
+	"os/user"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/secret"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+const (
+	// maxSessions caps the scriptlets running at once on a host: sshd
+	// allows 10 sessions a connection by default.
+	maxSessions = 8
+	// DefaultConnectTimeout bounds the connection and the login.
+	DefaultConnectTimeout = 15 * time.Second
+
+	leaseDir     = "/tmp/.quarterback-lease"
+	deadAfter    = 45 * time.Second // a keepalive without an answer
+	cancelGrace  = 5 * time.Second  // a cancelled session, before its connection is cut
+	leaseTTL     = 10 * time.Minute
+	closeTimeout = 10 * time.Second // the release of the leases
+	pollInterval = 2 * time.Second  // of Wait
+)
+
+// Tests shorten them.
+var (
+	renewEvery = leaseTTL / 3
+	keepAlive  = 15 * time.Second
+)
+
+// DefaultKnownHosts are the files host keys are checked against.
+var DefaultKnownHosts = []string{"~/.ssh/known_hosts", "/etc/ssh/ssh_known_hosts"}
+
+// Options configure a Pool.
+type Options struct {
+	RunID string
+	// User is the login user of hosts that name none; default: the one
+	// running the engine.
+	User           string
+	Identities     []string // key files; default ~/.ssh/id_*
+	KnownHosts     []string // default DefaultKnownHosts; new keys go to the first
+	AcceptNew      bool     // accept the key of a host that has none yet
+	ConnectTimeout time.Duration
+	NoLease        bool
+	Agent          string // socket of the ssh-agent
+	// Secret resolves a reference and registers the value with the redactor.
+	Secret func(context.Context, secret.Ref) ([]byte, error)
+	Events lang.Events // may be nil
+}
+
+// Pool reaches hosts over SSH: one connection a host, opened at its first
+// use and kept until Close, with the lease of the host (spec §10).
+type Pool struct {
+	o          Options
+	creds      *credentials
+	keys       *hostKeys
+	keysMu     sync.Mutex
+	controller string
+	ctx        context.Context // ends with Close
+	stop       context.CancelFunc
+	closing    sync.Once
+	background sync.WaitGroup
+
+	leaseDir string // tests change it
+
+	mu    sync.Mutex
+	hosts map[*inventory.Host]*conn
+}
+
+// conn is one host. Its lock is a channel, so that waiting ends with a context.
+type conn struct {
+	host  *inventory.Host
+	lock  chan struct{}
+	slots chan struct{}
+
+	// under lock
+	client   *ssh.Client
+	dead     chan struct{} // closed when client ends
+	leased   bool
+	become   []byte
+	features map[string]string
+}
+
+// oddity is what lease_take does not accept in a name.
+var oddity = regexp.MustCompile(`[^A-Za-z0-9@._-]`)
+
+// New prepares a pool; it connects to no host yet.
+func New(o Options) (*Pool, error) {
+	u, err := user.Current()
+	if err != nil {
+		return nil, fmt.Errorf("SSH: %w", err)
+	}
+	if o.User == "" {
+		o.User = u.Username
+	}
+	if o.ConnectTimeout == 0 {
+		o.ConnectTimeout = DefaultConnectTimeout
+	}
+	if len(o.KnownHosts) == 0 {
+		o.KnownHosts = DefaultKnownHosts
+	}
+	k := &hostKeys{acceptNew: o.AcceptNew, events: o.Events}
+	for _, f := range o.KnownHosts {
+		path, err := home(f)
+		if err != nil && &o.KnownHosts[0] == &DefaultKnownHosts[0] {
+			continue // no home directory: the file of the system is left
+		}
+		if err != nil {
+			return nil, fmt.Errorf("known hosts: %w", err)
+		}
+		k.files = append(k.files, path)
+	}
+	if err := k.load(); err != nil {
+		return nil, err
+	}
+	creds, err := loadCredentials(o.Identities, o.Agent)
+	if err != nil {
+		return nil, err
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		name = "unknown"
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	return &Pool{o: o, creds: creds, keys: k, controller: oddity.ReplaceAllString(u.Username+"@"+name, "_"), ctx: ctx, stop: stop, leaseDir: leaseDir, hosts: map[*inventory.Host]*conn{}}, nil
+}
+
+func (p *Pool) warn(h *inventory.Host, msg string, err error) {
+	if p.o.Events == nil {
+		return
+	}
+	attrs := map[string]any{"msg": msg, "host": h.Name}
+	if err != nil {
+		attrs["error"] = err.Error()
+	}
+	_ = p.o.Events.Emit("", event.Warn, attrs) // a bus that is closed has no reader
+}
+
+// take locks the host.
+func (p *Pool) take(ctx context.Context, h *inventory.Host) (*conn, func(), error) {
+	p.mu.Lock()
+	c := p.hosts[h]
+	if c == nil {
+		c = &conn{host: h, lock: make(chan struct{}, 1), slots: make(chan struct{}, maxSessions), features: map[string]string{}}
+		p.hosts[h] = c
+	}
+	p.mu.Unlock()
+	if p.ctx.Err() != nil {
+		return nil, nil, failf(KindUnreachable, "the run has ended")
+	}
+	select {
+	case c.lock <- struct{}{}:
+		return c, func() { <-c.lock }, nil
+	case <-ctx.Done():
+		return nil, nil, context.Cause(ctx)
+	}
+}
+
+// connect returns the live connection of a host, opening it when there is
+// none. The caller holds the lock.
+func (p *Pool) connect(ctx context.Context, c *conn) (*ssh.Client, error) {
+	if c.client != nil {
+		select {
+		case <-c.dead:
+			c.client, c.leased = nil, false
+		default:
+			return c.client, nil
+		}
+	}
+	client, err := p.dial(ctx, c.host)
+	if err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			return nil, cause
+		}
+		var hk *hostKeyError
+		var jump *permanentError
+		if errors.As(err, &hk) || errors.As(err, &jump) {
+			return nil, &permanentError{failf(KindUnreachable, "%v", err)}
+		}
+		return nil, failf(KindUnreachable, "%v", err)
+	}
+	dead := make(chan struct{})
+	c.client, c.dead = client, dead
+	p.background.Go(func() {
+		_ = client.Wait()
+		close(dead)
+	})
+	p.background.Go(func() { p.keepAlive(client, dead) })
+	return client, nil
+}
+
+// permanentError is a failure that trying again does not change.
+type permanentError struct{ error }
+
+func (e *permanentError) Unwrap() error { return e.error }
+
+func (p *Pool) dial(ctx context.Context, h *inventory.Host) (*ssh.Client, error) {
+	addr := net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
+	login := h.User
+	if login == "" {
+		login = p.o.User
+	}
+	auth := []ssh.AuthMethod{ssh.PublicKeysCallback(p.creds.signers)}
+	if h.Password != (secret.Ref{}) {
+		pw, err := p.secret(ctx, h.Password)
+		if err != nil {
+			return nil, err
+		}
+		auth = append(auth, ssh.Password(string(pw)), ssh.KeyboardInteractive(func(_, _ string, questions []string, echos []bool) ([]string, error) {
+			answers := make([]string, len(questions))
+			for i := range questions {
+				if echos[i] || len(questions) > 1 {
+					return nil, errors.New("it asks for more than a password")
+				}
+				answers[i] = string(pw)
+			}
+			return answers, nil
+		}))
+	}
+
+	var raw net.Conn
+	var via *ssh.Client
+	if h.Jump != nil {
+		j, unlock, err := p.take(ctx, h.Jump)
+		if err != nil {
+			return nil, err
+		}
+		via, err = p.connect(ctx, j)
+		unlock()
+		if err != nil {
+			return nil, fmt.Errorf("jump host %s: %w", h.Jump.Name, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.o.ConnectTimeout)
+	defer cancel()
+	var err error
+	if via != nil {
+		raw, err = via.DialContext(ctx, "tcp", addr)
+	} else {
+		raw, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		if h.Jump != nil {
+			err = fmt.Errorf("%s through %s: %w", addr, h.Jump.Name, err)
+		}
+		return nil, err
+	}
+	p.keysMu.Lock()
+	algorithms := p.keys.algorithms(addr)
+	p.keysMu.Unlock()
+	var keyErr error
+	cfg := &ssh.ClientConfig{
+		User: login, Auth: auth, HostKeyAlgorithms: algorithms, ClientVersion: "SSH-2.0-quarterback",
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			p.keysMu.Lock()
+			defer p.keysMu.Unlock()
+			keyErr = p.keys.verify(h.Name, addr, key)
+			return keyErr
+		},
+	}
+	// the handshake knows no context: closing the connection ends it
+	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
+	sc, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
+	if !stop() && err == nil {
+		_ = sc.Close()
+		err = errors.New("timed out")
+	}
+	if err != nil {
+		_ = raw.Close()
+		switch {
+		case keyErr != nil:
+			return nil, keyErr
+		case ctx.Err() != nil:
+			return nil, fmt.Errorf("%s: no login within %s", addr, p.o.ConnectTimeout)
+		case strings.Contains(err.Error(), "unable to authenticate"):
+			notes := ""
+			if len(p.creds.notes) > 0 {
+				notes = " (" + strings.Join(p.creds.notes, "; ") + ")"
+			}
+			return nil, fmt.Errorf("%s refuses the login of %s%s", addr, login, notes)
+		}
+		return nil, fmt.Errorf("%s: %w", addr, err)
+	}
+	return ssh.NewClient(sc, chans, reqs), nil
+}
+
+func (p *Pool) secret(ctx context.Context, r secret.Ref) ([]byte, error) {
+	if p.o.Secret == nil {
+		return nil, fmt.Errorf("secret %s cannot be read here", r)
+	}
+	return p.o.Secret(ctx, r)
+}
+
+// keepAlive notices a connection that no longer answers, and cuts it.
+func (p *Pool) keepAlive(client *ssh.Client, dead <-chan struct{}) {
+	tick := time.NewTicker(keepAlive)
+	defer tick.Stop()
+	for {
+		select {
+		case <-dead:
+			return
+		case <-tick.C:
+			if !alive(client, deadAfter) {
+				_ = client.Close()
+				return
+			}
+		}
+	}
+}
+
+// alive asks the server for an answer, whichever it is.
+func alive(client *ssh.Client, within time.Duration) bool {
+	answer := make(chan error, 1)
+	go func() {
+		_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+		answer <- err
+	}()
+	select {
+	case err := <-answer:
+		return err == nil
+	case <-time.After(within):
+		return false
+	}
+}
+
+// errNotStarted is a session that could not be opened: nothing ran.
+var errNotStarted = errors.New("no session")
+
+// session runs a command on a connection. Once ctx ends, the command is told
+// to stop and the session is closed; what it started may go on.
+func (c *conn) session(ctx context.Context, client *ssh.Client, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return 0, context.Cause(ctx)
+	}
+	s, err := client.NewSession()
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errNotStarted, err)
+	}
+	s.Stdout, s.Stderr = stdout, stderr
+	in, err := s.StdinPipe()
+	if err != nil {
+		_ = s.Close()
+		return 0, err
+	}
+	if err := s.Start(command); err != nil {
+		_ = s.Close()
+		return 0, failf(KindUnreachable, "the command was not accepted: %v", err)
+	}
+	var feeding sync.WaitGroup
+	feeding.Go(func() {
+		// a command may end without reading it all
+		_, _ = io.Copy(in, stdin)
+		_ = in.Close()
+	})
+	done := make(chan error, 1)
+	go func() { done <- s.Wait() }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		go func() {
+			_ = s.Signal(ssh.SIGTERM)
+			_ = s.Close()
+		}()
+		select {
+		case <-done:
+		case <-time.After(cancelGrace):
+			_ = client.Close() // it does not answer: nothing else there goes on
+			<-done
+		}
+		feeding.Wait()
+		return 0, context.Cause(ctx)
+	}
+	_ = s.Close()
+	feeding.Wait()
+	var exit *ssh.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &exit):
+		return exit.ExitStatus(), nil
+	default:
+		return 0, failf(KindUnreachable, "the connection was lost while the command ran; it may have done its work: %v", err)
+	}
+}
+
+// target connects to a host, takes its lease and returns it ready for use.
+func (p *Pool) target(ctx context.Context, h *inventory.Host) (*conn, *Target, error) {
+	c, unlock, err := p.take(ctx, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer unlock()
+	client, err := p.ready(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c.become == nil && h.BecomePassword != (secret.Ref{}) {
+		if c.become, err = p.secret(ctx, h.BecomePassword); err != nil {
+			return nil, nil, err
+		}
+	}
+	t := &Target{Method: h.Become, Password: c.become}
+	t.Run = func(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+		code, err := c.session(ctx, client, command, stdin, stdout, stderr)
+		if errors.Is(err, errNotStarted) {
+			// the connection went away between two uses: once more on a new one
+			if client, err = p.again(ctx, c, client); err != nil {
+				return 0, err
+			}
+			code, err = c.session(ctx, client, command, stdin, stdout, stderr)
+		}
+		if errors.Is(err, errNotStarted) {
+			return 0, failf(KindUnreachable, "%v", err)
+		}
+		return code, err
+	}
+	return c, t, nil
+}
+
+// again replaces a connection that takes no session.
+func (p *Pool) again(ctx context.Context, c *conn, old *ssh.Client) (*ssh.Client, error) {
+	c, unlock, err := p.take(ctx, c.host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if c.client == old && !alive(old, cancelGrace) {
+		_ = old.Close()
+		<-c.dead
+	}
+	return p.ready(ctx, c)
+}
+
+// ready is a connection with the lease of its host. The caller holds the lock.
+func (p *Pool) ready(ctx context.Context, c *conn) (*ssh.Client, error) {
+	client, err := p.connect(ctx, c)
+	if err != nil || c.leased || p.o.NoLease {
+		return client, err
+	}
+	if err := p.lease(ctx, c, client); err != nil {
+		return nil, err
+	}
+	c.leased = true
+	dead := c.dead
+	p.background.Go(func() { p.renew(c, client, dead) })
+	return client, nil
+}
+
+func (c *conn) own(ctx context.Context, client *ssh.Client, name string, args ...string) (*result, error) {
+	t := &Target{Run: func(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+		code, err := c.session(ctx, client, command, stdin, stdout, stderr)
+		if errors.Is(err, errNotStarted) {
+			err = failf(KindUnreachable, "%v", err)
+		}
+		return code, err
+	}}
+	return t.own(ctx, "", name, nil, io.Discard, args...)
+}
+
+// lease takes or renews the lease of the host.
+func (p *Pool) lease(ctx context.Context, c *conn, client *ssh.Client) error {
+	r, err := c.own(ctx, client, "lease_take", p.o.RunID, p.controller, strconv.Itoa(int(leaseTTL.Seconds())), p.leaseDir)
+	if err != nil {
+		return err
+	}
+	if r.out("state") == "expired" {
+		p.warn(c.host, "took over the expired lease of run "+r.out("holder"), nil)
+	}
+	return nil
+}
+
+// renew keeps the lease while the connection lives. If that fails, the next
+// operation takes it again, or fails because another run has it.
+func (p *Pool) renew(c *conn, client *ssh.Client, dead <-chan struct{}) {
+	tick := time.NewTicker(renewEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-dead:
+			return
+		case <-p.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if err := p.lease(p.ctx, c, client); err != nil {
+			if p.ctx.Err() != nil {
+				return
+			}
+			p.warn(c.host, "the lease of the host was not renewed", err)
+			_, unlock, terr := p.take(p.ctx, c.host)
+			if terr != nil {
+				return
+			}
+			if c.client == client {
+				c.leased = false
+			}
+			unlock()
+			return
+		}
+	}
+}
+
+// Close releases the leases and closes the connections. No operation may be
+// running.
+func (p *Pool) Close() { p.closing.Do(p.close) }
+
+func (p *Pool) close() {
+	p.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+	p.mu.Lock()
+	hosts := maps.Clone(p.hosts)
+	p.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, c := range hosts {
+		c.lock <- struct{}{} // held to the end; a renewal may be giving up
+		if c.client == nil || !c.leased {
+			continue
+		}
+		wg.Go(func() {
+			if _, err := c.own(ctx, c.client, "lease_release", p.o.RunID, p.leaseDir); err != nil {
+				p.warn(c.host, "the lease of the host was not released: it expires on its own", err)
+			}
+		})
+	}
+	wg.Wait()
+	for _, c := range hosts { // after every release: a host may be another's way
+		if c.client != nil {
+			_ = c.client.Close()
+		}
+	}
+	p.background.Wait()
+	p.creds.close()
+}
+
+// Exec runs a plugin's scriptlet on a host.
+func (p *Pool) Exec(ctx context.Context, h *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	_, t, err := p.target(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	return t.Exec(ctx, become, r)
+}
+
+// Put writes a file on a host.
+func (p *Pool) Put(ctx context.Context, h *inventory.Host, become string, f *pluginv1.PutHeader, data io.Reader) error {
+	_, t, err := p.target(ctx, h)
+	if err != nil {
+		return err
+	}
+	return t.Put(ctx, become, f, data)
+}
+
+// Get reads a file of a host.
+func (p *Pool) Get(ctx context.Context, h *inventory.Host, become, path string, w io.Writer) error {
+	_, t, err := p.target(ctx, h)
+	if err != nil {
+		return err
+	}
+	return t.Get(ctx, become, path, w)
+}
+
+// Features finds tools on a host. Those found are remembered for the run;
+// those missing are looked for again, because an operation may install them.
+func (p *Pool) Features(ctx context.Context, h *inventory.Host, names []string) (map[string]string, error) {
+	c, t, err := p.target(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	var ask []string
+	_, unlock, err := p.take(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		if path, ok := c.features[n]; ok {
+			out[n] = path
+		} else {
+			ask = append(ask, n)
+		}
+	}
+	unlock()
+	if len(ask) == 0 {
+		return out, nil
+	}
+	found, err := t.Features(ctx, ask)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(out, found)
+	if _, unlock, err = p.take(ctx, h); err != nil {
+		return nil, err
+	}
+	maps.Copy(c.features, found)
+	unlock()
+	return out, nil
+}
+
+// Wait returns once the host accepts the login, or when ctx ends; a wrong
+// host key fails at once. It takes no lease.
+func (p *Pool) Wait(ctx context.Context, h *inventory.Host) error {
+	last := errors.New("no answer")
+	for {
+		err := p.reach(ctx, h)
+		var final *permanentError
+		if err == nil || errors.As(err, &final) {
+			return err
+		}
+		if ctx.Err() == nil {
+			last = err
+		}
+		select {
+		case <-time.After(pollInterval):
+		case <-ctx.Done():
+			return failf(KindUnreachable, "gave up waiting: %v", last)
+		}
+	}
+}
+
+func (p *Pool) reach(ctx context.Context, h *inventory.Host) error {
+	c, unlock, err := p.take(ctx, h)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	client, err := p.connect(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !alive(client, cancelGrace) { // it may be rebooting
+		_ = client.Close()
+		return failf(KindUnreachable, "the connection was lost")
+	}
+	return nil
+}

@@ -12,3 +12,6 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-6 | Lease takeover through `become` | §10, §14 | Only if a sticky `/tmp` proves a problem |
 | B-7 | `SecretSource` service in the plugin protocol, with `vault:` and `sops:` as first-party plugins | §4, §9 | Until then, only `env:` and `file:` references resolve |
 | B-8 | Distribution of plugins: `plugin install` from a URL or a registry, with signatures | §9 | Today it takes a local file |
+| B-9 | `jump`, `password` and `become_password` from inventory plugins | §5, §9 | Today only `inventory.star` sets them |
+| B-10 | A BSD target in the lab | §10 | Containers cannot run one: it needs LXD virtual machines or OpenStack |
+| B-11 | `HostSet.filter()`, which examples of the spec use | §7, §8 | Found missing while building M7 |

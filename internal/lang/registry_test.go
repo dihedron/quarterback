@@ -114,15 +114,15 @@ func TestRegistry(t *testing.T) {
 
 func TestDefaults(t *testing.T) {
 	s := &pluginv1.Schema{Fields: []*pluginv1.Field{{Name: "a", Type: typ(pluginv1.Kind_KIND_PATH), Default: str("/x//y")}}}
-	m, err := Defaults(s, "config")
+	m, _, err := Settings(s, nil, "", "config")
 	if err != nil || m.GetFields()["a"].GetString_() != "/x/y" {
 		t.Fatalf("%v, %v", m, err)
 	}
 	s.Fields = append(s.Fields, &pluginv1.Field{Name: "b", Required: true, Type: typ(pluginv1.Kind_KIND_BOOL)})
-	_, err = Defaults(s, "config")
+	_, _, err = Settings(s, nil, "", "config")
 	wantErr(t, err, "config: missing field b")
 	s.Fields[0].Name = ""
-	_, err = Defaults(s, "config")
+	_, _, err = Settings(s, nil, "", "config")
 	wantErr(t, err, "invalid field name")
 }
 

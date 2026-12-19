@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	showconfig "github.com/dihedron/quarterback/internal/command/config"
 	"github.com/dihedron/quarterback/internal/command/inventory"
 	"github.com/dihedron/quarterback/internal/command/operation"
 	"github.com/dihedron/quarterback/internal/command/play"
+	"github.com/dihedron/quarterback/internal/config"
 	"github.com/dihedron/quarterback/internal/exitcode"
 	"github.com/dihedron/quarterback/internal/plugin"
 	"github.com/dihedron/quarterback/pkg/sdk"
@@ -25,21 +27,35 @@ type out struct {
 	Text string `quarterback:"text"`
 }
 
+type settings struct {
+	Prefix string     `quarterback:"prefix,required"`
+	Key    sdk.Secret `quarterback:"key"`
+}
+
+type source struct {
+	Host string `quarterback:"host,default=listed"`
+}
+
 // The test binary is the plugin too (see internal/plugin).
 func TestMain(m *testing.M) {
 	if os.Getenv(sdk.Handshake.MagicCookieKey) == "" {
 		os.Exit(m.Run())
 	}
+	prefix := ""
 	apply := func(_ sdk.Ctx, i in, _ sdk.Plan[out]) (out, error) {
 		if i.Text == "fail" {
 			return out{}, sdk.Errorf("denied", "bad token %s", string(i.Token))
 		}
-		return out{i.Text + " " + string(i.Token)}, nil
+		return out{prefix + i.Text + " " + string(i.Token)}, nil
 	}
 	sdk.Serve(&sdk.Plugin{
+		Config: sdk.Settings[settings](func(_ context.Context, s settings) error {
+			prefix = s.Prefix + " " + string(s.Key) + " "
+			return nil
+		}),
 		Name: "say", Version: "0.1.0",
-		Inventory: sdk.InventoryList[struct{}](func(context.Context, struct{}) (*sdk.Inventory, error) {
-			return &sdk.Inventory{Hosts: []sdk.InventoryHost{{Name: "listed"}}}, nil
+		Inventory: sdk.InventoryList[source](func(_ context.Context, s source) (*sdk.Inventory, error) {
+			return &sdk.Inventory{Hosts: []sdk.InventoryHost{{Name: s.Host, Address: "127.0.0.1", Port: 1}}}, nil
 		}),
 		Namespaces: []sdk.Namespace{{
 			Name:    "say",
@@ -78,9 +94,9 @@ func TestCommands(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("QB_TEST_TOKEN", "t0k3n-value")
 	var b bytes.Buffer
-	Stdout, operation.Stdout, play.Stdout, inventory.Stdout = &b, &b, &b, &b
+	Stdout, operation.Stdout, play.Stdout, inventory.Stdout, showconfig.Stdout = &b, &b, &b, &b, &b
 	t.Cleanup(func() {
-		Stdout, operation.Stdout, play.Stdout, inventory.Stdout = os.Stdout, os.Stdout, os.Stdout, os.Stdout
+		Stdout, operation.Stdout, play.Stdout, inventory.Stdout, showconfig.Stdout = os.Stdout, os.Stdout, os.Stdout, os.Stdout, os.Stdout
 	})
 	type command interface{ Execute([]string) error }
 	ok := func(c command, want ...string) {
@@ -142,13 +158,23 @@ func TestCommands(t *testing.T) {
 	if err := os.WriteFile("site.star", []byte(site), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// the plugin needs a setting: installing it did not, running it does
+	fails(&inventory.Show{Inventory: []string{"plugin:say"}}, exitcode.Usage, "plugins.say: missing field prefix")
+	yaml := "inventory: [plugin:say]\nop_timeout: 30s\nplugins:\n  say:\n    prefix: no\n    key: env:QB_TEST_KEY\n"
+	if err := os.WriteFile(config.File, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QB_TEST_KEY", "k3y-value")
+	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "quarterback.yaml:2", "plugins.say.prefix", "no ", "env:QB_TEST_KEY", "sources.say.host", "listed")
+	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "quarterback.yaml:6"`)
+	ok(&inventory.Show{}, "listed 127.0.0.1 port 1")
 	run := func(target string, params ...string) *play.Run {
-		c := &play.Run{Params: params, Forks: 5, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}
-		c.Args.Play, c.Inventory = target, []string{"plugin:say"}
+		c := &play.Run{Params: params, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}
+		c.Args.Play = target
 		return c
 	}
-	ok(run("site.star"), `"hosts":["listed"]`, `"text":"hello ***"`)
-	if strings.Contains(b.String(), "t0k3n-value") {
+	ok(run("site.star"), `"hosts":["listed"]`, `"text":"no *** hello ***"`, `"op_timeout":"1m0s"`)
+	if strings.Contains(b.String(), "t0k3n-value") || strings.Contains(b.String(), "k3y-value") {
 		t.Errorf("the token is in the output:\n%s", b.String())
 	}
 	if m, err := os.ReadDir("runs"); err != nil || len(m) != 1 {
@@ -158,7 +184,7 @@ func TestCommands(t *testing.T) {
 	}
 	// the error goes to the terminal, not through the event bus
 	fails(run("site.star", "text=fail"), exitcode.Failed, "bad token ***")
-	fails(run("site.star:reach"), exitcode.Failed, "cannot reach hosts yet")
+	fails(run("site.star:reach"), exitcode.Failed, "host listed: cmd.run: dial tcp 127.0.0.1:1")
 	lint := &play.Lint{}
 	lint.Args.Play = "site.star"
 	ok(lint, "ok", "@op//say")
@@ -166,6 +192,20 @@ func TestCommands(t *testing.T) {
 	ok(inv, "listed")
 	inv.Inventory = []string{"plugin:nope"}
 	fails(inv, exitcode.Usage, `no plugin "nope"`)
+
+	if err := os.WriteFile(config.File, []byte("plugins: {sya: {}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fails(&showconfig.Show{}, exitcode.Usage, "plugins.sya: the project has no such plugin")
+	if err := os.WriteFile(config.File, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fails(&showconfig.Show{}, exitcode.Usage, "want settings")
+	fails(run("site.star"), exitcode.Usage, "want settings")
+	fails(inv, exitcode.Usage, "want settings")
+	if err := os.Remove(config.File); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := os.WriteFile(plugin.Lockfile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)

@@ -60,7 +60,7 @@ Acceptance: arguments and results that break a schema are refused with the field
 
 Moved: hosts are out of reach until the SSH transport of M7 lands, so `cmd.run`, the one operation of the `std` skeleton, fails with `kind = "unreachable"`; `_check` and Unknown values come with M9. Plugins and inventory sources get the defaults of their settings only, until `quarterback.yaml` is read (below, M7). `SecretSource` (`vault:`, `sops:`) is not part of the protocol yet: backlog B-7. Added: `PerHost.changed()` and `any_changed`, secrets returned by operations, `-i plugin:NAME`, `plugins.json` in the run record, a 16 KiB cap on strings in the events of operations.
 
-## M7 — Remote execution (needs golang.org/x/crypto/ssh)
+## M7 — Remote execution (needs golang.org/x/crypto/ssh) — done
 
 - SSH transport: agent, keys and certificates, strict host keys, jump hosts, one multiplexed connection per host, channel cap.
 - `quarterback.yaml` (strict decoding, spec §13) with the settings of plugins, inventory sources and the transport; `config show`.
@@ -69,6 +69,8 @@ Moved: hosts are out of reach until the SSH transport of M7 lands, so `cmd.run`,
 - File transfer (`cat` into temp, checksum, rename; SFTP for large files); host lease.
 
 Acceptance: `qblib` passes `shellcheck -s sh` and runs under dash, BusyBox ash and bash in tests; the result parser has a fuzz target and never mistakes command output for a record; a lease blocks a second run on the same host.
+
+Changed: no SFTP (`cat` is fast enough, spec §10); password escalation writes no file on the target; features that are missing are probed again. Added: `wait_for`, `password` and `jump` in the inventory, `make lab` (Debian, AlmaLinux and Alpine in containers; a BSD is backlog B-10), log and warning records as events. Moved: helpers of the SDK for the records of a scriptlet come with the first operations that need them (M8).
 
 ## M8 — Core operations and human output
 

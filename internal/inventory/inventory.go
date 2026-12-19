@@ -23,6 +23,14 @@ var (
 	identPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 )
 
+// Access is how the engine reaches a host and escalates there. A group may
+// set it for its hosts; it merges as variables do.
+type Access struct {
+	Jump           string     // the inventory host to connect through
+	Password       secret.Ref // of the login user, for hosts without keys
+	BecomePassword secret.Ref // what sudo asks for
+}
+
 // Spec describes a host to add.
 type Spec struct {
 	Name    string
@@ -32,6 +40,7 @@ type Spec struct {
 	Become  string // privilege escalation: "", "sudo" or "doas"
 	Groups  []string
 	Vars    map[string]any
+	Access
 }
 
 // Host is one target. Its fields and Vars are read-only once built.
@@ -43,6 +52,11 @@ type Host struct {
 	Become  string
 	Groups  []string
 	Vars    map[string]any
+	// Jump is the host to connect through; nil for a direct connection.
+	Jump *Host
+	// Password and BecomePassword are zero when there is none.
+	Password       secret.Ref
+	BecomePassword secret.Ref
 	// Runtime is true for a host made by the program (spec §5), not loaded
 	// from the inventory.
 	Runtime bool
@@ -56,8 +70,9 @@ type Host struct {
 func (h *Host) Origin(key string) string { return h.origins[key] }
 
 type group struct {
-	name string
-	vars map[string]any
+	name   string
+	vars   map[string]any
+	access Access
 }
 
 // Builder assembles an inventory; it is not safe for concurrent use.
@@ -78,8 +93,8 @@ func NewBuilder() *Builder {
 	return &Builder{groups: map[string]*group{}, names: map[string]bool{}}
 }
 
-// AddGroup declares a group and its variables.
-func (b *Builder) AddGroup(name string, vars map[string]any) error {
+// AddGroup declares a group, its variables and how its hosts are reached.
+func (b *Builder) AddGroup(name string, vars map[string]any, access Access) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("inventory: invalid group name %q", name)
 	}
@@ -90,7 +105,7 @@ func (b *Builder) AddGroup(name string, vars map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("inventory: group %s: %w", name, err)
 	}
-	b.groups[name] = &group{name: name, vars: v}
+	b.groups[name] = &group{name: name, vars: v, access: access}
 	b.order = append(b.order, name)
 	return nil
 }
@@ -125,6 +140,9 @@ func check(s Spec) error {
 	default:
 		return fmt.Errorf("inventory: host %s: become must be sudo or doas, not %q", s.Name, s.Become)
 	}
+	if s.Jump == s.Name {
+		return fmt.Errorf("inventory: host %s: it cannot be its own jump host", s.Name)
+	}
 	seen := map[string]bool{}
 	for _, g := range s.Groups {
 		if seen[g] {
@@ -143,6 +161,7 @@ func check(s Spec) error {
 func (b *Builder) Build() (*Inventory, error) {
 	var errs []error
 	inv := &Inventory{byName: map[string]*Host{}, groups: map[string][]*Host{}, order: slices.Clone(b.order), next: &atomic.Uint64{}}
+	jumps := map[*Host]string{}
 	var ord uint64
 	for _, s := range b.hosts {
 		h := &Host{
@@ -179,15 +198,73 @@ func (b *Builder) Build() (*Inventory, error) {
 		for k, v := range s.vars {
 			h.Vars[k], h.origins[k] = v, "host "+s.Name
 		}
+		a, err := b.access(s)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		h.Password, h.BecomePassword = a.Password, a.BecomePassword
+		jumps[h] = a.Jump
 		inv.hosts = append(inv.hosts, h)
 		inv.byName[h.Name] = h
 		ord++
+	}
+	for _, h := range inv.hosts {
+		if name := jumps[h]; name != "" {
+			if h.Jump = inv.byName[name]; h.Jump == nil {
+				errs = append(errs, fmt.Errorf("inventory: host %s: unknown jump host %q", h.Name, name))
+			}
+		}
+	}
+	for _, h := range inv.hosts {
+		// a chain longer than the inventory goes round
+		n := 0
+		for j := h.Jump; j != nil && n <= len(inv.hosts); j = j.Jump {
+			n++
+		}
+		if n > len(inv.hosts) {
+			errs = append(errs, fmt.Errorf("inventory: host %s: its jump hosts form a loop", h.Name))
+		}
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	inv.next.Store(1 << 32)
 	return inv, nil
+}
+
+// access merges how a host is reached: its own settings, then its groups'.
+// A group's jump host is reached without itself.
+func (b *Builder) access(s *hostSpec) (Access, error) {
+	a := s.Access
+	var errs []error
+	from := map[string]string{}
+	for _, name := range s.Groups {
+		g := b.groups[name]
+		if g == nil {
+			continue // reported with the variables
+		}
+		ga := g.access
+		if ga.Jump == s.Name {
+			ga.Jump = ""
+		}
+		errs = append(errs,
+			mergeField(s, "jump", s.Jump, ga.Jump, &a.Jump, name, from),
+			mergeField(s, "password", s.Password, ga.Password, &a.Password, name, from),
+			mergeField(s, "become_password", s.BecomePassword, ga.BecomePassword, &a.BecomePassword, name, from))
+	}
+	return a, errors.Join(errs...)
+}
+
+func mergeField[T comparable](s *hostSpec, field string, own, v T, dst *T, group string, from map[string]string) error {
+	var zero T
+	if own != zero || v == zero || *dst == v {
+		return nil
+	}
+	if *dst != zero {
+		return fmt.Errorf("inventory: host %s: %s is %v in group %s and %v in group %s", s.Name, field, *dst, from[field], v, group)
+	}
+	*dst, from[field] = v, group
+	return nil
 }
 
 func show(v any) string {
@@ -271,7 +348,12 @@ func (inv *Inventory) NewHost(s Spec) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("inventory: host %s: %w", s.Name, err)
 	}
+	jump := inv.byName[s.Jump]
+	if s.Jump != "" && jump == nil {
+		return nil, fmt.Errorf("inventory: host %s: unknown jump host %q", s.Name, s.Jump)
+	}
 	h := &Host{Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
+		Jump: jump, Password: s.Password, BecomePassword: s.BecomePassword,
 		Groups: slices.Clone(s.Groups), Vars: v, Runtime: true, origins: map[string]string{}, ord: inv.next.Add(1)}
 	if h.Address == "" {
 		h.Address = h.Name
@@ -376,13 +458,17 @@ type Var struct {
 
 // HostView is a host as "inventory show" and the run record present it.
 type HostView struct {
-	Name    string         `json:"name"`
-	Address string         `json:"address,omitempty"`
-	Port    int            `json:"port"`
-	User    string         `json:"user,omitempty"`
-	Become  string         `json:"become,omitempty"`
-	Groups  []string       `json:"groups"`
-	Vars    map[string]Var `json:"vars"`
+	Name    string `json:"name"`
+	Address string `json:"address,omitempty"`
+	Port    int    `json:"port"`
+	User    string `json:"user,omitempty"`
+	Become  string `json:"become,omitempty"`
+	Jump    string `json:"jump,omitempty"`
+	// references, never values
+	Password       string         `json:"password,omitempty"`
+	BecomePassword string         `json:"become_password,omitempty"`
+	Groups         []string       `json:"groups"`
+	Vars           map[string]Var `json:"vars"`
 }
 
 // Describe returns the hosts within the limit, in inventory order, with
@@ -392,6 +478,15 @@ func (inv *Inventory) Describe() []HostView {
 	for _, h := range inv.All().Hosts() {
 		v := HostView{Name: h.Name, Address: h.Address, Port: h.Port, User: h.User, Become: h.Become,
 			Groups: append([]string{}, h.Groups...), Vars: map[string]Var{}}
+		if h.Jump != nil {
+			v.Jump = h.Jump.Name
+		}
+		if h.Password != (secret.Ref{}) {
+			v.Password = h.Password.String()
+		}
+		if h.BecomePassword != (secret.Ref{}) {
+			v.BecomePassword = h.BecomePassword.String()
+		}
 		for k, val := range h.Vars {
 			v.Vars[k] = Var{Value: val, Origin: h.Origin(k)}
 		}

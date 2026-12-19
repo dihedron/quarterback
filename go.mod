@@ -9,6 +9,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	go.starlark.net v0.0.0-20261216210017-a2370b75088e
 	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/crypto v0.62.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )

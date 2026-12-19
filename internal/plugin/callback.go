@@ -19,11 +19,11 @@ import (
 	"github.com/dihedron/quarterback/internal/event"
 	"github.com/dihedron/quarterback/internal/inventory"
 	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/remote"
 	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
 )
 
-// Transport acts on hosts for the plugins; the SSH transport (plan M7)
-// implements it. become is the user to act as, empty for the login user.
+// Transport acts on hosts for the plugins; remote.Pool is the one over SSH. become is the user to act as, empty for the login user.
 // Every method returns once ctx ends.
 type Transport interface {
 	Exec(ctx context.Context, h *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error)
@@ -32,10 +32,10 @@ type Transport interface {
 	Features(ctx context.Context, h *inventory.Host, names []string) (map[string]string, error)
 }
 
-// noTransport is the Transport until there is one.
+// noTransport is the Transport of commands that reach no host.
 type noTransport struct{}
 
-var errNoTransport = &lang.OpError{Kind: "unreachable", Message: "this version cannot reach hosts yet: it has no SSH transport"}
+var errNoTransport = &lang.OpError{Kind: "unreachable", Message: "hosts cannot be reached here"}
 
 func (noTransport) Exec(context.Context, *inventory.Host, string, *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	return nil, errNoTransport
@@ -166,13 +166,25 @@ func (c *callbacks) Exec(ctx context.Context, r *pluginv1.ExecRequest) (*pluginv
 	if interpreter == "" {
 		interpreter = "sh"
 	}
-	attrs := map[string]any{"script": r.GetName(), "script_sha256": hex.EncodeToString(sum[:]), "interpreter": interpreter}
+	attrs := map[string]any{"script": r.GetName(), "script_sha256": hex.EncodeToString(sum[:]), "interpreter": interpreter, "qblib_sha256": remote.LibHash}
 	if err == nil {
 		attrs["exit_code"], attrs["truncated"] = resp.GetExitCode(), resp.GetTruncated()
 		attrs["stdout"], attrs["stderr"] = string(resp.GetStdout()), string(resp.GetStderr())
 	}
 	if eerr := c.execEvent(g, start, err, attrs); eerr != nil {
 		return nil, failure(eerr)
+	}
+	for _, rec := range resp.GetRecords() {
+		var eerr error
+		switch rec.GetType() {
+		case "log":
+			eerr = c.emit(g, event.Log, map[string]any{"level": "info", "msg": string(rec.GetValue())})
+		case "warn":
+			eerr = c.emit(g, event.Warn, map[string]any{"msg": string(rec.GetValue())})
+		}
+		if eerr != nil {
+			return nil, failure(eerr)
+		}
 	}
 	return resp, failure(err)
 }

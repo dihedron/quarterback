@@ -61,7 +61,7 @@ func files() map[string]string {
 }
 
 func newRun(dir, target string, params ...string) *Run {
-	c := &Run{Params: params, Forks: 50, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".quarterback", "runs"), Output: "json"}
+	c := &Run{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".quarterback", "runs"), Output: "json"}
 	c.Args.Play = target
 	return c
 }
@@ -136,7 +136,7 @@ func TestRunExitCodes(t *testing.T) {
 		"param twice": {target: "site.star", params: []string{"who=a", "who=b"}, code: exitcode.Usage, msg: "given twice"},
 		"timeout arg": {target: "site.star", mod: func(c *Run) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
 		"op-timeout":  {target: "site.star", mod: func(c *Run) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
-		"forks":       {target: "site.star", mod: func(c *Run) { c.Forks = 0 }, code: exitcode.Usage, msg: "--forks 0"},
+		"forks":       {target: "site.star", mod: func(c *Run) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
 		"output":      {target: "site.star", mod: func(c *Run) { c.Output = "human" }, code: exitcode.Usage, msg: "human"},
 		"inv file":    {target: "site.star", mod: func(c *Run) { c.Inventory = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "inventory: open"},
 	} {

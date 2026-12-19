@@ -32,7 +32,7 @@ func open() (*plugin.Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := plugin.Open(context.Background(), plugin.Options{Root: root})
+	s, err := plugin.Open(context.Background(), plugin.Options{Root: root, Manifests: true})
 	if err != nil {
 		return nil, exitcode.With(exitcode.Usage, err)
 	}

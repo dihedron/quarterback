@@ -38,6 +38,10 @@ release: lint go-release ## build a release version (requires a valid tag)
 clean: ## clean the binary directory
 	@rm -rf dist build coverage.txt
 
+.PHONY: lab
+lab: ## run the engine against real targets in containers (Debian, AlmaLinux, Alpine); needs docker
+	@go test -count=1 -tags lab -v -timeout 15m ./internal/lab
+
 # FUZZTIME is how long make fuzz runs each fuzz target
 FUZZTIME ?= 30s
 

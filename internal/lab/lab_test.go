@@ -1,0 +1,241 @@
+//go:build lab
+
+// Package lab runs the engine against real targets in containers: an sshd of
+// each family quarterback supports. "make lab" runs it; it needs docker.
+package lab
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/remote"
+	"github.com/dihedron/quarterback/internal/secret"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+func docker(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+type lab struct {
+	key, known string
+	names      map[string]string // container of each family
+	ip         map[string]string
+}
+
+func start(t *testing.T) *lab {
+	t.Helper()
+	dir := t.TempDir()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &lab{key: filepath.Join(dir, "id"), known: filepath.Join(dir, "known_hosts"), names: map[string]string{}, ip: map[string]string{}}
+	for file, b := range map[string][]byte{l.key: pem.EncodeToMemory(block), l.key + ".pub": ssh.MarshalAuthorizedKey(sp)} {
+		if err := os.WriteFile(file, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, family := range []string{"debian", "alma", "alpine"} {
+		src, err := os.ReadFile(filepath.Join("testdata", family+".Dockerfile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), src, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		image := "quarterback-lab-" + family
+		docker(t, "build", "-q", "-t", image, dir)
+		id := docker(t, "run", "-d", "--rm", "--label", "quarterback-lab", image)
+		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+		l.names[family] = id
+		l.ip[family] = docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
+	}
+	return l
+}
+
+func (l *lab) pool(t *testing.T, run string) *remote.Pool {
+	t.Helper()
+	p, err := remote.New(remote.Options{RunID: run, Identities: []string{l.key}, KnownHosts: []string{l.known}, AcceptNew: true,
+		Secret: func(context.Context, secret.Ref) ([]byte, error) { return []byte("pw-for-lab"), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+func kind(err error) string {
+	var oe *lang.OpError
+	if errors.As(err, &oe) {
+		return oe.Kind
+	}
+	return ""
+}
+
+func TestLab(t *testing.T) {
+	l := start(t)
+	p := l.pool(t, "lab-1")
+	for family, become := range map[string]string{"debian": "sudo", "alma": "sudo", "alpine": "doas"} {
+		t.Run(family, func(t *testing.T) {
+			h := &inventory.Host{Name: family, Address: l.ip[family], Port: 22, User: "deploy", Become: become}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			if err := p.Wait(ctx, h); err != nil {
+				t.Fatal(err)
+			}
+			for user, want := range map[string]string{"": "deploy", "root": "root"} {
+				r, err := p.Exec(ctx, h, user, &pluginv1.ExecRequest{Script: `qb_emit out who "$(id -un)"; qb_emit out pm "$(qb_pkg_manager)"; cat`, Stdin: []byte("in")})
+				if err != nil || string(r.GetRecords()[0].GetValue()) != want || string(r.GetStdout()) != "in" {
+					t.Errorf("as %q: %v, %v", user, r, err)
+				}
+				t.Logf("as %q: %s", user, r.GetRecords())
+			}
+			big := bytes.Repeat([]byte("0123456789abcdef"), 4<<20) // 64 MiB
+			start := time.Now()
+			if err := p.Put(ctx, h, "root", &pluginv1.PutHeader{Path: "/etc/lab file", Mode: 0o640, Owner: "deploy"}, bytes.NewReader(big)); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("Put of 64 MiB: %s", time.Since(start))
+			if got := docker(t, "exec", l.names[family], "sh", "-c", "ls -l '/etc/lab file'"); !strings.HasPrefix(got, "-rw-r-----") || !strings.Contains(got, "deploy") {
+				t.Errorf("%s", got)
+			}
+			start = time.Now()
+			var back bytes.Buffer
+			if err := p.Get(ctx, h, "root", "/etc/lab file", &back); err != nil || !bytes.Equal(back.Bytes(), big) {
+				t.Errorf("Get: %d bytes, %v", back.Len(), err)
+			}
+			t.Logf("Get of 64 MiB: %s", time.Since(start))
+
+			other := l.pool(t, "lab-2")
+			if _, err := other.Exec(ctx, h, "", &pluginv1.ExecRequest{Script: "true"}); kind(err) != remote.KindLeased {
+				t.Errorf("a second run: %v", err)
+			}
+
+			if become == "sudo" {
+				// its own pool: the other one holds the lease as another user
+				asks := *h
+				asks.Name, asks.User, asks.BecomePassword = "asks", "asks", secret.Ref{Backend: "env", Location: "X"}
+				free, err := remote.New(remote.Options{RunID: "lab-3", NoLease: true, Identities: []string{l.key}, KnownHosts: []string{l.known},
+					Secret: func(context.Context, secret.Ref) ([]byte, error) { return []byte("pw-for-lab"), nil }})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer free.Close()
+				for range 2 {
+					r, err := free.Exec(ctx, &asks, "root", &pluginv1.ExecRequest{Script: `id -un; cat`, Stdin: []byte("in")})
+					if err != nil || string(r.GetStdout()) != "root\nin" {
+						t.Errorf("with a password: %v, %v", r, err)
+					}
+				}
+				asks.BecomePassword = secret.Ref{}
+				asks2 := asks
+				if _, err := free.Exec(ctx, &asks2, "root", &pluginv1.ExecRequest{Script: "true"}); kind(err) != remote.KindBecome {
+					t.Errorf("without one: %v", err)
+				}
+			}
+
+			// a command cut by its deadline does not go on
+			short, stop := context.WithTimeout(ctx, time.Second)
+			defer stop()
+			if _, err := p.Exec(short, h, "", &pluginv1.ExecRequest{Script: "sleep 4242"}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%v", err)
+			}
+			time.Sleep(time.Second)
+			if out, err := p.Exec(ctx, h, "", &pluginv1.ExecRequest{Script: `for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' <"$f" 2>/dev/null | grep -q '^sleep 4242' && echo left; done; true`}); err != nil || len(out.GetStdout()) > 0 {
+				t.Errorf("after a deadline: %s, %v", out.GetStdout(), err)
+			}
+		})
+	}
+
+	t.Run("jump", func(t *testing.T) {
+		via := &inventory.Host{Name: "via", Address: l.ip["alpine"], Port: 22, User: "deploy"}
+		h := &inventory.Host{Name: "behind", Address: l.ip["debian"], Port: 22, User: "deploy", Jump: via}
+		free := l.pool(t, "lab-1") // the run that has the lease
+		r, err := free.Exec(t.Context(), h, "", &pluginv1.ExecRequest{Script: `echo "${SSH_CONNECTION%% *}"`})
+		if err != nil || strings.TrimSpace(string(r.GetStdout())) != l.ip["alpine"] {
+			t.Errorf("%v, %v", r, err)
+		}
+	})
+
+	p.Close()
+	for family, id := range l.names {
+		if left := docker(t, "exec", id, "sh", "-c", "ls -A /tmp; ls -A /home/deploy | grep -v '^\\.[bp]' || true"); left != "" {
+			t.Errorf("%s: left behind: %s", family, left)
+		}
+	}
+}
+
+// TestPlay runs the program itself, as an operator does.
+func TestPlay(t *testing.T) {
+	l := start(t)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "quarterback")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/quarterback").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var inv strings.Builder
+	for family, ip := range l.ip {
+		fmt.Fprintf(&inv, "host(%q, address = %q, user = \"deploy\")\n", family, ip)
+	}
+	for name, src := range map[string]string{
+		"quarterback.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
+		"inventory.star":   inv.String(),
+		"site.star": `load("@op//cmd", "cmd")
+def main(ctx):
+    hosts = ctx.inventory.all()
+    for h in hosts:
+        wait_for(h, timeout = "30s")
+    return parallel(hosts, lambda h: cmd.run(h, argv = ["uname", "-s"]).out.stdout).values()
+`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	play := func(args ...string) (string, error) {
+		c := exec.Command(bin, append([]string{"play", "run", "site.star"}, args...)...)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := play(); err == nil || !strings.Contains(out, "--accept-new-hostkeys") {
+		t.Errorf("unknown host keys: %v\n%s", err, out)
+	}
+	out, err := play("--accept-new-hostkeys")
+	if err != nil || strings.Count(out, "accepted a new host key") != 3 {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if out, err = play(); err != nil {
+		t.Errorf("the second run: %v\n%s", err, out)
+	}
+	_, _ = io.WriteString(os.Stdout, out)
+}

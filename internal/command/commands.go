@@ -5,6 +5,7 @@
 package command
 
 import (
+	"github.com/dihedron/quarterback/internal/command/config"
 	"github.com/dihedron/quarterback/internal/command/inventory"
 	"github.com/dihedron/quarterback/internal/command/operation"
 	"github.com/dihedron/quarterback/internal/command/play"
@@ -16,6 +17,7 @@ import (
 // Commands is the set of top-level commands.
 type Commands struct {
 	Completion Completion          `command:"completion" description:"Print the completion script of a shell: bash, fish, powershell or zsh"`
+	Config     config.Config       `command:"config" description:"Inspect the configuration of the project"`
 	Inventory  inventory.Inventory `command:"inventory" description:"Inspect the inventory"`
 	Operation  operation.Operation `command:"operation" description:"Describe the operations plugins provide"`
 	Play       play.Play           `command:"play" description:"Run and check plays"`

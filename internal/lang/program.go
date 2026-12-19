@@ -90,6 +90,8 @@ type RunOptions struct {
 	// Protect registers a secret's value with the redactor, before anything
 	// else sees it.
 	Protect func(value string)
+	// Reach returns once a host accepts an SSH login, or the context ends.
+	Reach func(context.Context, *inventory.Host) error
 	// Sleep waits in retry; tests replace it.
 	Sleep func(context.Context, time.Duration) error
 }
@@ -113,7 +115,7 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	}
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
 	r.inv = o.Inventory
-	r.resolve, r.protect = o.Resolve, o.Protect
+	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
 	so := o.Sched
 	so.Events, so.Logger = o.Events, o.Logger

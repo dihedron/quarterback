@@ -1,0 +1,360 @@
+// Package config reads quarterback.yaml, the configuration of a project
+// (spec §13): inventory sources, limits, the SSH transport and the settings
+// of plugins. It decodes strictly: every value has the type its setting
+// declares, and an unknown name is an error.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	yaml "go.yaml.in/yaml/v3"
+
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/secret"
+	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+)
+
+// File is the name of the configuration file, in the project root.
+const File = "quarterback.yaml"
+
+// DefaultInventory is the inventory read when none is named.
+const DefaultInventory = "inventory.star"
+
+// Config is the configuration of a project, with the defaults filled in.
+type Config struct {
+	Inventory []string // sources; none: DefaultInventory, if it exists
+	Forks     int
+	Timeout   time.Duration // of a run
+	OpTimeout time.Duration // of an operation that sets none
+	SSH       SSH
+
+	root     string
+	file     string
+	doc      *yaml.Node // nil without a file
+	settings []Setting
+}
+
+// SSH is the settings of the transport.
+type SSH struct {
+	User           string
+	Identities     []string
+	KnownHosts     []string
+	ConnectTimeout time.Duration
+}
+
+// Setting is a value with where it came from.
+type Setting struct {
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Origin string `json:"origin"` // FILE:LINE or "default"
+}
+
+// The sections whose content the plugins declare.
+const (
+	plugins = "plugins"
+	sources = "sources"
+)
+
+func field(name string, t *pluginv1.Type, def *pluginv1.Value) *pluginv1.Field {
+	return &pluginv1.Field{Name: name, Type: t, Default: def}
+}
+
+func kind(k pluginv1.Kind) *pluginv1.Type { return &pluginv1.Type{Kind: k} }
+
+func text(s string) *pluginv1.Value {
+	return &pluginv1.Value{Kind: &pluginv1.Value_String_{String_: s}}
+}
+
+// schema declares the engine's own settings.
+func schema() *pluginv1.Schema {
+	str, duration := kind(pluginv1.Kind_KIND_STRING), kind(pluginv1.Kind_KIND_DURATION)
+	list := &pluginv1.Type{Kind: pluginv1.Kind_KIND_LIST, Elem: str}
+	ssh := &pluginv1.Schema{Fields: []*pluginv1.Field{
+		field("user", str, nil),
+		field("identities", list, nil),
+		field("known_hosts", list, nil),
+		field("connect_timeout", duration, text("15s")),
+	}}
+	return &pluginv1.Schema{Fields: []*pluginv1.Field{
+		field("inventory", list, nil),
+		field("forks", kind(pluginv1.Kind_KIND_INT), &pluginv1.Value{Kind: &pluginv1.Value_Int{Int: 50}}),
+		field("timeout", duration, text("4h")),
+		field("op_timeout", duration, text("10m")),
+		field("ssh", &pluginv1.Type{Kind: pluginv1.Kind_KIND_RECORD, Record: ssh}, &pluginv1.Value{Kind: &pluginv1.Value_Map{Map: &pluginv1.Map{}}}),
+	}}
+}
+
+// Load reads the configuration of the project in root; a project needs no
+// file.
+func Load(root string) (*Config, error) {
+	c := &Config{root: root, file: filepath.Join(root, File)}
+	src, err := read(c.file)
+	if err != nil {
+		return nil, err
+	}
+	if c.doc, err = lang.ParseSettings(c.file, src); err != nil {
+		return nil, err
+	}
+	own := &yaml.Node{Kind: yaml.MappingNode, Line: 1}
+	if c.doc != nil {
+		for i := 0; i+1 < len(c.doc.Content); i += 2 {
+			k, v := c.doc.Content[i], c.doc.Content[i+1]
+			if k.Value != plugins && k.Value != sources {
+				own.Content = append(own.Content, k, v)
+				continue
+			}
+			if v.Kind != yaml.MappingNode {
+				return nil, fmt.Errorf("%s:%d: %s: want the settings of each plugin under its name", c.file, v.Line, k.Value)
+			}
+		}
+		// "pluggins" is not found by the schema, which lacks these two
+		known := []string{plugins, sources}
+		for _, f := range schema().GetFields() {
+			known = append(known, f.GetName())
+		}
+		for i := 0; i+1 < len(own.Content); i += 2 {
+			if k := own.Content[i]; !slices.Contains(known, k.Value) {
+				return nil, fmt.Errorf("%s:%d: %s", c.file, k.Line, lang.Unknown(k.Value, k.Value, known))
+			}
+		}
+	}
+	m, _, err := lang.Settings(schema(), own, c.file, "")
+	if err != nil {
+		return nil, err
+	}
+	if err := c.fill(m); err != nil {
+		return nil, err
+	}
+	c.settings = c.describe(schema(), m, own, "", nil, "")
+	return c, nil
+}
+
+func read(file string) ([]byte, error) {
+	fi, err := os.Stat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("configuration: %w", err)
+	}
+	if fi.Size() > lang.MaxSettingsSize {
+		return nil, fmt.Errorf("%s: larger than %d bytes", file, lang.MaxSettingsSize)
+	}
+	src, err := os.ReadFile(file) //nolint:gosec // the configuration of the project
+	if err != nil {
+		return nil, fmt.Errorf("configuration: %w", err)
+	}
+	return src, nil
+}
+
+func (c *Config) fill(m *pluginv1.Map) error {
+	f := m.GetFields()
+	forks := f["forks"].GetInt()
+	if forks < 1 || forks > 10000 {
+		return fmt.Errorf("%s: forks %d out of range (1 to 10000)", c.file, forks)
+	}
+	ssh := f["ssh"].GetMap().GetFields()
+	c.Inventory, c.Forks = texts(f["inventory"]), int(forks)
+	c.SSH = SSH{User: ssh["user"].GetString_(), Identities: c.paths(texts(ssh["identities"])), KnownHosts: c.paths(texts(ssh["known_hosts"]))}
+	for _, d := range []struct {
+		v  *pluginv1.Value
+		to *time.Duration
+	}{{f["timeout"], &c.Timeout}, {f["op_timeout"], &c.OpTimeout}, {ssh["connect_timeout"], &c.SSH.ConnectTimeout}} {
+		var err error
+		if *d.to, err = lang.ParseDuration(d.v.GetString_()); err != nil {
+			return fmt.Errorf("%s: %w", c.file, err)
+		}
+	}
+	for i, s := range c.Inventory {
+		if !strings.HasPrefix(s, lang.PluginSource) {
+			c.Inventory[i] = c.path(s)
+		}
+	}
+	return nil
+}
+
+func texts(v *pluginv1.Value) []string {
+	var out []string
+	for _, e := range v.GetList().GetItems() {
+		out = append(out, e.GetString_())
+	}
+	return out
+}
+
+// path resolves a path of the file, relative to the project root.
+func (c *Config) path(p string) string {
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "~/") {
+		return p
+	}
+	return filepath.Join(c.root, p)
+}
+
+func (c *Config) paths(ps []string) []string {
+	for i, p := range ps {
+		ps[i] = c.path(p)
+	}
+	return ps
+}
+
+// Sources is the inventory to load: the sources given on the command line,
+// those of the file, or inventory.star if the project has one.
+func (c *Config) Sources(given []string) []string {
+	if len(given) > 0 {
+		return given
+	}
+	if len(c.Inventory) > 0 {
+		return c.Inventory
+	}
+	def := filepath.Join(c.root, DefaultInventory)
+	if _, err := os.Stat(def); err != nil {
+		return nil
+	}
+	return []string{def}
+}
+
+// section returns the settings of a plugin in a section; nil if there are none.
+func (c *Config) section(name, plugin string) *yaml.Node {
+	return get(get(c.doc, name), plugin)
+}
+
+func get(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// Plugin is the settings of a plugin, read with the schema it declares. A nil
+// Config has none.
+func (c *Config) Plugin(name string, s *pluginv1.Schema) (*pluginv1.Map, map[string]secret.Ref, error) {
+	if c == nil {
+		c = &Config{}
+	}
+	return lang.Settings(s, c.section(plugins, name), c.file, plugins+"."+name)
+}
+
+// Source is the settings of an inventory plugin as a source.
+func (c *Config) Source(name string, s *pluginv1.Schema) (*pluginv1.Map, map[string]secret.Ref, error) {
+	if c == nil {
+		c = &Config{}
+	}
+	return lang.Settings(s, c.section(sources, name), c.file, sources+"."+name)
+}
+
+// Check says whether every plugin with settings is one of names.
+func (c *Config) Check(names []string) error {
+	for _, s := range []string{plugins, sources} {
+		sec := get(c.doc, s)
+		if sec == nil {
+			continue
+		}
+		for i := 0; i+1 < len(sec.Content); i += 2 {
+			if k := sec.Content[i]; !slices.Contains(names, k.Value) {
+				return fmt.Errorf("%s:%d: %s: the project has no such plugin", c.file, k.Line, s+"."+k.Value)
+			}
+		}
+	}
+	return nil
+}
+
+// Settings lists the engine's settings in force.
+func (c *Config) Settings() []Setting { return slices.Clone(c.settings) }
+
+// Describe lists the settings of a plugin, read with its schemas; either may
+// be nil. Secrets are shown as references.
+func (c *Config) Describe(name string, config, source *pluginv1.Schema) ([]Setting, error) {
+	if c == nil {
+		c = &Config{}
+	}
+	var out []Setting
+	for _, x := range []struct {
+		section string
+		schema  *pluginv1.Schema
+	}{{plugins, config}, {sources, source}} {
+		n := c.section(x.section, name)
+		if x.schema == nil && n == nil {
+			continue
+		}
+		at := x.section + "." + name
+		m, refs, err := lang.Settings(x.schema, n, c.file, at)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c.describe(x.schema, m, n, at+".", refs, "")...)
+	}
+	return out, nil
+}
+
+// describe lists the fields of a schema, records expanded, with the line of
+// each; refs are the secrets, by path below the schema.
+func (c *Config) describe(s *pluginv1.Schema, m *pluginv1.Map, n *yaml.Node, prefix string, refs map[string]secret.Ref, at string) []Setting {
+	var out []Setting
+	for _, f := range s.GetFields() {
+		name, v := f.GetName(), m.GetFields()[f.GetName()]
+		given := get(n, name)
+		if f.GetType().GetKind() == pluginv1.Kind_KIND_RECORD {
+			out = append(out, c.describe(f.GetType().GetRecord(), v.GetMap(), given, prefix+name+".", refs, at+name+".")...)
+			continue
+		}
+		origin := "default"
+		if given != nil {
+			origin = fmt.Sprintf("%s:%d", File, given.Line)
+		}
+		value := show(v)
+		if r, ok := refs[at+name]; ok {
+			value = r.String()
+		}
+		out = append(out, Setting{Name: prefix + name, Value: value, Origin: origin})
+	}
+	return out
+}
+
+func show(v *pluginv1.Value) string {
+	switch x := v.GetKind().(type) {
+	case *pluginv1.Value_Bool:
+		return strconv.FormatBool(x.Bool)
+	case *pluginv1.Value_Int:
+		return strconv.FormatInt(x.Int, 10)
+	case *pluginv1.Value_Float:
+		return strconv.FormatFloat(x.Float, 'g', -1, 64)
+	case *pluginv1.Value_String_:
+		return x.String_
+	case *pluginv1.Value_Bytes:
+		return strconv.Quote(string(x.Bytes))
+	case *pluginv1.Value_List:
+		items := make([]string, len(x.List.GetItems()))
+		for i, e := range x.List.GetItems() {
+			items[i] = inner(e)
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case *pluginv1.Value_Map:
+		var items []string
+		for k, e := range x.Map.GetFields() {
+			items = append(items, strconv.Quote(k)+": "+inner(e))
+		}
+		slices.Sort(items)
+		return "{" + strings.Join(items, ", ") + "}"
+	}
+	return "-"
+}
+
+// inner is show within a list or a mapping.
+func inner(v *pluginv1.Value) string {
+	if s, ok := v.GetKind().(*pluginv1.Value_String_); ok {
+		return strconv.Quote(s.String_)
+	}
+	return show(v)
+}

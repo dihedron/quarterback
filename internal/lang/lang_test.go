@@ -597,7 +597,10 @@ def main(ctx):
 		`retry(lambda: 1, delay = "0s")`:                       "out of range",
 		`attempt()`:                                            "missing function",
 		`attempt(1)`:                                           "want a function",
-		`wait_for(None)`:                                       "SSH transport",
+		`wait_for(None)`:                                       "want host",
+		`wait_for(host("h"))`:                                  "cannot be reached here",
+		`wait_for(host("h"), condition = "http")`:              "unknown condition",
+		`wait_for(host("h"), timeout = "x")`:                   "invalid duration",
 		`assert_(1 == 2, "math")`:                              "math",
 		`assert_(False)`:                                       "assertion failed",
 	} {
@@ -703,4 +706,67 @@ def main(ctx):
 	if _, err := DecodeYAML(make([]byte, MaxYAMLSize+1)); err == nil {
 		t.Fatal("big YAML accepted")
 	}
+}
+
+func TestWaitFor(t *testing.T) {
+	src := `
+def main(ctx):
+    up = wait_for(host("up"))
+    down = attempt(wait_for, host("down"), timeout = "10ms")
+    key = attempt(wait_for, host("key"))
+    return [up, down.ok, down.error.kind, down.error.host, down.error.message, key.error.kind]
+`
+	reach := func(ctx context.Context, h *inventory.Host) error {
+		switch h.Name {
+		case "up":
+			return nil
+		case "key":
+			return errors.New("wrong key")
+		}
+		<-ctx.Done()
+		return &OpError{Kind: "unreachable", Message: "gave up"}
+	}
+	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Reach: reach}})
+	if v.String() != `[None, False, "unreachable", "down", "wait_for: down: gave up", "unreachable"]` {
+		t.Errorf("%s", v)
+	}
+	// the end of the run is not a host that does not answer
+	_, _, err := play(t, runCase{files: siteFiles("def main(ctx):\n    return attempt(wait_for, host(\"down\"))\n"),
+		opts: RunOptions{Reach: reach, Sched: sched.Options{RunTimeout: 50 * time.Millisecond}}})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestInventoryAccess(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "inventory.star")
+	load := func(src string) (*inventory.Inventory, error) {
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return LoadInventory([]string{file}, 0)
+	}
+	inv, err := load(`
+group("dmz", jump = "bastion", become_password = secret("env:SUDO"))
+host("bastion", groups = ["dmz"])
+host("web", groups = ["dmz"], password = secret("env:PW"))
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := inv.Host("web"); h.Jump != inv.Host("bastion") || h.Password.String() != "env:PW" || h.BecomePassword.String() != "env:SUDO" {
+		t.Errorf("%+v", h)
+	}
+	for src, want := range map[string]string{
+		`host("a", password = "x")`:         "want secret",
+		`group("a", become_password = "x")`: "want secret",
+		`host("a", jump = "b")`:             "unknown jump host",
+	} {
+		_, err := load(src)
+		wantErr(t, err, want)
+	}
+	a := access{password: &Secret{value: []byte("x")}}
+	_, err = a.Access()
+	wantErr(t, err, "an operation returned")
 }
