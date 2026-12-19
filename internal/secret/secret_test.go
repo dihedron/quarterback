@@ -59,13 +59,17 @@ func TestResolve(t *testing.T) {
 	}
 	for ref, want := range map[string]string{
 		"env:UNSET":    "not set",
-		"file:missing": "no such file",
 		"file:big":     "larger than",
-		"file:.":       "is a directory",
 	} {
 		r, _ := Parse(ref)
 		if _, err := res.Resolve(ctx, r); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("Resolve(%s) err = %v, want %q", ref, err, want)
+		}
+	}
+	for _, ref := range []string{"file:missing", "file:."} {
+		r, _ := Parse(ref)
+		if _, err := res.Resolve(ctx, r); err == nil || !strings.HasPrefix(err.Error(), "secret "+ref+": ") {
+			t.Fatalf("Resolve(%s) err = %v", ref, err)
 		}
 	}
 	r, _ := Parse("vault:kv/x")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -245,7 +246,6 @@ func TestLoader(t *testing.T) {
 	for label, want := range map[string]string{
 		"//cycle/x.star":       "load cycle: //cycle/x.star -> //cycle/y.star -> //cycle/x.star",
 		"//bad/mutate.star":    "frozen",
-		"//missing.star":       "no such file",
 		"//../x.star":          "invalid path",
 		"//lib/../lib/b.star":  "invalid path",
 		"///etc/passwd.star":   "invalid path",
@@ -261,6 +261,9 @@ func TestLoader(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("Load(%s) err = %v, want %q", label, err, want)
 		}
+	}
+	if _, err := l.Load("//missing.star"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing module: %v", err)
 	}
 	if _, err := l.Label(filepath.Join(dir, "..", "elsewhere.star")); err == nil {
 		t.Fatal("label outside root accepted")
