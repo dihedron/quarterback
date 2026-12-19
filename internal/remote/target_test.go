@@ -128,6 +128,10 @@ func TestLibraryEveryShell(t *testing.T) {
 qb_have() { case " ` + names + ` " in *" $1 "*) return 1;; esac; command -v "$1" >/dev/null 2>&1; }
 `
 			}
+			// what chcon was told, with T for the temporary file
+			const selinux = `did=; selinuxenabled() { :; }; matchpathcon() { echo system_u:object_r:etc_t:s0; }
+chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; esac; }
+`
 			for script, want := range map[string]string{
 				`qb_emit out x "$(qb_sha256 "$1")"`:                                                                                                  sum,
 				hide("sha256sum") + `qb_emit out x "$(qb_sha256 "$1")"`:                                                                              sum,
@@ -142,6 +146,10 @@ qb_have() { case " ` + names + ` " in *" $1 "*) return 1;; esac; command -v "$1"
 				`qb_have() { return 1; }; t=$(qb_mktemp "$2"); u=$(qb_mktemp "$2"); [ "$t" != "$u" ]; set -- $(qb_stat "$u"); qb_emit out x "$1 $4"`: "600 0",
 				`qb_have() { return 1; }; t=$(qb_mktemp -d "$2"); set -- $(qb_stat "$t"); qb_emit out x "$1"`:                                        "700",
 				`echo hi | qb_write_atomic "$2/new" 604; set -- $(qb_stat "$2/new"); qb_emit out x "$1 $4"`:                                          "604 3",
+				selinux + `qb_write_atomic "$2/new" 604 <"$1"; qb_emit out x "$did"`:                                                                 "chcon --reference=" + dir + "/new -- T",
+				selinux + `qb_write_atomic "$2/label" 604 <"$1"; qb_emit out x "$did"`:                                                               "chcon -- system_u:object_r:etc_t:s0 T",
+				selinux + `matchpathcon() { echo "<<none>>"; }; qb_label "$2" "$2"; qb_emit out x "none$did"`:                                        "none",
+				selinux + `chcon() { return 1; }; qb_label "$1" "$2"; qb_label "$2" "$2"; qb_emit out x ok`:                                          "ok",
 				`qb_emit out x "$(qb_dirname /a) $(qb_dirname a) $(qb_dirname /a/b)"`:                                                                "/ . /a",
 				`qb_have() { [ "$1" = apk ]; }; qb_emit out x "$(qb_pkg_manager)"`:                                                                   "apk",
 				`qb_have() { [ "$1" = sv ]; }; sv() { qb_emit out x "$*"; }; qb_service no-such-service reload`:                                      "",

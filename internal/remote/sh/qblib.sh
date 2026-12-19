@@ -122,6 +122,26 @@ qb_dirname() {
 	esac
 }
 
+# qb_label FILE PATH gives FILE the SELinux label that PATH has, or that the
+# policy wants there if nothing has it yet. Elsewhere it does nothing.
+qb_label() {
+	if ! qb_have selinuxenabled || ! selinuxenabled; then
+		return 0
+	fi
+	if [ "$1" != "$2" ] && [ -e "$2" ]; then
+		chcon --reference="$2" -- "$1" >&2 || qb_warn "cannot keep the SELinux label of $2"
+	elif ! qb__l=$(matchpathcon -n "$2") || { [ "$qb__l" != "<<none>>" ] && ! chcon -- "$qb__l" "$1" >&2; }; then
+		qb_warn "cannot set the SELinux label of $2"
+	fi
+}
+
+# qb_replace NEW PATH puts NEW in the place of PATH, in one step. A file keeps
+# the label of where it was made, so it is set first.
+qb_replace() {
+	qb_label "$1" "$2"
+	mv -f -- "$1" "$2"
+}
+
 # qb_write_atomic PATH MODE [OWNER [SHA256]] replaces a file with standard
 # input; readers see the old content or the new one. With a checksum, what
 # arrived must match it.
@@ -134,7 +154,7 @@ qb_write_atomic() {
 		{ [ -z "${4:-}" ] || [ "$(qb_sha256 "$qb__w")" = "$4" ]; } &&
 		{ [ -z "${3:-}" ] || chown -- "$3" "$qb__w"; } &&
 		chmod -- "$2" "$qb__w" &&
-		mv -f -- "$qb__w" "$1"; then
+		qb_replace "$qb__w" "$1"; then
 		return
 	fi
 	rm -f -- "$qb__w"

@@ -22,4 +22,4 @@ fi
 if [ -n "$5" ] && [ "$have" != "$5" ]; then
 	qb_fail "$1 was changed by someone else in the meantime" concurrent_modification
 fi
-mv -f -- "$new" "$1"
+qb_replace "$new" "$1"

@@ -84,6 +84,9 @@ func TestMachines(t *testing.T) {
 				return strings.TrimSpace(string(r.GetStdout()))
 			}
 			f.suite(t, h.Name, m, in)
+			if in("selinuxenabled 2>/dev/null && echo yes || true") == "yes" {
+				labels(t, f, m, in)
+			}
 
 			before := in("cat /proc/sys/kernel/random/boot_id")
 			start := time.Now()
@@ -95,5 +98,27 @@ func TestMachines(t *testing.T) {
 				t.Error("it did not reboot")
 			}
 		})
+	}
+}
+
+// labels: a file keeps the SELinux label the policy has for its name, whether
+// it is new or replaced. What mv brings along is the label of the directory.
+func labels(t *testing.T, f *fixture, m machine, in func(string) string) {
+	t.Helper()
+	for _, op := range []string{
+		`file.content(h, path = "/etc/hosts.deny", data = "# new\n").changed`,
+		`file.line(h, path = "/etc/hosts", line = "192.0.2.1 nobody").changed`,
+		// made by the suite or not: the policy has a label for it
+		`[file.absent(h, path = "/run/faillock", recurse = True), file.directory(h, path = "/run/faillock")]`,
+	} {
+		if _, err := evaluate(t, f.std, m, f.root, op); err != nil {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+	if wrong := in("restorecon -nv /etc/hosts /etc/hosts.deny /run/faillock"); wrong != "" {
+		t.Errorf("labels: %s", wrong)
+	}
+	if !strings.Contains(in("ls -Z /etc/hosts"), "net_conf_t") {
+		t.Error("/etc/hosts has no label of its own: this test proves nothing")
 	}
 }

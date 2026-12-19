@@ -10,5 +10,5 @@ if [ -n "$4" ]; then
 	chown -- "$4" "$new" || qb_fail "cannot give $2 to $4"
 fi
 chmod -- "$3" "$new"
-mv -f -- "$new" "$2"
+qb_replace "$new" "$2"
 qb_emit out sha256 "$sum"

@@ -21,6 +21,7 @@ directory) # MODE OWNER PARENTS
 		else
 			mkdir -- "$path" || qb_fail "cannot make $path"
 		fi
+		qb_label "$path" "$path"
 		set -- "${1:-755}" "$2"
 	fi
 	own "$1" "$2"
