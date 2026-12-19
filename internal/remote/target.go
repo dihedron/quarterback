@@ -28,6 +28,7 @@ const (
 	KindLeased      = "host_leased"
 	KindMissingTool = "missing_tool"
 	KindProtocol    = "protocol"
+	KindNotYet      = "timeout" // what was waited for did not happen
 )
 
 func failf(kind, format string, args ...any) error {
@@ -141,6 +142,9 @@ func (t *Target) own(ctx context.Context, user, name string, stdin io.Reader, ra
 // Exec runs a plugin's scriptlet.
 func (t *Target) Exec(ctx context.Context, user string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	raw := &capped{max: MaxOutput}
+	if r.GetInterpreter() == "raw" {
+		return t.raw(ctx, user, r, raw)
+	}
 	var stdin io.Reader
 	if len(r.GetStdin()) > 0 {
 		stdin = bytes.NewReader(r.GetStdin())
@@ -153,6 +157,23 @@ func (t *Target) Exec(ctx context.Context, user string, r *pluginv1.ExecRequest)
 		ExitCode: int32(res.code), //nolint:gosec // an exit code
 		Stdout:   raw.Bytes(), Stderr: res.stderr.Bytes(), Truncated: raw.truncated || res.stderr.truncated,
 		Records: res.records,
+	}, nil
+}
+
+// raw runs a command line as it is, for a host without a working sh: without
+// qblib, arguments or another user.
+func (t *Target) raw(ctx context.Context, user string, r *pluginv1.ExecRequest, out *capped) (*pluginv1.ExecResponse, error) {
+	if user != "" || len(r.GetArgs()) > 0 || len(r.GetEnv()) > 0 {
+		return nil, failf("invalid_argument", "a raw command runs as the login user, without arguments or environment")
+	}
+	stderr := &capped{max: MaxOutput}
+	code, err := t.Run(ctx, r.GetScript(), bytes.NewReader(r.GetStdin()), out, stderr)
+	if err != nil {
+		return nil, err
+	}
+	return &pluginv1.ExecResponse{
+		ExitCode: int32(code), //nolint:gosec // an exit code
+		Stdout:   out.Bytes(), Stderr: stderr.Bytes(), Truncated: out.truncated || stderr.truncated,
 	}, nil
 }
 

@@ -466,7 +466,7 @@ func (p *Pool) ready(ctx context.Context, c *conn) (*ssh.Client, error) {
 	return client, nil
 }
 
-func (c *conn) own(ctx context.Context, client *ssh.Client, name string, args ...string) (*result, error) {
+func (c *conn) own(ctx context.Context, client *ssh.Client, name string, raw io.Writer, args ...string) (*result, error) {
 	t := &Target{Run: func(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		code, err := c.session(ctx, client, command, stdin, stdout, stderr)
 		if errors.Is(err, errNotStarted) {
@@ -474,12 +474,12 @@ func (c *conn) own(ctx context.Context, client *ssh.Client, name string, args ..
 		}
 		return code, err
 	}}
-	return t.own(ctx, "", name, nil, io.Discard, args...)
+	return t.own(ctx, "", name, nil, raw, args...)
 }
 
 // lease takes or renews the lease of the host.
 func (p *Pool) lease(ctx context.Context, c *conn, client *ssh.Client) error {
-	r, err := c.own(ctx, client, "lease_take", p.o.RunID, p.controller, strconv.Itoa(int(leaseTTL.Seconds())), p.leaseDir)
+	r, err := c.own(ctx, client, "lease_take", io.Discard, p.o.RunID, p.controller, strconv.Itoa(int(leaseTTL.Seconds())), p.leaseDir)
 	if err != nil {
 		return err
 	}
@@ -538,7 +538,7 @@ func (p *Pool) close() {
 			continue
 		}
 		wg.Go(func() {
-			if _, err := c.own(ctx, c.client, "lease_release", p.o.RunID, p.leaseDir); err != nil {
+			if _, err := c.own(ctx, c.client, "lease_release", io.Discard, p.o.RunID, p.leaseDir); err != nil {
 				p.warn(c.host, "the lease of the host was not released: it expires on its own", err)
 			}
 		})
@@ -617,12 +617,12 @@ func (p *Pool) Features(ctx context.Context, h *inventory.Host, names []string) 
 	return out, nil
 }
 
-// Wait returns once the host accepts the login, or when ctx ends; a wrong
-// host key fails at once. It takes no lease.
-func (p *Pool) Wait(ctx context.Context, h *inventory.Host) error {
+// Wait returns once the host accepts the login and the condition holds, or
+// when ctx ends; a wrong host key fails at once. It takes no lease.
+func (p *Pool) Wait(ctx context.Context, h *inventory.Host, w lang.Condition) error {
 	last := errors.New("no answer")
 	for {
-		err := p.reach(ctx, h)
+		err := p.reach(ctx, h, w)
 		var final *permanentError
 		if err == nil || errors.As(err, &final) {
 			return err
@@ -633,12 +633,17 @@ func (p *Pool) Wait(ctx context.Context, h *inventory.Host) error {
 		select {
 		case <-time.After(pollInterval):
 		case <-ctx.Done():
-			return failf(KindUnreachable, "gave up waiting: %v", last)
+			kind := KindUnreachable
+			var oe *lang.OpError
+			if errors.As(last, &oe) {
+				kind = oe.Kind
+			}
+			return failf(kind, "gave up waiting: %v", last)
 		}
 	}
 }
 
-func (p *Pool) reach(ctx context.Context, h *inventory.Host) error {
+func (p *Pool) reach(ctx context.Context, h *inventory.Host, w lang.Condition) error {
 	c, unlock, err := p.take(ctx, h)
 	if err != nil {
 		return err
@@ -652,5 +657,20 @@ func (p *Pool) reach(ctx context.Context, h *inventory.Host) error {
 		_ = client.Close()
 		return failf(KindUnreachable, "the connection was lost")
 	}
-	return nil
+	switch w.Kind {
+	case "port":
+		_, err = c.own(ctx, client, "wait_port", io.Discard, strconv.Itoa(w.Port))
+	case "path":
+		_, err = c.own(ctx, client, "wait_path", io.Discard, w.Path)
+	case "regex":
+		text := &capped{max: MaxOutput}
+		if _, err = c.own(ctx, client, "wait_text", text, w.Path, strconv.Itoa(MaxOutput)); err == nil && !w.Regex.Match(text.Bytes()) {
+			err = failf(KindNotYet, "no match in %s", w.Path)
+		}
+	}
+	var oe *lang.OpError
+	if errors.As(err, &oe) && oe.Kind == KindMissingTool {
+		return &permanentError{err}
+	}
+	return err
 }

@@ -1773,10 +1773,13 @@ type ExecRequest struct {
 	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`     // the scriptlet's name, for events
 	Script      string                 `protobuf:"bytes,3,opt,name=script,proto3" json:"script,omitempty"` // sent on stdin, never in argv
 	Args        []string               `protobuf:"bytes,4,rep,name=args,proto3" json:"args,omitempty"`
-	Interpreter string                 `protobuf:"bytes,5,opt,name=interpreter,proto3" json:"interpreter,omitempty"` // empty: sh
+	Interpreter string                 `protobuf:"bytes,5,opt,name=interpreter,proto3" json:"interpreter,omitempty"` // empty: sh; "raw": script is a command line for the login shell
 	// What the script reads on its standard input.
-	Stdin         []byte            `protobuf:"bytes,6,opt,name=stdin,proto3" json:"stdin,omitempty"`
-	Env           map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // never secrets
+	Stdin []byte            `protobuf:"bytes,6,opt,name=stdin,proto3" json:"stdin,omitempty"`
+	Env   map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // sent on stdin, like the script
+	// Run it when the run ends, as the same user, and answer at once with
+	// nothing: for what must not stay on the host.
+	AtEnd         bool `protobuf:"varint,8,opt,name=at_end,json=atEnd,proto3" json:"at_end,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1858,6 +1861,13 @@ func (x *ExecRequest) GetEnv() map[string]string {
 		return x.Env
 	}
 	return nil
+}
+
+func (x *ExecRequest) GetAtEnd() bool {
+	if x != nil {
+		return x.AtEnd
+	}
+	return false
 }
 
 type ExecResponse struct {
@@ -2611,7 +2621,7 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x04user\x18\x04 \x01(\tR\x04user\x12\x16\n" +
 	"\x06become\x18\x05 \x01(\tR\x06become\x12\x16\n" +
 	"\x06groups\x18\x06 \x03(\tR\x06groups\x12.\n" +
-	"\x04vars\x18\a \x01(\v2\x1a.quarterback.plugin.v1.MapR\x04vars\"\x94\x02\n" +
+	"\x04vars\x18\a \x01(\v2\x1a.quarterback.plugin.v1.MapR\x04vars\"\xab\x02\n" +
 	"\vExecRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -2619,7 +2629,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x04args\x18\x04 \x03(\tR\x04args\x12 \n" +
 	"\vinterpreter\x18\x05 \x01(\tR\vinterpreter\x12\x14\n" +
 	"\x05stdin\x18\x06 \x01(\fR\x05stdin\x12=\n" +
-	"\x03env\x18\a \x03(\v2+.quarterback.plugin.v1.ExecRequest.EnvEntryR\x03env\x1a6\n" +
+	"\x03env\x18\a \x03(\v2+.quarterback.plugin.v1.ExecRequest.EnvEntryR\x03env\x12\x15\n" +
+	"\x06at_end\x18\b \x01(\bR\x05atEnd\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\x01\n" +

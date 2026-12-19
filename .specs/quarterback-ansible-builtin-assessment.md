@@ -132,6 +132,8 @@ The `wait_for` builtin (spec section 3) gains the `port`, `path` and `regex` con
 
 ### Changes to apply in the spec
 
+Applied with plan M8; detached commands are backlog B-13.
+
 - **Section 6, built-in namespaces:** replace the table with the one above. Remove `pkg.repository` (moves to `debian` / `redhat`), add `conn`, `system` and `http`, and split `file` per the list.
 - **Section 6, file editing:** add the read-modify-write contract: `file.line`, `file.block` and `file.replace` read, transform on the controller, and write with `if_sha256=`; a mismatch fails with `kind = "concurrent_modification"`. Expose the same `if_sha256=` precondition on `file.content`.
 - **Section 6, downloads:** `file.download(via="controller" | "target")`, default `controller`, `sha256=` required unless `insecure=True` is passed explicitly.

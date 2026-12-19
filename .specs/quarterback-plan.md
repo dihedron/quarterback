@@ -72,12 +72,14 @@ Acceptance: `qblib` passes `shellcheck -s sh` and runs under dash, BusyBox ash a
 
 Changed: no SFTP (`cat` is fast enough, spec §10); password escalation writes no file on the target; features that are missing are probed again. Added: `wait_for`, `password` and `jump` in the inventory, `make lab` (Debian, AlmaLinux and Alpine in containers; a BSD is backlog B-10), log and warning records as events. Moved: helpers of the SDK for the records of a scriptlet come with the first operations that need them (M8).
 
-## M8 — Core operations and human output
+## M8 — Core operations and human output — done
 
 - Namespaces of the Ansible assessment: `cmd`, `file` (including `line`, `block`, `replace`, `download`, `unpack`), `user`, `pkg`, `service`, `facts`, `conn`, `system`, `http`.
 - The human renderer (live task tree, collapsed `ok`, diffs on `changed`, stderr on `failed`).
 
 Acceptance: every operation passes the idempotency harness on Debian, a RHEL-like distribution and Alpine targets; `file.line`/`block`/`replace` refuse to write on a checksum mismatch.
+
+Changed: `file.content` takes secret text in an argument of its own, `secret_data`; `file.unpack` needs `creates`; `file.replace` refuses an expression that matches its own replacement. Added: `http.get`, which changes nothing; `service.restart` and `reload`; scriptlets left for the end of the run (`at_end`, for `file.tempdir`); `HostSet.filter()` (was B-11); services under systemd and OpenRC in the lab. Moved: `system.reboot` is tested against a simulated host only, because containers share the boot ID of their machine (B-12); `authorized_key` goes to the `ssh` plugin; what else is left is B-13 to B-16.
 
 ## M9 — Check mode, lint and tests
 

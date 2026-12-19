@@ -193,9 +193,12 @@ func (s *HostSet) Hash() (uint32, error)      { return 0, errors.New("a hostset 
 func (s *HostSet) Len() int                   { return len(s.hosts) }
 func (s *HostSet) Index(i int) starlark.Value { return s.hosts[i] }
 func (s *HostSet) Iterate() starlark.Iterator { return &hostIter{s: s} }
-func (s *HostSet) AttrNames() []string        { return []string{"names"} }
+func (s *HostSet) AttrNames() []string        { return []string{"filter", "names"} }
 
 func (s *HostSet) Attr(name string) (starlark.Value, error) {
+	if name == "filter" {
+		return starlark.NewBuiltin("filter", s.filter), nil
+	}
 	if name != "names" {
 		return nil, nil
 	}
@@ -206,6 +209,24 @@ func (s *HostSet) Attr(name string) (starlark.Value, error) {
 		}
 		return starlark.NewList(out), nil
 	}), nil
+}
+
+// filter is hostset.filter(fn): the hosts for which fn returns a true value,
+// in the order of the set.
+func (s *HostSet) filter(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var fn starlark.Callable
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &fn); err != nil {
+		return nil, err
+	}
+	keep := map[*inventory.Host]bool{}
+	for _, h := range s.hosts {
+		v, err := starlark.Call(thr, fn, starlark.Tuple{h}, nil)
+		if err != nil {
+			return nil, err
+		}
+		keep[h.h] = bool(v.Truth())
+	}
+	return derive(s.set.Filter(func(h *inventory.Host) bool { return keep[h] }), s), nil
 }
 
 func (s *HostSet) Has(y starlark.Value) (bool, error) {

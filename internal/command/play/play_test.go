@@ -137,7 +137,7 @@ func TestRunExitCodes(t *testing.T) {
 		"timeout arg": {target: "site.star", mod: func(c *Run) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
 		"op-timeout":  {target: "site.star", mod: func(c *Run) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
 		"forks":       {target: "site.star", mod: func(c *Run) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
-		"output":      {target: "site.star", mod: func(c *Run) { c.Output = "human" }, code: exitcode.Usage, msg: "human"},
+		"output":      {target: "site.star", mod: func(c *Run) { c.Output = "xml" }, code: exitcode.Usage, msg: "xml"},
 		"inv file":    {target: "site.star", mod: func(c *Run) { c.Inventory = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "inventory: open"},
 	} {
 		t.Run(name, func(t *testing.T) {

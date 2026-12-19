@@ -326,3 +326,24 @@ func TestFromStatus(t *testing.T) {
 		t.Errorf("%v", e)
 	}
 }
+
+func TestOutput(t *testing.T) {
+	o := &Output{ExitCode: 1, Stderr: []byte(strings.Repeat("é", 400)), Records: []Record{
+		{"out", "k", []byte("v")}, {"diff", "-", []byte("a")}, {"diff", "-", []byte("b")}, {"changed", "-", []byte("true")},
+	}}
+	if o.Get("k") != "v" || o.Get("none") != "" || o.Diff() != "a\nb\n" || !o.Changed() || (&Output{}).Changed() {
+		t.Errorf("%+v", o)
+	}
+	if got := Tail("xé", 1); got != "..." {
+		t.Errorf("%q", got)
+	}
+	if got := Tail("aéb", 3); got != "...éb" {
+		t.Errorf("%q", got)
+	}
+	if err := o.Err(); err == nil || !strings.Contains(err.Error(), "exit code 1: ...é") {
+		t.Errorf("%v", err)
+	}
+	if err := (&Output{}).Err(); err != nil {
+		t.Error(err)
+	}
+}

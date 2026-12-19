@@ -106,7 +106,7 @@ type Run struct {
 	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
 	Dir       string   `long:"dir" description:"Directory of the run records" default:".quarterback/runs"`
-	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
+	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 }
 
 // usage makes err an exit with status 3.
@@ -226,7 +226,7 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 		return exitcode.Usage, nil, err
 	}
 	defer hosts.Close()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: reveal})
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunDir: filepath.Join(c.Dir, runID), RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: reveal})
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}

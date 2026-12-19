@@ -90,8 +90,9 @@ type RunOptions struct {
 	// Protect registers a secret's value with the redactor, before anything
 	// else sees it.
 	Protect func(value string)
-	// Reach returns once a host accepts an SSH login, or the context ends.
-	Reach func(context.Context, *inventory.Host) error
+	// Reach returns once a host accepts an SSH login and the condition
+	// holds there, or the context ends.
+	Reach func(context.Context, *inventory.Host, Condition) error
 	// Sleep waits in retry; tests replace it.
 	Sleep func(context.Context, time.Duration) error
 }

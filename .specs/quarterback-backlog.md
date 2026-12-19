@@ -14,4 +14,8 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-8 | Distribution of plugins: `plugin install` from a URL or a registry, with signatures | §9 | Today it takes a local file |
 | B-9 | `jump`, `password` and `become_password` from inventory plugins | §5, §9 | Today only `inventory.star` sets them |
 | B-10 | A BSD target in the lab | §10 | Containers cannot run one: it needs LXD virtual machines or OpenStack |
-| B-11 | `HostSet.filter()`, which examples of the spec use | §7, §8 | Found missing while building M7 |
+| B-12 | `system.reboot` against virtual machines in the lab | §6 | With B-10: containers cannot show it |
+| B-13 | Commands that survive a lost connection (`cmd.run(detach=True)`) | §6, §14 | Ansible's `async`; a status file that is polled, bounded by `_timeout` |
+| B-14 | `recurse` in `file.attrs`; `file.unpack` of an archive that is on the host already | §6 | Until then, `cmd.run` |
+| B-15 | Changing a user where there is no `usermod` (BusyBox), versions with pacman | §6 | Today `missing_tool` and `precondition` errors |
+| B-16 | `@std//text.star` and the other `@std` modules of the assessment | §3 | Editing text in a program |

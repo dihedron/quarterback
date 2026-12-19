@@ -115,9 +115,6 @@ func TestUnknownKind(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "json, plain") {
 		t.Errorf("%v", err)
 	}
-	if _, err := New("human", &bytes.Buffer{}); err == nil {
-		t.Error("human is not implemented yet")
-	}
 }
 
 func TestFile(t *testing.T) {

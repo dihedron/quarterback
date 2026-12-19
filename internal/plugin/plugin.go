@@ -35,6 +35,8 @@ import (
 const (
 	startTimeout = 30 * time.Second // of a plugin: start, manifest and settings
 	stopTimeout  = 5 * time.Second
+	// finishTimeout bounds what plugins left for the end of the run.
+	finishTimeout = time.Minute
 	// stderrTail is how much of a plugin's stderr a failed start shows.
 	stderrTail = 2 << 10
 )
@@ -44,6 +46,7 @@ type Options struct {
 	Root      string      // the project root, with the lockfile
 	DataDir   string      // where plugins are installed; default DataDir()
 	RunID     string      // empty outside a run
+	RunDir    string      // the run record's directory, for what operations fetch
 	Events    lang.Events // may be nil
 	Transport Transport   // nil: hosts cannot be reached
 	// Config holds the settings of the plugins; nil: none.
@@ -80,7 +83,7 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 			s.Close()
 		}
 	}()
-	p, err := embedded(ctx, std.Plugin(stdVersion), o)
+	p, err := embedded(ctx, std.Plugin(std.Env{Version: stdVersion, Root: o.Root, RunDir: o.RunDir}), o)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +139,15 @@ func (s *Set) register() error {
 // the number means nothing on its own.
 const stdVersion = "0.0.0"
 
-// Close stops every plugin.
+// Close runs what the plugins left for the end of the run and stops them.
 func (s *Set) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), finishTimeout)
+	defer cancel()
 	var wg sync.WaitGroup
+	for _, p := range s.plugins {
+		wg.Go(func() { p.back.finish(ctx) })
+	}
+	wg.Wait()
 	for _, p := range s.plugins {
 		wg.Go(p.close)
 	}

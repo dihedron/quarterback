@@ -591,18 +591,23 @@ def main(ctx):
 		t.Fatalf("slept %v", slept)
 	}
 	for src, want := range map[string]string{
-		`retry(lambda: fail("x"), attempts = 2, delay = "1s")`: "2 attempts failed, the last with: x",
-		`retry(lambda: 1, attempts = 0)`:                       "attempts 0 out of range",
-		`retry(lambda: 1, backoff = 0.5)`:                      "backoff 0.5 out of range",
-		`retry(lambda: 1, delay = "0s")`:                       "out of range",
-		`attempt()`:                                            "missing function",
-		`attempt(1)`:                                           "want a function",
-		`wait_for(None)`:                                       "want host",
-		`wait_for(host("h"))`:                                  "cannot be reached here",
-		`wait_for(host("h"), condition = "http")`:              "unknown condition",
-		`wait_for(host("h"), timeout = "x")`:                   "invalid duration",
-		`assert_(1 == 2, "math")`:                              "math",
-		`assert_(False)`:                                       "assertion failed",
+		`retry(lambda: fail("x"), attempts = 2, delay = "1s")`:               "2 attempts failed, the last with: x",
+		`retry(lambda: 1, attempts = 0)`:                                     "attempts 0 out of range",
+		`retry(lambda: 1, backoff = 0.5)`:                                    "backoff 0.5 out of range",
+		`retry(lambda: 1, delay = "0s")`:                                     "out of range",
+		`attempt()`:                                                          "missing function",
+		`attempt(1)`:                                                         "want a function",
+		`wait_for(None)`:                                                     "want host",
+		`wait_for(host("h"))`:                                                "cannot be reached here",
+		`wait_for(host("h"), condition = "http")`:                            "unknown condition",
+		`wait_for(host("h"), condition = "port")`:                            "want port =",
+		`wait_for(host("h"), port = 80)`:                                     "want port =",
+		`wait_for(host("h"), condition = "port", port = 99999)`:              "out of range",
+		`wait_for(host("h"), condition = "regex", path = "/x", regex = "(")`: "missing closing",
+		`hostset([host("h")]).filter(1)`:                                     "want callable",
+		`wait_for(host("h"), timeout = "x")`:                                 "invalid duration",
+		`assert_(1 == 2, "math")`:                                            "math",
+		`assert_(False)`:                                                     "assertion failed",
 	} {
 		_, _, err := play(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Sleep: sleep}})
 		wantErr(t, err, want)
@@ -714,9 +719,14 @@ def main(ctx):
     up = wait_for(host("up"))
     down = attempt(wait_for, host("down"), timeout = "10ms")
     key = attempt(wait_for, host("key"))
+    wait_for(host("down"), condition = "port", port = 80)
+    wait_for(host("down"), condition = "regex", path = "/log", regex = "^ready$")
     return [up, down.ok, down.error.kind, down.error.host, down.error.message, key.error.kind]
 `
-	reach := func(ctx context.Context, h *inventory.Host) error {
+	reach := func(ctx context.Context, h *inventory.Host, c Condition) error {
+		if c.Kind == "port" && c.Port == 80 || c.Kind == "regex" && c.Regex.MatchString("a\nready") {
+			return nil
+		}
 		switch h.Name {
 		case "up":
 			return nil
@@ -769,4 +779,12 @@ host("web", groups = ["dmz"], password = secret("env:PW"))
 	a := access{password: &Secret{value: []byte("x")}}
 	_, err = a.Access()
 	wantErr(t, err, "an operation returned")
+}
+
+func TestHostSetFilter(t *testing.T) {
+	src := "def main(ctx):\n    return ctx.inventory.all().filter(lambda h: h.name != \"web-01\").names()\n"
+	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Inventory: testInv(t)}})
+	if strings.Contains(v.String(), "web-01") || !strings.Contains(v.String(), "web-02") {
+		t.Errorf("%s", v)
+	}
 }
