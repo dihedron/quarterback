@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"sync/atomic"
+
+	"github.com/dihedron/quarterback/internal/secret"
 )
 
 // DefaultPort is the SSH port of a host that names none.
@@ -302,7 +304,7 @@ func normalizeVars(vars map[string]any) (map[string]any, error) {
 
 func normalize(v any) (any, error) {
 	switch x := v.(type) {
-	case nil, string, bool, int64, float64:
+	case nil, string, bool, int64, float64, secret.Ref:
 		return x, nil
 	case int:
 		return int64(x), nil
@@ -364,4 +366,36 @@ func sortedKeys(m map[string]any) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// Var is a host variable with where it came from.
+type Var struct {
+	Value  any    `json:"value"`
+	Origin string `json:"origin"`
+}
+
+// HostView is a host as "inventory show" and the run record present it.
+type HostView struct {
+	Name    string         `json:"name"`
+	Address string         `json:"address,omitempty"`
+	Port    int            `json:"port"`
+	User    string         `json:"user,omitempty"`
+	Become  string         `json:"become,omitempty"`
+	Groups  []string       `json:"groups"`
+	Vars    map[string]Var `json:"vars"`
+}
+
+// Describe returns the hosts within the limit, in inventory order, with
+// their merged variables and the origin of each.
+func (inv *Inventory) Describe() []HostView {
+	var out []HostView
+	for _, h := range inv.All().Hosts() {
+		v := HostView{Name: h.Name, Address: h.Address, Port: h.Port, User: h.User, Become: h.Become,
+			Groups: append([]string{}, h.Groups...), Vars: map[string]Var{}}
+		for k, val := range h.Vars {
+			v.Vars[k] = Var{Value: val, Origin: h.Origin(k)}
+		}
+		out = append(out, v)
+	}
+	return out
 }

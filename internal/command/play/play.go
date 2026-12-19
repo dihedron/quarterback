@@ -1,0 +1,334 @@
+// Package play is the play object of the command line (spec §13):
+// quarterback play run | lint. A play is an entry module and the function it
+// names (main unless given after a colon).
+package play
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/quarterback/internal/exitcode"
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/lang"
+	"github.com/dihedron/quarterback/internal/output"
+	"github.com/dihedron/quarterback/internal/record"
+	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/quarterback/pkg/metadata"
+)
+
+// Stdout is where the commands print; tests replace it.
+var Stdout io.Writer = os.Stdout
+
+// Lockfile marks the project root.
+const Lockfile = "quarterback.lock"
+
+// DefaultInventory is the inventory read when none is named.
+const DefaultInventory = "inventory.star"
+
+// Play groups the verbs on plays.
+type Play struct {
+	Run  Run  `command:"run" description:"Run a play"`
+	Lint Lint `command:"lint" description:"Load a play and check it without running it"`
+}
+
+// Target is the play a verb acts on.
+type Target struct {
+	Args struct {
+		Play string `positional-arg-name:"FILE[:ENTRY]" description:"Entry module, and the function to run (default main)" required:"yes"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+// split separates FILE[:ENTRY]: the entry follows the last colon when it is
+// an identifier.
+func (t Target) split() (string, string) {
+	s := t.Args.Play
+	if i := strings.LastIndexByte(s, ':'); i > 0 && identifier(s[i+1:]) {
+		return s[:i], s[i+1:]
+	}
+	return s, lang.DefaultEntry
+}
+
+func identifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, c := range s {
+		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// Root is the project root of file: the nearest directory, from the file's
+// own up, that holds quarterback.lock; without one, the file's directory.
+func Root(file string) (string, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(abs)
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, Lockfile)); err == nil {
+			return d, nil
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return dir, nil
+		}
+		d = up
+	}
+}
+
+// Sources are the options that build the inventory.
+type Sources struct {
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file; repeatable, merged in order (default: inventory.star in the project root, if there is one)" value-name:"FILE"`
+	Limit     string   `long:"limit" description:"Selection that narrows every selection the play makes" value-name:"EXPR"`
+	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
+}
+
+// build loads the inventory of a project.
+func (s Sources) build(root string) (*inventory.Inventory, []string, error) {
+	files := s.Inventory
+	if len(files) == 0 {
+		def := filepath.Join(root, DefaultInventory)
+		if _, err := os.Stat(def); err == nil {
+			files = []string{def}
+		}
+	}
+	inv, err := lang.LoadInventory(files, s.MaxSteps)
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.Limit != "" {
+		if inv, err = inv.Limit(s.Limit); err != nil {
+			return nil, nil, err
+		}
+	}
+	return inv, files, nil
+}
+
+// Run runs a play.
+type Run struct {
+	Target
+	Sources
+	Params    []string `short:"p" long:"param" description:"Parameter of the play; repeatable" value-name:"NAME=VALUE"`
+	Check     bool     `long:"check" description:"Predict changes, make none (not available yet)"`
+	Forks     int      `long:"forks" description:"Operations running at once, across the run" default:"50"`
+	Timeout   string   `long:"timeout" description:"Deadline of the run" default:"4h"`
+	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none" default:"10m"`
+	Dir       string   `long:"dir" description:"Directory of the run records" default:".quarterback/runs"`
+	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
+}
+
+// usage makes err an exit with status 3.
+func usage(err error) error { return exitcode.With(exitcode.Usage, err) }
+
+// Execute runs the play; the exit status follows spec §11.
+func (c *Run) Execute([]string) error {
+	if c.Check {
+		return usage(errors.New("check mode is not available yet"))
+	}
+	params, err := parseParams(c.Params)
+	if err != nil {
+		return usage(err)
+	}
+	timeout, err := lang.ParseDuration(c.Timeout)
+	if err != nil {
+		return usage(fmt.Errorf("--timeout: %w", err))
+	}
+	opTimeout, err := lang.ParseDuration(c.OpTimeout)
+	if err != nil {
+		return usage(fmt.Errorf("--op-timeout: %w", err))
+	}
+	if c.Forks < 1 {
+		return usage(fmt.Errorf("--forks %d: must be 1 or more", c.Forks))
+	}
+	sink, err := output.New(c.Output, Stdout)
+	if err != nil {
+		return usage(err)
+	}
+
+	start := time.Now()
+	runID, err := event.NewRunID(start)
+	if err != nil {
+		return err
+	}
+	rec, err := record.Create(c.Dir, runID)
+	if err != nil {
+		return err
+	}
+	bus := event.NewBus(runID, redact.New(), time.Now, rec, sink)
+	file, entry := c.split()
+	_ = bus.Emit("", event.RunStart, map[string]any{
+		"play":       file + ":" + entry,
+		"mode":       "apply",
+		"params":     params,
+		"limit":      c.Limit,
+		"state":      "none",
+		"forks":      c.Forks,
+		"engine":     version(),
+		"timeout":    timeout.String(),
+		"op_timeout": opTimeout.String(),
+	})
+	code, value, runErr := c.run(bus, rec, runID, file, entry, params, timeout, opTimeout)
+	end := map[string]any{"exit_code": code, "duration_ms": time.Since(start).Milliseconds()}
+	if value != nil {
+		end["main"] = value
+	}
+	if runErr != nil {
+		end["error"] = runErr.Error()
+	}
+	_ = bus.Emit("", event.RunEnd, end)
+	if err := bus.Close(); err != nil {
+		return err
+	}
+	if code == exitcode.OK {
+		return nil
+	}
+	return exitcode.With(code, runErr)
+}
+
+func (c *Run) run(bus *event.Bus, rec *record.Writer, runID, file, entry string, params map[string]string, timeout, opTimeout time.Duration) (int, any, error) {
+	root, err := Root(file)
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	inv, sources, err := c.build(root)
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
+	if err := snapshot(rec, inv, params); err != nil {
+		return exitcode.Usage, nil, err
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
+		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
+	}})
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	defer func() { _ = l.Close() }()
+	p, err := lang.Load(l, file, entry)
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	v, err := p.Run(ctx, lang.RunOptions{
+		RunID:     runID,
+		Now:       time.Now(),
+		Params:    params,
+		Inventory: inv,
+		Events:    bus,
+		MaxSteps:  c.MaxSteps,
+		Sched:     sched.Options{Forks: c.Forks, OpTimeout: opTimeout},
+	})
+	switch {
+	case err == nil:
+		return exitcode.OK, lang.Plain(v), nil
+	case errors.Is(err, lang.ErrParams):
+		return exitcode.Usage, nil, err
+	case errors.Is(err, lang.ErrBudget):
+		return exitcode.Aborted, nil, err
+	case ctx.Err() != nil:
+		return exitcode.Aborted, nil, fmt.Errorf("run stopped (%v): %w", context.Cause(ctx), err)
+	default:
+		return exitcode.Failed, nil, err
+	}
+}
+
+// snapshot keeps the inventory and the parameters in the run record.
+func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]string) error {
+	for name, v := range map[string]any{"inventory.json": inv.Describe(), "params.json": params} {
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := rec.WriteFile(name, append(b, '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func version() string {
+	if metadata.GitTag != "" {
+		return metadata.GitTag
+	}
+	return "dev"
+}
+
+func parseParams(kvs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, kv := range kvs {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("-p %q: want name=value", kv)
+		}
+		if _, dup := out[k]; dup {
+			return nil, fmt.Errorf("-p %s given twice", k)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// Lint loads a play and checks it without running it: the load graph, the
+// entry function and the parameter declarations.
+type Lint struct {
+	Target
+	MaxSteps uint64 `long:"max-steps" description:"Step budget of each module's top level" default:"10000000"`
+}
+
+// Execute loads the play and prints what it found.
+func (c *Lint) Execute([]string) error {
+	file, entry := c.split()
+	root, err := Root(file)
+	if err != nil {
+		return usage(err)
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, MaxSteps: c.MaxSteps})
+	if err != nil {
+		return usage(err)
+	}
+	defer func() { _ = l.Close() }()
+	p, err := lang.Lint(l, file, entry)
+	if err != nil {
+		return usage(err)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s:%s: ok\n", p.Label, p.Entry)
+	mods := l.Modules()
+	sort.Strings(mods)
+	fmt.Fprintf(&b, "modules: %s\n", strings.Join(mods, ", "))
+	if p.Params != nil {
+		for _, d := range p.Params.Describe() {
+			def := "required"
+			if d[2] != "" {
+				def = "default " + d[2]
+			}
+			fmt.Fprintf(&b, "param %s: %s, %s", d[0], d[1], def)
+			if d[3] != "" {
+				fmt.Fprintf(&b, " (%s)", d[3])
+			}
+			b.WriteByte('\n')
+		}
+	}
+	_, err = io.WriteString(Stdout, b.String())
+	return err
+}

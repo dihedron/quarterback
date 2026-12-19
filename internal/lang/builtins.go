@@ -1,0 +1,674 @@
+package lang
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+
+	"go.starlark.net/lib/json"
+	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
+	yaml "go.yaml.in/yaml/v3"
+
+	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/quarterback/internal/secret"
+)
+
+// Limits of the data builtins.
+const (
+	MaxRetries      = 100
+	MaxTemplateSize = 1 << 20
+	MaxYAMLSize     = 4 << 20
+)
+
+// errFail marks the errors raised by fail().
+var errFail = errors.New("fail")
+
+type failError struct{ msg string }
+
+func (e *failError) Error() string        { return e.msg }
+func (e *failError) Is(target error) bool { return target == errFail }
+
+// programBuiltins are the predeclared names of program modules (spec §3).
+// Operations are not among them: they come from load("@op//...").
+func programBuiltins() starlark.StringDict {
+	return starlark.StringDict{
+		"struct":   starlark.NewBuiltin("struct", starlarkstruct.Make),
+		"record":   starlark.NewBuiltin("record", builtinRecord),
+		"json":     json.Module,
+		"yaml":     &starlarkstruct.Module{Name: "yaml", Members: starlark.StringDict{"decode": starlark.NewBuiltin("yaml.decode", yamlDecode)}},
+		"template": &starlarkstruct.Module{Name: "template", Members: starlark.StringDict{"render": starlark.NewBuiltin("template.render", templateRender)}},
+		"fail":     starlark.NewBuiltin("fail", builtinFail),
+		"assert_":  starlark.NewBuiltin("assert_", builtinAssert),
+		"log":      logModule(),
+		"secret":   starlark.NewBuiltin("secret", builtinSecret),
+		"params":   starlark.NewBuiltin("params", builtinParams),
+		"param":    paramModule(),
+		"attempt":  starlark.NewBuiltin("attempt", builtinAttempt),
+		"retry":    starlark.NewBuiltin("retry", builtinRetry),
+		"wait_for": starlark.NewBuiltin("wait_for", builtinWaitFor),
+		"parallel": starlark.NewBuiltin("parallel", builtinParallel),
+		"serial":   starlark.NewBuiltin("serial", builtinSerial),
+		"spawn":    starlark.NewBuiltin("spawn", builtinSpawn),
+		"join":     starlark.NewBuiltin("join", builtinJoin),
+		"host":     starlark.NewBuiltin("host", builtinRuntimeHost),
+		"hostset":  starlark.NewBuiltin("hostset", builtinHostSet),
+	}
+}
+
+func builtinFail(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var msg string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &msg); err != nil {
+		return nil, err
+	}
+	return nil, &failError{msg: msg}
+}
+
+func builtinAssert(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		cond starlark.Value
+		msg  = "assertion failed"
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "cond", &cond, "msg?", &msg); err != nil {
+		return nil, err
+	}
+	if !cond.Truth() {
+		return nil, &failError{msg: msg}
+	}
+	return starlark.None, nil
+}
+
+func logModule() *starlarkstruct.Module {
+	members := starlark.StringDict{}
+	for _, level := range []string{"debug", "info", "warn"} {
+		members[level] = starlark.NewBuiltin("log."+level, func(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var msg string
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, nil, 1, &msg); err != nil {
+				return nil, err
+			}
+			attrs := map[string]any{"level": level, "msg": msg, "site": site(thr, 1)}
+			for _, kv := range kwargs {
+				k := string(kv[0].(starlark.String))
+				if k == "level" || k == "msg" || k == "site" {
+					return nil, fmt.Errorf("%s: field %q is reserved", b.Name(), k)
+				}
+				v, err := FromStarlark(kv[1], MaskSecrets)
+				if err != nil {
+					v = kv[1].String()
+				}
+				attrs[k] = v
+			}
+			typ := event.Log
+			if level == "warn" {
+				typ = event.Warn
+			}
+			if r := runtimeOf(thr); r != nil {
+				r.emit(taskID(thr), typ, attrs)
+			}
+			return starlark.None, nil
+		})
+	}
+	return &starlarkstruct.Module{Name: "log", Members: members}
+}
+
+func builtinSecret(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var ref string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &ref); err != nil {
+		return nil, err
+	}
+	r, err := secret.Parse(ref)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	return &Secret{ref: r}, nil
+}
+
+func yamlDecode(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var s string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &s); err != nil {
+		return nil, err
+	}
+	v, err := DecodeYAML([]byte(s))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	return ToStarlark(v)
+}
+
+// DecodeYAML reads one YAML document into plain data. Anchors, aliases and
+// custom tags are refused; mapping keys must be strings.
+func DecodeYAML(src []byte) (any, error) {
+	if len(src) > MaxYAMLSize {
+		return nil, fmt.Errorf("document larger than %d bytes", MaxYAMLSize)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if err.Error() == "EOF" {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		return nil, errors.New("more than one document")
+	}
+	return yamlValue(&doc, 0)
+}
+
+func yamlValue(n *yaml.Node, depth int) (any, error) {
+	if depth > maxDepth {
+		return nil, fmt.Errorf("line %d: nested deeper than %d", n.Line, maxDepth)
+	}
+	if n.Anchor != "" || n.Kind == yaml.AliasNode {
+		return nil, fmt.Errorf("line %d: anchors and aliases are not allowed", n.Line)
+	}
+	switch n.Kind {
+	case yaml.DocumentNode:
+		if len(n.Content) == 0 {
+			return nil, nil
+		}
+		return yamlValue(n.Content[0], depth+1)
+	case yaml.SequenceNode:
+		out := make([]any, len(n.Content))
+		for i, c := range n.Content {
+			v, err := yamlValue(c, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = v
+		}
+		return out, nil
+	case yaml.MappingNode:
+		out := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
+				return nil, fmt.Errorf("line %d: mapping keys must be strings", k.Line)
+			}
+			if _, dup := out[k.Value]; dup {
+				return nil, fmt.Errorf("line %d: key %q repeated", k.Line, k.Value)
+			}
+			v, err := yamlValue(n.Content[i+1], depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[k.Value] = v
+		}
+		return out, nil
+	case yaml.ScalarNode:
+		switch n.Tag {
+		case "!!str":
+			return n.Value, nil
+		case "!!null":
+			return nil, nil
+		case "!!bool":
+			var b bool
+			if err := n.Decode(&b); err != nil {
+				return nil, err
+			}
+			return b, nil
+		case "!!int":
+			var i int64
+			if err := n.Decode(&i); err != nil {
+				return nil, fmt.Errorf("line %d: %w", n.Line, err)
+			}
+			return i, nil
+		case "!!float":
+			var f float64
+			if err := n.Decode(&f); err != nil {
+				return nil, err
+			}
+			if math.IsNaN(f) || math.IsInf(f, 0) {
+				return nil, fmt.Errorf("line %d: %s is not a plain number", n.Line, n.Value)
+			}
+			return f, nil
+		}
+	}
+	return nil, fmt.Errorf("line %d: tag %s is not allowed", n.Line, n.Tag)
+}
+
+type capped struct {
+	bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.Len()+len(p) > c.max {
+		return 0, fmt.Errorf("output larger than %d bytes", c.max)
+	}
+	return c.Buffer.Write(p)
+}
+
+// templateRender is template.render(text, **data): Go's text/template, with
+// only the data given (no ambient variables) and missing keys as errors.
+func templateRender(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var text string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, nil, 1, &text); err != nil {
+		return nil, err
+	}
+	data := map[string]any{}
+	for _, kv := range kwargs {
+		k := string(kv[0].(starlark.String))
+		v, err := FromStarlark(kv[1], RefuseSecrets)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", b.Name(), k, err)
+		}
+		data[k] = v
+	}
+	t, err := template.New("template").Option("missingkey=error").Parse(text)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	out := &capped{max: MaxTemplateSize}
+	if err := t.Execute(out, data); err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	return starlark.String(out.String()), nil
+}
+
+// builtinAttempt is attempt(fn, *args, **kwargs): runs fn and returns an
+// Outcome instead of raising. An exhausted step budget or a cancelled run
+// still raises.
+func builtinAttempt(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if len(args) == 0 {
+		return nil, fmt.Errorf("%s: missing function", b.Name())
+	}
+	fn, ok := args[0].(starlark.Callable)
+	if !ok {
+		return nil, fmt.Errorf("%s: want a function, got %s", b.Name(), args[0].Type())
+	}
+	v, err := starlark.Call(thr, fn, args[1:], kwargs)
+	if err != nil {
+		if stop := interrupted(thr); stop != nil {
+			return nil, err
+		}
+		return outcome(nil, err), nil
+	}
+	return outcome(v, nil), nil
+}
+
+// builtinRetry is retry(fn, attempts=3, delay="1s", backoff=1.0): calls fn
+// until it returns, at most attempts times, waiting delay (multiplied by
+// backoff after each failure) in between.
+func builtinRetry(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		fn       starlark.Callable
+		attempts = 3
+		delay    = "1s"
+		backoff  = 1.0
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "fn", &fn, "attempts?", &attempts, "delay?", &delay, "backoff?", &backoff); err != nil {
+		return nil, err
+	}
+	if attempts < 1 || attempts > MaxRetries {
+		return nil, fmt.Errorf("%s: attempts %d out of range (1 to %d)", b.Name(), attempts, MaxRetries)
+	}
+	if backoff < 1 || backoff > 10 {
+		return nil, fmt.Errorf("%s: backoff %g out of range (1 to 10)", b.Name(), backoff)
+	}
+	d, err := ParseDuration(delay)
+	if err != nil {
+		return nil, fmt.Errorf("%s: delay: %w", b.Name(), err)
+	}
+	_, ctx, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	var last error
+	for i := range attempts {
+		if i > 0 {
+			if err := runtimeOf(thr).sleep(ctx, d); err != nil {
+				return nil, fmt.Errorf("%s: %w", b.Name(), err)
+			}
+			d = min(time.Duration(float64(d)*backoff), time.Hour)
+		}
+		v, err := starlark.Call(thr, fn, nil, nil)
+		if err == nil {
+			return v, nil
+		}
+		if stop := interrupted(thr); stop != nil {
+			return nil, err
+		}
+		last = err
+	}
+	return nil, fmt.Errorf("%s: %d attempts failed, the last with: %w", b.Name(), attempts, last)
+}
+
+func builtinWaitFor(_ *starlark.Thread, b *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+	return nil, fmt.Errorf("%s: not available yet: it needs the SSH transport", b.Name())
+}
+
+// threshold reads max_fail: a count or a percentage string ("10%").
+func threshold(v starlark.Value) (sched.Threshold, error) {
+	switch x := v.(type) {
+	case nil, starlark.NoneType:
+		return sched.Threshold{}, nil
+	case starlark.Int:
+		n, ok := x.Int64()
+		if !ok || n < 0 || n > math.MaxInt32 {
+			return sched.Threshold{}, fmt.Errorf("max_fail %s out of range", x)
+		}
+		return sched.Threshold{Count: int(n)}, nil
+	case starlark.String:
+		p, err := percent(string(x), 0)
+		if err != nil {
+			return sched.Threshold{}, fmt.Errorf("max_fail: %w", err)
+		}
+		return sched.Threshold{Percent: p}, nil
+	}
+	return sched.Threshold{}, fmt.Errorf("max_fail: want a number or a percentage, got %s", v.Type())
+}
+
+func percent(s string, low int) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSuffix(s, "%"))
+	if !strings.HasSuffix(s, "%") || err != nil || n < low || n > 100 {
+		return 0, fmt.Errorf("invalid percentage %q (%d%% to 100%%)", s, low)
+	}
+	return n, nil
+}
+
+// batches reads serial's batch: a count, a percentage or a list of them.
+func batches(v starlark.Value) ([]inventory.Size, error) {
+	one := func(v starlark.Value) (inventory.Size, error) {
+		switch x := v.(type) {
+		case starlark.Int:
+			n, ok := x.Int64()
+			if !ok || n < 1 || n > math.MaxInt32 {
+				return inventory.Size{}, fmt.Errorf("batch %s out of range", x)
+			}
+			return inventory.Size{Count: int(n)}, nil
+		case starlark.String:
+			p, err := percent(string(x), 1)
+			if err != nil {
+				return inventory.Size{}, fmt.Errorf("batch: %w", err)
+			}
+			return inventory.Size{Percent: p}, nil
+		}
+		return inventory.Size{}, fmt.Errorf("batch: want a number or a percentage, got %s", v.Type())
+	}
+	switch x := v.(type) {
+	case nil, starlark.NoneType:
+		return nil, nil
+	case *starlark.List:
+		if x.Len() == 0 {
+			return nil, errors.New("batch: empty list")
+		}
+		out := make([]inventory.Size, x.Len())
+		for i := range out {
+			z, err := one(x.Index(i))
+			if err != nil {
+				return nil, err
+			}
+			out[i] = z
+		}
+		return out, nil
+	}
+	z, err := one(v)
+	return []inventory.Size{z}, err
+}
+
+func hostSetArg(fname string, v starlark.Value) (*HostSet, error) {
+	switch x := v.(type) {
+	case *HostSet:
+		return x, nil
+	case *Host:
+		return &HostSet{set: inventory.NewHostSet(x.h), hosts: []*Host{x}}, nil
+	}
+	return nil, fmt.Errorf("%s: want a hostset, got %s", fname, v.Type())
+}
+
+// body returns the sched.Body calling fn(host) in a new thread.
+func (r *runtime) body(fn starlark.Callable, set *HostSet) sched.Body {
+	byHost := map[*inventory.Host]*Host{}
+	for _, h := range set.hosts {
+		byHost[h.h] = h
+	}
+	return func(ctx context.Context, tk *sched.Task, h *inventory.Host) (any, error) {
+		return r.call(ctx, tk, fn, starlark.Tuple{byHost[h]}, nil)
+	}
+}
+
+// builtinParallel is parallel(hosts, body, limit=0, max_fail=0, fail_fast=False).
+func builtinParallel(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		hosts    starlark.Value
+		fn       starlark.Callable
+		limit    int
+		maxFail  starlark.Value
+		failFast bool
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "hosts", &hosts, "body", &fn, "limit?", &limit, "max_fail?", &maxFail, "fail_fast?", &failFast); err != nil {
+		return nil, err
+	}
+	tk, ctx, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	set, err := hostSetArg(b.Name(), hosts)
+	if err != nil {
+		return nil, err
+	}
+	mf, err := threshold(maxFail)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	fn.Freeze()
+	r := runtimeOf(thr)
+	f, err := tk.Parallel(ctx, site(thr, 1), set.set, r.body(fn, set), sched.Policy{Limit: limit, MaxFail: mf, FailFast: failFast})
+	if err != nil {
+		return nil, err
+	}
+	return newPerHost(f, set), nil
+}
+
+// builtinSerial is serial(hosts, body, batch=None, max_fail=0, pause=None).
+func builtinSerial(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		hosts   starlark.Value
+		fn      starlark.Callable
+		batch   starlark.Value
+		maxFail starlark.Value
+		pause   string
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "hosts", &hosts, "body", &fn, "batch?", &batch, "max_fail?", &maxFail, "pause?", &pause); err != nil {
+		return nil, err
+	}
+	tk, ctx, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	set, err := hostSetArg(b.Name(), hosts)
+	if err != nil {
+		return nil, err
+	}
+	mf, err := threshold(maxFail)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	sizes, err := batches(batch)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	var p time.Duration
+	if pause != "" {
+		if p, err = ParseDuration(pause); err != nil {
+			return nil, fmt.Errorf("%s: pause: %w", b.Name(), err)
+		}
+	}
+	fn.Freeze()
+	r := runtimeOf(thr)
+	f, err := tk.Serial(ctx, site(thr, 1), set.set, r.body(fn, set), sched.SerialPolicy{Batch: sizes, MaxFail: mf, Pause: p})
+	if err != nil {
+		return nil, err
+	}
+	return newPerHost(f, set), nil
+}
+
+// builtinSpawn is spawn(fn, *args, **kwargs).
+func builtinSpawn(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if len(args) == 0 {
+		return nil, fmt.Errorf("%s: missing function", b.Name())
+	}
+	fn, ok := args[0].(starlark.Callable)
+	if !ok {
+		return nil, fmt.Errorf("%s: want a function, got %s", b.Name(), args[0].Type())
+	}
+	tk, ctx, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	rest := args[1:]
+	fn.Freeze()
+	rest.Freeze()
+	for _, kv := range kwargs {
+		kv.Freeze()
+	}
+	r := runtimeOf(thr)
+	f, err := tk.Spawn(ctx, site(thr, 1), func(ctx context.Context, child *sched.Task) (any, error) {
+		return r.call(ctx, child, fn, rest, kwargs)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Future{f: f}, nil
+}
+
+// builtinJoin is join(futures, max_fail=0): the values in the order given;
+// a failure allowed by max_fail holds its Outcome.
+func builtinJoin(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var (
+		list    *starlark.List
+		maxFail starlark.Value
+	)
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "futures", &list, "max_fail?", &maxFail); err != nil {
+		return nil, err
+	}
+	tk, _, err := taskOf(thr)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	mf, err := threshold(maxFail)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	fs := make([]*sched.Future, list.Len())
+	for i := range fs {
+		f, ok := list.Index(i).(*Future)
+		if !ok {
+			return nil, fmt.Errorf("%s: [%d]: want a future, got %s", b.Name(), i, list.Index(i).Type())
+		}
+		fs[i] = f.f
+	}
+	outs, err := tk.Join(fs, mf)
+	if err != nil {
+		return nil, err
+	}
+	vs := make([]starlark.Value, len(outs))
+	for i, o := range outs {
+		if o.OK() {
+			v, _ := o.Value.(starlark.Value)
+			if v == nil {
+				v = starlark.None
+			}
+			vs[i] = v
+			continue
+		}
+		vs[i] = outcome(nil, o.Err)
+	}
+	return starlark.NewList(vs), nil
+}
+
+// builtinRuntimeHost is host(name, address=, port=, user=, become=,
+// groups=, vars=): a host made by the program (spec §5). It is not added
+// to ctx.inventory.
+func builtinRuntimeHost(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	spec, err := hostSpec(b.Name(), args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := taskOf(thr); err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	r := runtimeOf(thr)
+	h, err := r.inv.NewHost(spec)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.hosts.get(h)
+}
+
+// hostSpec reads the arguments of host() in programs and inventories.
+func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (inventory.Spec, error) {
+	var (
+		s      inventory.Spec
+		groups *starlark.List
+		vars   *starlark.Dict
+	)
+	if err := starlark.UnpackArgs(fname, args, kwargs, "name", &s.Name, "address?", &s.Address, "port?", &s.Port,
+		"user?", &s.User, "become?", &s.Become, "groups?", &groups, "vars?", &vars); err != nil {
+		return s, err
+	}
+	if groups != nil {
+		for i := range groups.Len() {
+			g, ok := groups.Index(i).(starlark.String)
+			if !ok {
+				return s, fmt.Errorf("%s: groups[%d]: want a string, got %s", fname, i, groups.Index(i).Type())
+			}
+			s.Groups = append(s.Groups, string(g))
+		}
+	}
+	if vars != nil {
+		v, err := FromStarlark(vars, KeepSecrets)
+		if err != nil {
+			return s, fmt.Errorf("%s: vars%w", fname, prefixed(err))
+		}
+		s.Vars = v.(map[string]any)
+	}
+	return s, nil
+}
+
+// prefixed puts ": " before an error that does not start with a path.
+func prefixed(err error) error {
+	if m := err.Error(); strings.HasPrefix(m, "[") || strings.HasPrefix(m, ".") {
+		return err
+	}
+	return fmt.Errorf(": %w", err)
+}
+
+// builtinHostSet is hostset([hosts...]).
+func builtinHostSet(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var items starlark.Iterable = starlark.NewList(nil)
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0, &items); err != nil {
+		return nil, err
+	}
+	var hs []*inventory.Host
+	byHost := map[*inventory.Host]*Host{}
+	it := items.Iterate()
+	defer it.Done()
+	var v starlark.Value
+	for i := 0; it.Next(&v); i++ {
+		h, ok := v.(*Host)
+		if !ok {
+			return nil, fmt.Errorf("%s: [%d]: want a host, got %s", b.Name(), i, v.Type())
+		}
+		hs = append(hs, h.h)
+		byHost[h.h] = h
+	}
+	set := inventory.NewHostSet(hs...)
+	out := &HostSet{set: set}
+	for _, h := range set.Hosts() {
+		out.hosts = append(out.hosts, byHost[h])
+	}
+	return out, nil
+}

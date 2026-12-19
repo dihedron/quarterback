@@ -1,0 +1,243 @@
+// Package lang is the language runtime of spec §3 and §4: modules in
+// standard Starlark, loaded once and frozen; the engine types (context,
+// inventory, host, hostset, secret, outcome, perhost, future, records); and
+// the builtins, with the concurrency builtins bridged to the scheduler.
+//
+// Programs cannot loop forever (no while, no recursion, a step budget per
+// thread, deadlines through the scheduler) and see no clock, randomness,
+// environment or file system: only what ctx and operations give them.
+package lang
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"go.starlark.net/starlark"
+
+	"github.com/dihedron/quarterback/internal/durability"
+	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/quarterback/internal/sched"
+)
+
+// DefaultEntry is the function a play runs when none is named.
+const DefaultEntry = "main"
+
+// ErrParams marks a parameter the command line got wrong.
+var ErrParams = errors.New("invalid parameters")
+
+// Program is a loaded entry module and the function the play runs.
+type Program struct {
+	Label  string
+	Entry  string
+	Params *Params
+	fn     *starlark.Function
+	loader *Loader
+}
+
+// Load loads the module in file (under the loader's root), with its whole
+// load graph, and checks that entry is a function of one parameter (ctx)
+// and that PARAMS, if any, comes from params().
+func Load(l *Loader, file, entry string) (*Program, error) {
+	if entry == "" {
+		entry = DefaultEntry
+	}
+	label, err := l.Label(file)
+	if err != nil {
+		return nil, err
+	}
+	g, err := l.Load(label)
+	if err != nil {
+		return nil, err
+	}
+	p := &Program{Label: label, Entry: entry, loader: l}
+	v, ok := g[entry]
+	if !ok {
+		return nil, fmt.Errorf("%s: no function %s", label, entry)
+	}
+	fn, ok := v.(*starlark.Function)
+	if !ok || fn.NumParams() != 1 || fn.HasVarargs() || fn.HasKwargs() {
+		return nil, fmt.Errorf("%s: %s must be a function of one parameter, ctx", label, entry)
+	}
+	p.fn = fn
+	if v, ok := g["PARAMS"]; ok {
+		ps, ok := v.(*Params)
+		if !ok {
+			return nil, fmt.Errorf("%s: PARAMS must be made by params(...), not %s", label, v.Type())
+		}
+		p.Params = ps
+	}
+	return p, nil
+}
+
+// RunOptions configure one run of a program.
+type RunOptions struct {
+	RunID     string
+	Now       time.Time
+	Mode      string // "apply" (check mode comes later)
+	Params    map[string]string
+	Inventory *inventory.Inventory
+	Events    Events
+	Logger    *slog.Logger
+	MaxSteps  uint64
+	Sched     sched.Options
+	// Sleep waits in retry; tests replace it.
+	Sleep func(context.Context, time.Duration) error
+}
+
+// Run binds the parameters and runs the entry function as the main task.
+// The value main returns is frozen.
+func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error) {
+	params, err := p.Params.Bind(o.Params)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrParams, err)
+	}
+	if o.Inventory == nil {
+		inv, err := inventory.NewBuilder().Build()
+		if err != nil {
+			return nil, err
+		}
+		o.Inventory = inv
+	}
+	if o.Mode == "" {
+		o.Mode = "apply"
+	}
+	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
+	r.inv = o.Inventory
+	so := o.Sched
+	so.Events, so.Logger = o.Events, o.Logger
+	s, err := sched.New(so)
+	if err != nil {
+		return nil, err
+	}
+	cv := attrs("context", map[string]starlark.Value{
+		"params":    params,
+		"inventory": &Inventory{r: r},
+		"mode":      starlark.String(o.Mode),
+		"run_id":    starlark.String(o.RunID),
+		"now":       starlark.String(o.Now.UTC().Format(time.RFC3339)),
+	})
+	v, err := s.Run(ctx, durability.RunSpec{RunID: o.RunID, Check: o.Mode == "check"}, func(c context.Context, tk *sched.Task) (any, error) {
+		return r.call(c, tk, p.fn, starlark.Tuple{cv}, nil)
+	})
+	if err != nil {
+		if r.budget.Load() {
+			return nil, fmt.Errorf("%w: %w", ErrBudget, err)
+		}
+		return nil, err
+	}
+	sv, _ := v.(starlark.Value)
+	if sv == nil {
+		sv = starlark.None
+	}
+	return sv, nil
+}
+
+// Inventory is ctx.inventory: the frozen inventory, narrowed by --limit.
+type Inventory struct{ r *runtime }
+
+var _ starlark.HasAttrs = (*Inventory)(nil)
+
+func (i *Inventory) String() string        { return "inventory()" }
+func (i *Inventory) Type() string          { return "inventory" }
+func (i *Inventory) Freeze()               {}
+func (i *Inventory) Truth() starlark.Bool  { return true }
+func (i *Inventory) Hash() (uint32, error) { return 0, errors.New("an inventory cannot be hashed") }
+func (i *Inventory) AttrNames() []string {
+	return []string{"all", "group", "groups", "host", "limit", "select"}
+}
+
+func (i *Inventory) Attr(name string) (starlark.Value, error) {
+	inv := i.r.inv
+	set := func(thr *starlark.Thread, what string, s inventory.HostSet) (starlark.Value, error) {
+		if s.Len() == 0 {
+			i.r.emit(taskID(thr), event.Warn, map[string]any{"msg": "selection is empty", "selection": what, "site": site(thr, 1)})
+		}
+		return i.r.hostSet(s)
+	}
+	switch name {
+	case "all":
+		return starlark.NewBuiltin("all", func(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+				return nil, err
+			}
+			return set(thr, "all()", inv.All())
+		}), nil
+	case "select":
+		return starlark.NewBuiltin("select", func(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var expr string
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &expr); err != nil {
+				return nil, err
+			}
+			s, err := inv.Select(expr)
+			if err != nil {
+				return nil, err
+			}
+			return set(thr, expr, s)
+		}), nil
+	case "group":
+		return starlark.NewBuiltin("group", func(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var g string
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &g); err != nil {
+				return nil, err
+			}
+			if !contains(inv.Groups(), g) {
+				return nil, fmt.Errorf("group: no group %q", g)
+			}
+			return set(thr, "group:"+g, inv.Group(g))
+		}), nil
+	case "host":
+		return starlark.NewBuiltin("host", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var n string
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &n); err != nil {
+				return nil, err
+			}
+			h := inv.Host(n)
+			if h == nil || !inv.All().Contains(h) {
+				return nil, fmt.Errorf("host: no host %q in the inventory (or outside --limit)", n)
+			}
+			i.r.mu.Lock()
+			defer i.r.mu.Unlock()
+			return i.r.hosts.get(h)
+		}), nil
+	case "groups":
+		gs := inv.Groups()
+		t := make(starlark.Tuple, len(gs))
+		for k, g := range gs {
+			t[k] = starlark.String(g)
+		}
+		return t, nil
+	case "limit":
+		return starlark.String(inv.LimitExpr()), nil
+	}
+	return nil, nil
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+// Lint loads the program and reports what is wrong without running it. In
+// this version: the load graph, the entry function and PARAMS.
+func Lint(l *Loader, file, entry string) (*Program, error) { return Load(l, file, entry) }
+
+// Plain converts a value main returned for the run.end event: plain data
+// when it has a plain form, its string otherwise; secrets are masked.
+func Plain(v starlark.Value) any {
+	if v == nil {
+		return nil
+	}
+	p, err := FromStarlark(v, MaskSecrets)
+	if err != nil {
+		return v.String()
+	}
+	return p
+}

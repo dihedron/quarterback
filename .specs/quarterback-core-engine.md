@@ -120,7 +120,7 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `quarterback module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `quarterback module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
-Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state.
+Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (an inventory can loop over a range of hosts); `while` is not, anywhere. Without a `quarterback.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters
 
@@ -139,14 +139,14 @@ def main(ctx):
     ...
 ```
 
-`ctx.params` is a frozen struct validated against `PARAMS` before `main` runs. Unknown `-p key=value` arguments are an error, not silently ignored.
+`ctx.params` is a frozen struct validated against `PARAMS` before `main` runs. Unknown `-p key=value` arguments are an error, not silently ignored. On the command line, list and map parameters are written as JSON (`-p tags='["a","b"]'`) and secret parameters as references (`-p token=vault:kv/ci#token`).
 
 ### Builtins (summary)
 
 - **Data:** `struct`, `record` (typed struct with schema), `json.encode/decode`, `yaml.decode` (read-only), `template.render` (text/template with explicit data, no ambient variables).
 - **Control:** `parallel`, `serial`, `spawn`, `join`, `attempt`, `retry`, `wait_for` (section 7).
-- **Errors:** `fail(msg)` (aborts the current task), `assert_(cond, msg)`.
-- **Logging:** `log.info/warn/debug(msg, **fields)` — emitted as events, never to stdout directly.
+- **Errors:** `fail(msg)` (aborts the current task), `assert_(cond, msg)`. Every error names the file and line it comes from (`lib/web.star:12: ...`).
+- **Logging:** `log.info/warn/debug(msg, **fields)` — emitted as events, never to stdout directly; `print()` is `log.info`.
 - **Secrets:** `secret("vault:kv/db#password")` returns an opaque `Secret` (section 4).
 
 ## 4. Types and values

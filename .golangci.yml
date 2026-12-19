@@ -19,3 +19,8 @@ linters:
       - path: (_test\.go$|^test/)
         linters:
           - gosec
+      # go-flags lists the allowed values of an option as repeated choice
+      # tags, by design
+      - linters:
+          - staticcheck
+        text: 'SA5008: duplicate struct tag "choice"'

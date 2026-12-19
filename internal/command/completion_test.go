@@ -30,7 +30,7 @@ func TestCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", sh, err)
 		}
-		for _, w := range []string{"version", "completion", "record list", "record diff", "--verbose", "--check-for-updates", "--exit-code"} {
+		for _, w := range []string{"version", "completion", "record list", "record diff", "play run", "play lint", "inventory show", "--param", "--limit", "--verbose", "--check-for-updates", "--exit-code"} {
 			if sh == "fish" {
 				w = strings.Replace(w, "--", "-l ", 1)
 			}

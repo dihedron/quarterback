@@ -39,7 +39,7 @@ Acceptance: every merge conflict is reported with both groups; selection results
 
 Acceptance: driven by fake operations in Go tests, including the race detector and a randomized stress test: limits are never exceeded, failure policies stop exactly where specified, results are in inventory order, task IDs are identical across runs.
 
-## M5 — Language runtime (needs go.starlark.net)
+## M5 — Language runtime (needs go.starlark.net) — done
 
 - Loader: `//` project paths, `@std//`, `@op//`; frozen module globals; resolve options without `while` and recursion; step budget per thread.
 - Entry point and `PARAMS`; `ctx` (params, inventory, mode, run ID, run start time); builtins of spec §3 (`struct`, `record`, `json`, `yaml.decode`, `template.render`, `fail`, `assert_`, `log`, `secret`, `attempt`, `retry`, `wait_for`).
@@ -47,6 +47,8 @@ Acceptance: driven by fake operations in Go tests, including the race detector a
 - `inventory.star` loading and `inventory show`; `play run` and `play lint` (loads and literal arguments).
 
 Acceptance: a program cannot loop forever (each mechanism of spec §3 has a test); no clock, randomness or environment is reachable; a play with no operations runs end to end with events and a run record.
+
+Moved: `wait_for` is declared and fails with a clear message until the SSH transport of M7 lands. Added: `inventory show`'s plain and JSON output, the inventory and parameter snapshots in the run record, and `@std//dicts.star` as the first standard-library module.
 
 ## M6 — Plugin protocol and operation registry (needs protobuf, gRPC, go-plugin)
 
@@ -89,4 +91,4 @@ Acceptance: a check run of the worked example of spec §13 reports every downstr
 
 ## Dependencies
 
-New modules are fetched by CI from the Go module proxy as usual. The development sandbox used so far cannot reach `proxy.golang.org`, so M5–M7 need either that host (and `sum.golang.org`) allowed for the sandbox, or a developer machine to run `go get` and commit `go.mod`/`go.sum`. M1–M4 need nothing new.
+New modules are fetched from the Go module proxy as usual, by CI and by the development sandbox (which needs `proxy.golang.org`, `sum.golang.org` and `storage.googleapis.com` allowed).
