@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dihedron/quarterback/internal/event/events.schema.json",
+  "title": "Quarterback event",
+  "description": "One entry of a run's event stream (spec section 11), as written by --output json, --events-file and run records (events.jsonl), one per line.",
+  "type": "object",
+  "required": ["event_schema", "seq", "ts", "run_id", "type"],
+  "additionalProperties": false,
+  "properties": {
+    "event_schema": {
+      "description": "Version of this schema.",
+      "const": 1
+    },
+    "seq": {
+      "description": "Position in the run's stream, from 1, without gaps.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "ts": {
+      "description": "When the event was emitted, in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "run_id": {
+      "description": "The run: its start in UTC and six random hex digits.",
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$"
+    },
+    "task_id": {
+      "description": "The task that emitted the event, derived from the program structure; absent for run-level events.",
+      "type": "string"
+    },
+    "type": {
+      "description": "The kind of event.",
+      "enum": ["run.start", "inventory.built", "task.start", "task.end", "op.start", "op.end", "exec", "log", "warn", "run.end"]
+    },
+    "attrs": {
+      "description": "Fields of the event type, already redacted.",
+      "type": "object"
+    }
+  }
+}

@@ -8,7 +8,7 @@ The design is in [`.specs/quarterback-core-engine.md`](.specs/quarterback-core-e
 
 ## Status
 
-Pre-release (0.0.0): the repository holds the build, the CI and an empty command line with the `version` command only. The engine is not implemented yet.
+Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/quarterback-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with plain and JSON renderers, and run records with the `record` commands. Plays cannot run yet.
 
 ## Build
 
@@ -26,6 +26,12 @@ Building needs Go (the version in `go.mod`), [GoReleaser](https://goreleaser.com
 quarterback version        # one line
 quarterback version -v     # the build in detail
 quarterback version -u     # ask GitHub whether a newer release exists
+
+quarterback record list                 # runs recorded in .quarterback/runs, newest first
+quarterback record show RUN_ID          # a run's events, as it printed them (-o json for JSON Lines)
+quarterback record diff RUN_A RUN_B     # operations whose outcome differs between two runs
+
+quarterback completion bash             # also zsh, fish, powershell
 ```
 
 ## License

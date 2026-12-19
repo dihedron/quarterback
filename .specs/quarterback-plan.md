@@ -14,12 +14,12 @@ The first milestones use the standard library only. From M5 on, new dependencies
 
 Acceptance: completion scripts list exactly the commands and options of the parser; the redactor masks every registered value in text, JSON and diffs, including values split across writes; fuzz target on the redactor.
 
-## M2 — Events, output and run records (standard library)
+## M2 — Events, output and run records (standard library) — done
 
 - Event model of spec §11 (`run.*`, `task.*`, `op.*`, `exec`, `log`, `warn`), `seq`, `ts`, `run_id`, `task_id`; JSON Schema published.
 - Ordered event bus; sinks: `--output plain`, `--output json`, `--events-file`; the human renderer follows in M8.
 - Run record writer (`.quarterback/runs/<run_id>/`) and `record list`, `record show`, `record diff`.
-- Exit codes of spec §11.
+- Exit codes of spec §11; parse errors exit with 3 (usage). `record diff --exit-code` exits with 1 when the runs differ.
 
 Acceptance: events arrive in `seq` order under concurrent producers; every sink sees redacted data only; a run record re-renders identically with `record show`.
 

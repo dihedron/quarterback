@@ -5,7 +5,8 @@ import (
 	"testing"
 )
 
-// run gives 0 for a command and for the help, 1 for what does not parse
+// run gives 0 for a command and for the help, 3 for what does not parse and
+// 1 for a command that fails
 func TestRun(t *testing.T) {
 	was := os.Args
 	t.Cleanup(func() { os.Args = was })
@@ -23,8 +24,10 @@ func TestRun(t *testing.T) {
 		{[]string{"version"}, 0},
 		{[]string{"version", "-v"}, 0},
 		{[]string{"--help"}, 0},
-		{[]string{"nosuch"}, 1},
-		{[]string{"version", "--nosuch"}, 1},
+		{[]string{"nosuch"}, 3},
+		{[]string{"version", "--nosuch"}, 3},
+		{[]string{"record", "show", "--dir", os.TempDir(), "20261219T080000Z-000000"}, 1},
+		{[]string{"record", "list", "--dir", os.TempDir()}, 0},
 	} {
 		os.Args = append([]string{"quarterback"}, c.args...)
 		os.Stdout, os.Stderr = null, null

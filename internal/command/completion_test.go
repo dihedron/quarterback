@@ -30,7 +30,7 @@ func TestCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", sh, err)
 		}
-		for _, w := range []string{"version", "completion", "--verbose", "--check-for-updates"} {
+		for _, w := range []string{"version", "completion", "record list", "record diff", "--verbose", "--check-for-updates", "--exit-code"} {
 			if sh == "fish" {
 				w = strings.Replace(w, "--", "-l ", 1)
 			}
@@ -68,10 +68,13 @@ func TestCompletionBash(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line, want := range map[string]string{
-		"quarterback ver":            "version",
-		"quarterback comp":           "completion",
-		"quarterback version --ver":  "--verbose",
-		"quarterback version --chec": "--check-for-updates",
+		"quarterback ver":                "version",
+		"quarterback comp":               "completion",
+		"quarterback version --ver":      "--verbose",
+		"quarterback version --chec":     "--check-for-updates",
+		"quarterback rec":                "record",
+		"quarterback record sh":          "show",
+		"quarterback record diff --exit": "--exit-code",
 	} {
 		words := strings.Fields(line)
 		cmd := `source "$1"; COMP_WORDS=(` + strings.Join(words, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _quarterback; printf '%s\n' "${COMPREPLY[@]}"`
