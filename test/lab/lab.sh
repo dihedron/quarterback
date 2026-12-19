@@ -85,6 +85,8 @@ lxc() { if [[ -n "${LAB_STDIN:-}" ]]; then "${LXC[@]}" "$@"; else "${LXC[@]}" "$
 lxd() { lxc --project "$LAB_PROJECT" "$@"; }
 exists() { lxd info "$1" >/dev/null 2>&1; }
 running() { [[ "$(lxd list "^$1\$" -c s -f csv)" == RUNNING ]]; }
+# start NAME; a machine that restarts by itself may be up before we ask.
+start() { running "$1" || lxd start "$1" || running "$1"; }
 # ours KIND NAME: the object is the lab's.
 ours() { [[ "$(lxc "$1" get "$2" "$TAG" 2>/dev/null)" == yes ]]; }
 has_snapshot() { lxc query "/1.0/instances/$1/snapshots/$SNAPSHOT?project=$LAB_PROJECT" >/dev/null 2>&1; }
@@ -191,7 +193,7 @@ YAML
 machine_up() {
 	local name="$1"
 	if exists "$name"; then
-		running "$name" || lxd start "$name"
+		start "$name"
 		return
 	fi
 	info "$name: creating from $(image "$name") ($(address "$name"))"
@@ -249,7 +251,7 @@ trust() {
 
 start_all() {
 	local name
-	for name in $(names); do running "$name" || lxd start "$name"; done
+	for name in $(names); do start "$name"; done
 	for name in $(names); do wait_for "$name"; done
 	# a restored disk takes its whole size in the pool until it is trimmed
 	for name in $(names); do lxd exec "$name" -- fstrim / >/dev/null 2>&1 || info "$name: cannot trim its disk"; done
