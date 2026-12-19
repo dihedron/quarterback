@@ -257,6 +257,35 @@ func TestLeaseRace(t *testing.T) {
 	}
 }
 
+// The host is released, and somebody else wants it, between the moment a
+// controller looks and its claim: mkdir still works in the directory that was
+// moved away, and that claim is worth nothing.
+func TestLeaseMovedAway(t *testing.T) {
+	shells(t)
+	dir := filepath.Join(t.TempDir(), "lease")
+	late := `mkdir() {
+	case $1 in
+	*next.*)
+		mv "$dir" "$dir.gone" && command mkdir -p "$dir/next.0.none"
+		case $1 in /*) ;; *) command mkdir "$1" ;; esac ;;
+	*) command mkdir "$@" ;;
+	esac
+}
+`
+	r, err := (&Target{Run: local()}).do(context.Background(), "", request{
+		text: late + script("lease_take"), args: []string{"late", "c", "600", dir},
+	}, nil, io.Discard)
+	if err == nil {
+		err = r.err()
+	}
+	if kindOf(err) != KindLeased {
+		t.Errorf("got %v, want %s", err, KindLeased)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "holder")); err == nil {
+		t.Error("it wrote over the lease of the other")
+	}
+}
+
 func TestLeaseScript(t *testing.T) {
 	for name, sh := range shells(t) {
 		t.Run(name, func(t *testing.T) {
