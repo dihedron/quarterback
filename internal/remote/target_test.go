@@ -153,6 +153,7 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				`sr_emit out x "$(sr_dirname /a) $(sr_dirname a) $(sr_dirname /a/b)"`:                                                                "/ . /a",
 				`sr_have() { [ "$1" = apk ]; }; sr_emit out x "$(sr_pkg_manager)"`:                                                                   "apk",
 				`sr_have() { [ "$1" = sv ]; }; sv() { sr_emit out x "$*"; }; sr_service no-such-service reload`:                                      "",
+				`sr_have() { [ "$1" = curl ]; }; curl() { sr_emit out x "$5"; }; sr_fetch HtTpS://x /y`:                                              "=https",
 				`sr_have() { [ "$1" = curl ]; }; curl() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 				`sr_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 			} {
@@ -167,6 +168,7 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 			for script, kind := range map[string]string{
 				`sr_have() { return 1; }; x=$(sr_sha256 "$1")`:                                      KindMissingTool,
 				`sr_have() { return 1; }; sr_pkg_manager`:                                           KindMissingTool,
+				`sr_have() { [ "$1" = wget ]; }; wget() { return 0; }; sr_fetch https://x /y`:       KindMissingTool,
 				`sr_have() { return 1; }; sr_fetch a b`:                                             KindMissingTool,
 				`id() { echo 0; }; sr_stat() { echo "1777 0 0 0"; }; sr_trusted_parent /tmp/./file`: "precondition",
 				`id() { echo 0; }; sr_stat() { echo "775 0 0 0"; }; sr_trusted_parent /etc/file`:    "precondition",

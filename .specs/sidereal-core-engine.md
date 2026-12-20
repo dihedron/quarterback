@@ -623,7 +623,7 @@ Neither the script nor its arguments and environment appear in argv (no leaks vi
 | `sr_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
 | `sr_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
 | `sr_write_atomic path mode` | temp file + `sr_replace` in the same directory | — |
-| `sr_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
+| `sr_fetch url dest` | HTTPS requires curl with HTTPS-only redirects | HTTP also supports wget and BusyBox wget. Missing HTTPS support returns `missing_tool`. |
 | `sr_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
 | `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
 | `sr_emit`, `sr_changed`, `sr_diff`, `sr_fail` | protocol output (below) | — |

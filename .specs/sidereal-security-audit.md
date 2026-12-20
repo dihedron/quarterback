@@ -4,7 +4,13 @@
 - **Commit:** `e911859` (`docs/backlog-crlf`)
 - **Scope:** Generated and embedded POSIX/bash scripts (`internal/remote/script.go`, `internal/remote/sh/*.sh`, `internal/std/sh/*.sh`, `internal/command/completion.go`, `showcases/**/*.sh`, `packaging/postinstall.sh`, `test/lab/lab.sh`, `test/bench/run.sh`) and core Go codebase (`cmd/sidereal`, `internal/*`, `pkg/*`).
 
-## Summary
+## Remediation status
+
+The findings, proposed fixes and verdict below describe the original commit. Use the [remediation record](sidereal-security-audit-review.md#remediation-record) for implementation choices, regression tests and operating limits. The review rejected the crash claim in finding 12. The other findings received code or test changes.
+
+The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory checks for root, snapshot redaction at run exit and HTTPS-only redirects for target HTTPS downloads. Operators should run shared-tree operations as the directory owner and install curl for target HTTPS downloads.
+
+## Original summary
 
 **What this repo does:** Sidereal is an agentless configuration and automation engine in Go that runs Starlark plays from a controller over SSH, sending POSIX shell scriptlets to Linux targets with no agent installed. It manages host leases, privilege escalation (`sudo`/`doas`), secret redaction, run records, and hash-pinned gRPC plugins.
 
@@ -164,7 +170,7 @@
 
 ---
 
-## Verdict
+## Original verdict
 
 Strong security architecture overall (Starlark sandboxing, hash-pinned plugins with AutoMTLS and `SkipHostEnv`, nonce-framed records, `os.OpenRoot` for modules), but fix **1–6 first** (symlink root escalation in `file_unpack`/`file_set`, `Redactor` data race, `SR_NONCE` leak in `ps`, and unredacted `params.json`/`inventory.json` and `inventory show` errors).
 
