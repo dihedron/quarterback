@@ -62,11 +62,18 @@ func httpOps() []sdk.Operation {
 	}
 }
 
+func checkURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return invalid("url: want http:// or https://")
+	}
+	return nil
+}
+
 // open sends a request; the caller closes the body.
 func open(ctx context.Context, in requestIn) (*http.Response, error) {
-	u, err := url.Parse(in.URL)
-	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
-		return nil, invalid("url: want http:// or https://")
+	if err := checkURL(in.URL); err != nil {
+		return nil, err
 	}
 	r, err := http.NewRequestWithContext(ctx, in.Method, in.URL, strings.NewReader(string(in.Body)))
 	if err != nil {
@@ -143,6 +150,9 @@ type downloadIn struct {
 var sumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func fileDownload(ctx sdk.Ctx, h sdk.Host, in downloadIn) (p sdk.Plan[fileOut], _ func(*fileOut) error, err error) {
+	if err := checkURL(in.URL); err != nil {
+		return p, nil, err
+	}
 	want := strings.ToLower(in.SHA256)
 	switch {
 	case want == "" && !in.Insecure:

@@ -541,12 +541,13 @@ func TestDownloadAndHTTP(t *testing.T) {
 			`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "`+strings.Repeat("0", 64)+`", via = "target")`,
 			`kind(file.download, h, url = "`+srv.URL+`/gone", dest = W + "/x", insecure = True, via = "target")`)
 	}
-	b.want(`["checksum", "http_status", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", False]`,
+	b.want(`["checksum", "http_status", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", False]`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "`+strings.Repeat("0", 64)+`")`,
 		`kind(file.download, h, url = "`+srv.URL+`/gone", dest = W + "/x", insecure = True)`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x")`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "abc")`,
 		`kind(file.download, h, url = "file:///etc/passwd", dest = W + "/x", insecure = True)`,
+		`kind(file.download, h, url = "file:///etc/passwd", dest = W + "/x", insecure = True, via = "target")`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", insecure = True, via = "target", secret_headers = `+token+`)`,
 		`file.stat(h, path = W + "/x").out.exists`)
 

@@ -164,7 +164,7 @@ sr_write_atomic() {
 # sr_fetch URL DEST downloads a file.
 sr_fetch() {
 	if sr_have curl; then
-		curl -fsSL -o "$2" -- "$1"
+		curl -fsSLg --proto '=http,https' --proto-redir '=http,https' -o "$2" -- "$1"
 	elif sr_have wget; then
 		wget -q -O "$2" -- "$1"
 	elif sr_have busybox && busybox wget --help >/dev/null 2>&1; then
