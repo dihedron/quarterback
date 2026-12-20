@@ -56,8 +56,11 @@ func (r *Redactor) Add(value string) {
 	if slices.Contains(r.values, value) {
 		return
 	}
-	r.values = append(r.values, value)
-	slices.SortStableFunc(r.values, func(a, b string) int { return len(b) - len(a) })
+	next := make([]string, len(r.values)+1)
+	copy(next, r.values)
+	next[len(r.values)] = value
+	slices.SortStableFunc(next, func(a, b string) int { return len(b) - len(a) })
+	r.values = next
 }
 
 // Len is the number of values registered.
