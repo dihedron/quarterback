@@ -2,7 +2,7 @@
 sr_trusted_parent "$2" "$4" new
 new=$(sr_mktemp "$(sr_dirname "$2")") || sr_fail "cannot write in the directory of $2"
 trap 'rm -f -- "$new"' EXIT
-sr_fetch "$1" "$new" >&2 || sr_fail "cannot download $1" download
+sr_fetch "$1" "$new" "$5" >&2 || sr_fail "cannot download $1" download
 sum=$(sr_sha256 "$new")
 if [ -n "$5" ] && [ "$sum" != "$5" ]; then
 	sr_fail "$1 has the checksum $sum, not $5" checksum

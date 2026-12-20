@@ -624,7 +624,7 @@ Neither the script nor its arguments and environment appear in argv (no leaks vi
 | `sr_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
 | `sr_trusted_parent path [owner [new]]` | `stat` on every directory of the path, when root runs it (threat model) | `ls -ldn`; `readlink` or `ls -ld` for links |
 | `sr_write_atomic path mode` | temp file + `sr_replace` in the same directory | — |
-| `sr_fetch url dest` | HTTPS requires curl with HTTPS-only redirects | HTTP also supports wget and BusyBox wget. Missing HTTPS support returns `missing_tool`. |
+| `sr_fetch url dest [sha256]` | `curl`, with HTTPS-only redirects for an HTTPS URL | `wget`, BusyBox `wget`; not for HTTPS without a checksum, because `wget` cannot refuse a redirect to HTTP: `missing_tool` |
 | `sr_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
 | `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
 | `sr_emit`, `sr_changed`, `sr_diff`, `sr_fail` | protocol output (below) | — |

@@ -260,12 +260,14 @@ sr_write_atomic() {
 	sr_fail "cannot write $1"
 }
 
-# sr_fetch URL DEST downloads a file.
+# sr_fetch URL DEST [SHA256] downloads a file. The caller compares the checksum.
+# Without one, only HTTPS vouches for the content, and only curl can refuse a
+# redirect from HTTPS to HTTP.
 sr_fetch() {
 	sr__redir='=http,https'
 	case $1 in
 	[Hh][Tt][Tt][Pp][Ss]:*)
-		sr_have curl || sr_missing curl
+		[ -n "${3:-}" ] || sr_have curl || sr_missing curl
 		sr__redir='=https'
 		;;
 	esac

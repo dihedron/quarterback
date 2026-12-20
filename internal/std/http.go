@@ -148,7 +148,7 @@ type downloadIn struct {
 	Dest     sdk.Path              `sidereal:"dest,required" doc:"the file on the host; its directory must exist"`
 	SHA256   string                `sidereal:"sha256" doc:"its checksum, required unless insecure"`
 	Insecure bool                  `sidereal:"insecure" doc:"accept any content; a file that is there already is kept"`
-	Via      string                `sidereal:"via,enum=controller|target,default=controller" doc:"who downloads it; target needs curl or wget there"`
+	Via      string                `sidereal:"via,enum=controller|target,default=controller" doc:"who downloads it; target needs curl or wget there, and curl if insecure over HTTPS"`
 	Headers  map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization; controller only"`
 	Mode     string                `sidereal:"mode" doc:"octal, such as \"0755\" (default: as it is; 0644 for a new file)"`
 	Owner    string                `sidereal:"owner"`
