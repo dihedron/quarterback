@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/pkg/metadata"
+	"github.com/dihedron/sidereal/pkg/metadata"
 )
 
 var (
@@ -27,7 +27,7 @@ func server(t *testing.T, status int, body string) *atomic.Int32 {
 	var n atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.Add(1)
-		if r.UserAgent() != "quarterback" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+		if r.UserAgent() != "sidereal" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 			t.Errorf("the request carries %q, %v", r.UserAgent(), r.Header)
 		}
 		w.WriteHeader(status)
@@ -156,7 +156,7 @@ func TestCheckTimeout(t *testing.T) {
 	t.Cleanup(slow.Close)
 	releaseURL, timeout = slow.URL, 100*time.Millisecond
 	t.Cleanup(func() {
-		releaseURL, timeout = "https://api.github.com/repos/dihedron/quarterback/releases/latest", 5*time.Second
+		releaseURL, timeout = "https://api.github.com/repos/dihedron/sidereal/releases/latest", 5*time.Second
 	})
 	start := time.Now()
 	out, _ := output(t, Version{CheckForUpdates: true, Verbose: true})

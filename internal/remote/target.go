@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dihedron/quarterback/internal/lang"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/lang"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // MaxOutput caps the standard output, records apart, and the standard error
@@ -161,7 +161,7 @@ func (t *Target) Exec(ctx context.Context, user string, r *pluginv1.ExecRequest)
 }
 
 // raw runs a command line as it is, for a host without a working sh: without
-// qblib, arguments or another user.
+// srlib, arguments or another user.
 func (t *Target) raw(ctx context.Context, user string, r *pluginv1.ExecRequest, out *capped) (*pluginv1.ExecResponse, error) {
 	if user != "" || len(r.GetArgs()) > 0 || len(r.GetEnv()) > 0 {
 		return nil, failf("invalid_argument", "a raw command runs as the login user, without arguments or environment")
@@ -180,7 +180,7 @@ func (t *Target) raw(ctx context.Context, user string, r *pluginv1.ExecRequest, 
 // Put writes a file atomically, unless it has the content already.
 func (t *Target) Put(ctx context.Context, user string, h *pluginv1.PutHeader, data io.Reader) error {
 	// the checksum comes before the content, which may not fit in memory
-	f, err := os.CreateTemp("", "quarterback-put-*")
+	f, err := os.CreateTemp("", "sidereal-put-*")
 	if err != nil {
 		return fmt.Errorf("put %s: %w", h.GetPath(), err)
 	}

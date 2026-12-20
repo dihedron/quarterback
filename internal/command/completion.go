@@ -11,11 +11,11 @@ import (
 )
 
 // The completion scripts, ported from raphael: static, built from the option
-// parser, so pressing TAB never runs quarterback. Each script finds the
+// parser, so pressing TAB never runs sidereal. Each script finds the
 // command path among the words typed (play run and play check differ),
 // skipping options and their values.
 
-const program = "quarterback"
+const program = "sidereal"
 
 // stdout is where commands print; tests replace it.
 var stdout io.Writer = os.Stdout

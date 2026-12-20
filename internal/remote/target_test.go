@@ -13,8 +13,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/dihedron/quarterback/internal/lang"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/lang"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // local runs commands on this machine, behind a login shell that talks.
@@ -31,7 +31,7 @@ func local(env ...string) Runner {
 	}
 }
 
-// shells are the ones of this machine that qblib claims to support.
+// shells are the ones of this machine that srlib claims to support.
 func shells(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -61,16 +61,16 @@ func TestExecEveryShell(t *testing.T) {
 			r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{
 				Script: `
 printf 'raw \303\251'
-qb_emit out args "$#|$1|$2|$3"
-qb_emit out env "$V"
-x=$(qb_emit out captured "è
+sr_emit out args "$#|$1|$2|$3"
+sr_emit out env "$V"
+x=$(sr_emit out captured "è
 two lines"; echo sub)
-qb_emit out sub "$x"
-qb_changed
-qb_diff "- a
+sr_emit out sub "$x"
+sr_changed
+sr_diff "- a
 + b"
-qb_warn careful
-if qb_have sh; then echo tail; fi
+sr_warn careful
+if sr_have sh; then echo tail; fi
 echo err >&2
 read -r nothing || :
 exit 7`,
@@ -125,7 +125,7 @@ func TestLibraryEveryShell(t *testing.T) {
 			// hide shadows tools, so that the fallbacks run
 			hide := func(names string) string {
 				return `command() { [ "$1" = -v ] && case " ` + names + ` " in *" $2 "*) return 1;; esac; unset -f command 2>/dev/null; command "$@"; r=$?; return $r; }
-qb_have() { case " ` + names + ` " in *" $1 "*) return 1;; esac; command -v "$1" >/dev/null 2>&1; }
+sr_have() { case " ` + names + ` " in *" $1 "*) return 1;; esac; command -v "$1" >/dev/null 2>&1; }
 `
 			}
 			// what chcon was told, with T for the temporary file
@@ -133,28 +133,28 @@ qb_have() { case " ` + names + ` " in *" $1 "*) return 1;; esac; command -v "$1"
 chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; esac; }
 `
 			for script, want := range map[string]string{
-				`qb_emit out x "$(qb_sha256 "$1")"`:                                                                                                  sum,
-				hide("sha256sum") + `qb_emit out x "$(qb_sha256 "$1")"`:                                                                              sum,
-				hide("sha256sum shasum") + `qb_emit out x "$(qb_sha256 "$1")"`:                                                                       sum,
-				hide("sha256sum shasum openssl") + `qb_emit out x "$(qb_sha256 "$1")"`:                                                               sum,
-				`set -- $(qb_stat "$1"); qb_emit out x "$1 $4"`:                                                                                      "640 3",
-				`stat() { return 1; }; set -- $(qb_stat "$1"); qb_emit out x "$1 $4"`:                                                                "640 3",
-				`stat() { return 1; }; set -- $(qb_stat /tmp); qb_emit out x "$1"`:                                                                   "1777",
-				`stat() { return 1; }; set -- $(qb_stat /usr/bin/passwd); qb_emit out x "$1"`:                                                        modeOf("/usr/bin/passwd"),
-				`t=$(qb_mktemp "$2"); set -- $(qb_stat "$t"); qb_emit out x "$1 $4"`:                                                                 "600 0",
-				`t=$(qb_mktemp -d "$2"); set -- $(qb_stat "$t"); qb_emit out x "$1"`:                                                                 "700",
-				`qb_have() { return 1; }; t=$(qb_mktemp "$2"); u=$(qb_mktemp "$2"); [ "$t" != "$u" ]; set -- $(qb_stat "$u"); qb_emit out x "$1 $4"`: "600 0",
-				`qb_have() { return 1; }; t=$(qb_mktemp -d "$2"); set -- $(qb_stat "$t"); qb_emit out x "$1"`:                                        "700",
-				`echo hi | qb_write_atomic "$2/new" 604; set -- $(qb_stat "$2/new"); qb_emit out x "$1 $4"`:                                          "604 3",
-				selinux + `: >"$2/old"; qb_write_atomic "$2/old" 604 <"$1"; qb_emit out x "$did"`:                                                    "chcon --reference=" + dir + "/old -- T",
-				selinux + `qb_write_atomic "$2/label" 604 <"$1"; qb_emit out x "$did"`:                                                               "chcon -- system_u:object_r:etc_t:s0 T",
-				selinux + `matchpathcon() { echo "<<none>>"; }; qb_label "$2" "$2"; qb_emit out x "none$did"`:                                        "none",
-				selinux + `chcon() { return 1; }; qb_label "$1" "$2"; qb_label "$2" "$2"; qb_emit out x ok`:                                          "ok",
-				`qb_emit out x "$(qb_dirname /a) $(qb_dirname a) $(qb_dirname /a/b)"`:                                                                "/ . /a",
-				`qb_have() { [ "$1" = apk ]; }; qb_emit out x "$(qb_pkg_manager)"`:                                                                   "apk",
-				`qb_have() { [ "$1" = sv ]; }; sv() { qb_emit out x "$*"; }; qb_service no-such-service reload`:                                      "",
-				`qb_have() { [ "$1" = curl ]; }; curl() { echo "$@" >&2; }; qb_fetch http://x /y; qb_emit out x ok`:                                  "ok",
-				`qb_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; qb_fetch http://x /y; qb_emit out x ok`:                                  "ok",
+				`sr_emit out x "$(sr_sha256 "$1")"`:                                                                                                  sum,
+				hide("sha256sum") + `sr_emit out x "$(sr_sha256 "$1")"`:                                                                              sum,
+				hide("sha256sum shasum") + `sr_emit out x "$(sr_sha256 "$1")"`:                                                                       sum,
+				hide("sha256sum shasum openssl") + `sr_emit out x "$(sr_sha256 "$1")"`:                                                               sum,
+				`set -- $(sr_stat "$1"); sr_emit out x "$1 $4"`:                                                                                      "640 3",
+				`stat() { return 1; }; set -- $(sr_stat "$1"); sr_emit out x "$1 $4"`:                                                                "640 3",
+				`stat() { return 1; }; set -- $(sr_stat /tmp); sr_emit out x "$1"`:                                                                   "1777",
+				`stat() { return 1; }; set -- $(sr_stat /usr/bin/passwd); sr_emit out x "$1"`:                                                        modeOf("/usr/bin/passwd"),
+				`t=$(sr_mktemp "$2"); set -- $(sr_stat "$t"); sr_emit out x "$1 $4"`:                                                                 "600 0",
+				`t=$(sr_mktemp -d "$2"); set -- $(sr_stat "$t"); sr_emit out x "$1"`:                                                                 "700",
+				`sr_have() { return 1; }; t=$(sr_mktemp "$2"); u=$(sr_mktemp "$2"); [ "$t" != "$u" ]; set -- $(sr_stat "$u"); sr_emit out x "$1 $4"`: "600 0",
+				`sr_have() { return 1; }; t=$(sr_mktemp -d "$2"); set -- $(sr_stat "$t"); sr_emit out x "$1"`:                                        "700",
+				`echo hi | sr_write_atomic "$2/new" 604; set -- $(sr_stat "$2/new"); sr_emit out x "$1 $4"`:                                          "604 3",
+				selinux + `: >"$2/old"; sr_write_atomic "$2/old" 604 <"$1"; sr_emit out x "$did"`:                                                    "chcon --reference=" + dir + "/old -- T",
+				selinux + `sr_write_atomic "$2/label" 604 <"$1"; sr_emit out x "$did"`:                                                               "chcon -- system_u:object_r:etc_t:s0 T",
+				selinux + `matchpathcon() { echo "<<none>>"; }; sr_label "$2" "$2"; sr_emit out x "none$did"`:                                        "none",
+				selinux + `chcon() { return 1; }; sr_label "$1" "$2"; sr_label "$2" "$2"; sr_emit out x ok`:                                          "ok",
+				`sr_emit out x "$(sr_dirname /a) $(sr_dirname a) $(sr_dirname /a/b)"`:                                                                "/ . /a",
+				`sr_have() { [ "$1" = apk ]; }; sr_emit out x "$(sr_pkg_manager)"`:                                                                   "apk",
+				`sr_have() { [ "$1" = sv ]; }; sv() { sr_emit out x "$*"; }; sr_service no-such-service reload`:                                      "",
+				`sr_have() { [ "$1" = curl ]; }; curl() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
+				`sr_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 			} {
 				got, err := run(script, file, dir)
 				if want == "" && err != nil { // sv cannot report: its descriptor 3 is closed
@@ -165,14 +165,14 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				}
 			}
 			for script, kind := range map[string]string{
-				`qb_have() { return 1; }; x=$(qb_sha256 "$1")`:   KindMissingTool,
-				`qb_have() { return 1; }; qb_pkg_manager`:        KindMissingTool,
-				`qb_have() { return 1; }; qb_fetch a b`:          KindMissingTool,
-				`qb_fail "no such user" precondition`:            "precondition",
-				`qb_fail oops`:                                   "error",
-				`echo x | qb_write_atomic "$2" 644`:              "precondition",
-				`echo x | qb_write_atomic "$2/no/dir/f" 644`:     "error",
-				`echo x | qb_write_atomic "$2/f" 644 "" bad-sum`: "error",
+				`sr_have() { return 1; }; x=$(sr_sha256 "$1")`:   KindMissingTool,
+				`sr_have() { return 1; }; sr_pkg_manager`:        KindMissingTool,
+				`sr_have() { return 1; }; sr_fetch a b`:          KindMissingTool,
+				`sr_fail "no such user" precondition`:            "precondition",
+				`sr_fail oops`:                                   "error",
+				`echo x | sr_write_atomic "$2" 644`:              "precondition",
+				`echo x | sr_write_atomic "$2/no/dir/f" 644`:     "error",
+				`echo x | sr_write_atomic "$2/f" 644 "" bad-sum`: "error",
 				`false`:         "error",
 				`echo "$UNSET"`: "error",
 				`if then`:       "",
@@ -187,7 +187,7 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 					t.Errorf("%s: %v (%s), want %s", script, err, kindOf(err), kind)
 				}
 			}
-			left, err := filepath.Glob(filepath.Join(dir, ".qb.*"))
+			left, err := filepath.Glob(filepath.Join(dir, ".sr.*"))
 			if err != nil || len(left) != 5 { // those the scripts above made by hand
 				t.Errorf("temporary files: %v, %v", left, err)
 			}
@@ -213,7 +213,7 @@ func TestPutGet(t *testing.T) {
 				return local()(ctx, c, in, out, e)
 			}}
 			file := filepath.Join(dir, "f 'x'")
-			data := bytes.Repeat([]byte("\x00\xff\n@@QB:"), 300000)
+			data := bytes.Repeat([]byte("\x00\xff\n@@SR:"), 300000)
 			put := func(d []byte, mode uint32) error {
 				return tg.Put(t.Context(), "", &pluginv1.PutHeader{Path: file, Mode: mode}, bytes.NewReader(d))
 			}
@@ -290,7 +290,7 @@ func TestBecome(t *testing.T) {
 			exec := func(tg *Target, env []string) (*pluginv1.ExecResponse, error) {
 				t.Helper()
 				tg.Run, tg.shell = local(env...), sh
-				r, err := tg.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `cat; qb_emit out n "$#"`, Args: []string{"a"}, Stdin: []byte("data")})
+				r, err := tg.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `cat; sr_emit out n "$#"`, Args: []string{"a"}, Stdin: []byte("data")})
 				if err == nil && (string(r.GetStdout()) != "data" || len(r.GetRecords()) != 1) {
 					t.Errorf("%+v", r)
 				}
@@ -352,35 +352,35 @@ func TestFeaturesAndBash(t *testing.T) {
 		}
 	}
 	// no noise is dropped from a raw command, and it has no library
-	r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Interpreter: "raw", Script: "cat; qb_have sh; exit 3", Stdin: []byte("in")})
+	r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Interpreter: "raw", Script: "cat; sr_have sh; exit 3", Stdin: []byte("in")})
 	if err != nil || string(r.GetStdout()) != "noise\nin" || r.GetExitCode() != 3 || len(r.GetStderr()) == 0 {
 		t.Errorf("raw: %v, %v", r, err)
 	}
 	if _, err := tg.Exec(t.Context(), "root", &pluginv1.ExecRequest{Interpreter: "raw", Script: "id"}); err == nil {
 		t.Error("a raw command as another user")
 	}
-	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; qb_changed"})
+	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; sr_changed"})
 	if err != nil || !r.GetTruncated() || len(r.GetStdout()) != MaxOutput || len(r.GetRecords()) != 1 {
 		t.Errorf("long output: %d bytes, %v", len(r.GetStdout()), err)
 	}
 }
 
-// Every scriptlet passes shellcheck behind qblib, as it runs.
+// Every scriptlet passes shellcheck behind srlib, as it runs.
 func TestShellcheck(t *testing.T) {
 	bin, err := exec.LookPath("shellcheck")
 	if err != nil {
 		t.Skip("no shellcheck here: CI has it")
 	}
-	if len(script("qblib")) > 32<<10 {
-		t.Error("qblib is larger than 32 KiB")
+	if len(script("srlib")) > 32<<10 {
+		t.Error("srlib is larger than 32 KiB")
 	}
 	all, err := scripts.ReadDir("sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range all {
-		src := "#!/bin/sh\nQB_NONCE=x\n" + script("qblib")
-		if f.Name() != "qblib.sh" {
+		src := "#!/bin/sh\nSR_NONCE=x\n" + script("srlib")
+		if f.Name() != "srlib.sh" {
 			src += script(strings.TrimSuffix(f.Name(), ".sh"))
 		}
 		c := exec.Command(bin, "-s", "sh", "-")
@@ -411,14 +411,14 @@ func parse(t testing.TB, in []byte, step int) (string, []*pluginv1.Record, error
 }
 
 func TestParser(t *testing.T) {
-	const begin = "@@QB:n0nce begin - 0\n\n"
+	const begin = "@@SR:n0nce begin - 0\n\n"
 	for _, step := range []int{1, 2, 7, 1 << 20} {
 		for in, want := range map[string]string{
 			"noise" + begin + "a":                                    "a",
-			begin + "a@@QB:n0nce out k 3\nx\ny\nb":                   "ab|out k=x\ny",
-			begin + "@@QB:other out k 1\nx\n":                        "@@QB:other out k 1\nx\n",
-			begin + "a@@QB:n0nc":                                     "a@@QB:n0nc",
-			begin + "@@QB:n0nce out k 21\n@@QB:n0nce out j 1\nz\n\n": "|out k=@@QB:n0nce out j 1\nz\n",
+			begin + "a@@SR:n0nce out k 3\nx\ny\nb":                   "ab|out k=x\ny",
+			begin + "@@SR:other out k 1\nx\n":                        "@@SR:other out k 1\nx\n",
+			begin + "a@@SR:n0nc":                                     "a@@SR:n0nc",
+			begin + "@@SR:n0nce out k 21\n@@SR:n0nce out j 1\nz\n\n": "|out k=@@SR:n0nce out j 1\nz\n",
 		} {
 			raw, recs, err := parse(t, []byte(in), step)
 			got := raw
@@ -430,8 +430,8 @@ func TestParser(t *testing.T) {
 			}
 		}
 		for _, in := range []string{
-			"@@QB:n0nce oops k 1\nx\n", "@@QB:n0nce out k 1\nxy\n", "@@QB:n0nce out k 5\nxy", "@@QB:n0nce out k",
-			"@@QB:n0nce out k 999999999\n", "@@QB:n0nce " + strings.Repeat("x", maxHeader+1),
+			"@@SR:n0nce oops k 1\nx\n", "@@SR:n0nce out k 1\nxy\n", "@@SR:n0nce out k 5\nxy", "@@SR:n0nce out k",
+			"@@SR:n0nce out k 999999999\n", "@@SR:n0nce " + strings.Repeat("x", maxHeader+1),
 		} {
 			if _, _, err := parse(t, []byte(begin+in), step); !errors.Is(err, errProtocol) {
 				t.Errorf("step %d, %.40q: %v", step, in, err)
@@ -453,16 +453,16 @@ func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
 // however it arrives, the result is the same; without the nonce there is
 // never a record, and nothing is lost.
 func FuzzParser(f *testing.F) {
-	f.Add([]byte("a@@QB:n0nce out k 3\nx\ny\nb"), 3)
-	f.Add([]byte("@@QB:n0nc@@QB:n0nce changed - 4\ntrue\n"), 1)
+	f.Add([]byte("a@@SR:n0nce out k 3\nx\ny\nb"), 3)
+	f.Add([]byte("@@SR:n0nc@@SR:n0nce changed - 4\ntrue\n"), 1)
 	f.Fuzz(func(t *testing.T, in []byte, step int) {
-		in = append([]byte("@@QB:n0nce begin - 0\n\n"), in...)
+		in = append([]byte("@@SR:n0nce begin - 0\n\n"), in...)
 		raw, recs, err := parse(t, in, len(in))
 		raw2, recs2, err2 := parse(t, in, max(1, step%64))
 		if (err == nil) != (err2 == nil) || err == nil && (raw != raw2 || len(recs) != len(recs2)) {
 			t.Fatalf("%q, %d records, %v in one piece; %q, %d records, %v in pieces", raw, len(recs), err, raw2, len(recs2), err2)
 		}
-		if body := in[22:]; !bytes.Contains(body, []byte("@@QB:n0nce ")) && (err != nil || raw != string(body) || len(recs) != 0) {
+		if body := in[22:]; !bytes.Contains(body, []byte("@@SR:n0nce ")) && (err != nil || raw != string(body) || len(recs) != 0) {
 			t.Fatalf("plain output %q became %q, %d records, %v", body, raw, len(recs), err)
 		}
 	})

@@ -1,17 +1,17 @@
-// Package command is quarterback's command line: quarterback <object> <verb>,
+// Package command is sidereal's command line: sidereal <object> <verb>,
 // parsed with go-flags. The process commands (version, completion) live here;
 // each object (play, inventory, record, ...) gets its package under
-// internal/command as its milestone lands (.specs/quarterback-plan.md).
+// internal/command as its milestone lands (.specs/sidereal-plan.md).
 package command
 
 import (
-	"github.com/dihedron/quarterback/internal/command/config"
-	"github.com/dihedron/quarterback/internal/command/inventory"
-	"github.com/dihedron/quarterback/internal/command/operation"
-	"github.com/dihedron/quarterback/internal/command/play"
-	"github.com/dihedron/quarterback/internal/command/plugin"
-	"github.com/dihedron/quarterback/internal/command/record"
-	"github.com/dihedron/quarterback/internal/command/version"
+	"github.com/dihedron/sidereal/internal/command/config"
+	"github.com/dihedron/sidereal/internal/command/inventory"
+	"github.com/dihedron/sidereal/internal/command/operation"
+	"github.com/dihedron/sidereal/internal/command/play"
+	"github.com/dihedron/sidereal/internal/command/plugin"
+	"github.com/dihedron/sidereal/internal/command/record"
+	"github.com/dihedron/sidereal/internal/command/version"
 )
 
 // Commands is the set of top-level commands.

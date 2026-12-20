@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The same operations with quarterback and with Ansible, on the machines of the
-# lab (../lab/lab.sh up). Needs quarterback and ansible-playbook in PATH, and
+# The same operations with sidereal and with Ansible, on the machines of the
+# lab (../lab/lab.sh up). Needs sidereal and ansible-playbook in PATH, and
 # the collections community.general and ansible.posix.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -15,11 +15,11 @@ timed() {
 for hosts in ubuntu all; do
 	limit=()
 	[[ "$hosts" == all ]] || limit=(--limit "host:$hosts")
-	quarterback play run -o plain clean.star >/dev/null 2>&1
-	timed "quarterback $hosts, first" quarterback play run -o plain "${limit[@]}" bench.star
-	timed "quarterback $hosts, second" quarterback play run -o plain "${limit[@]}" bench.star
-	quarterback play run -o plain clean.star >/dev/null 2>&1
+	sidereal play run -o plain clean.star >/dev/null 2>&1
+	timed "sidereal $hosts, first" sidereal play run -o plain "${limit[@]}" bench.star
+	timed "sidereal $hosts, second" sidereal play run -o plain "${limit[@]}" bench.star
+	sidereal play run -o plain clean.star >/dev/null 2>&1
 	timed "ansible $hosts, first" ansible-playbook -i inventory.ini -l "$hosts" bench.yml
 	timed "ansible $hosts, second" ansible-playbook -i inventory.ini -l "$hosts" bench.yml
 done
-quarterback play run -o plain clean.star >/dev/null 2>&1
+sidereal play run -o plain clean.star >/dev/null 2>&1

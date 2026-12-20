@@ -53,7 +53,7 @@ func TestOpen(t *testing.T) {
 	}
 	for url, want := range map[string]string{
 		"none:x":                       "takes no location",
-		"sqlite:.quarterback/state.db": "not available in this version",
+		"sqlite:.sidereal/state.db":    "not available in this version",
 		"postgres://u:" + pw + "@db/q": "not available in this version",
 		"postgresql://db/q":            "not available in this version",
 		"redis://u:" + pw + "@cache/0": "unknown state store",

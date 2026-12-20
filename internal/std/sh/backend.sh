@@ -1,14 +1,14 @@
 # backend.sh: which init system the host runs.
-if [ -d /run/systemd/system ] && qb_have systemctl; then
+if [ -d /run/systemd/system ] && sr_have systemctl; then
 	backend=systemd
-elif qb_have rc-service; then
+elif sr_have rc-service; then
 	backend=openrc
-elif qb_have service || [ -d /etc/init.d ]; then
+elif sr_have service || [ -d /etc/init.d ]; then
 	backend=sysv
-elif qb_have sv; then
+elif sr_have sv; then
 	backend=runit
 else
-	qb_missing systemctl rc-service service sv
+	sr_missing systemctl rc-service service sv
 fi
 
 known() {
@@ -22,6 +22,6 @@ active() {
 	case $backend in
 	systemd) systemctl is-active -q -- "$1" ;;
 	runit) sv status "$1" 2>/dev/null | grep -q '^run' ;;
-	*) qb_service "$1" status >/dev/null 2>&1 ;;
+	*) sr_service "$1" status >/dev/null 2>&1 ;;
 	esac
 }

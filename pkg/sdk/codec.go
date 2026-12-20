@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // Secret is a resolved secret. It prints as <secret>; keep it out of logs,
@@ -23,8 +23,8 @@ func (Secret) GoString() string { return "<secret>" }
 type Path string
 
 // tagName is the struct tag fields are declared with:
-// `quarterback:"name[,required][,enum=a|b][,default=x][,known_after_apply]"`.
-const tagName = "quarterback"
+// `sidereal:"name[,required][,enum=a|b][,default=x][,known_after_apply]"`.
+const tagName = "sidereal"
 
 // maxDepth bounds the nesting of types, and so refuses recursive ones.
 const maxDepth = 16

@@ -23,7 +23,7 @@ def masked(h, unit):
 
 def conf(title, lines):
     """The text of a settings file, with the heading all of them have."""
-    return "\n".join(["# CIS Rocky Linux 9: " + title + ". Managed by quarterback."] + lines) + "\n"
+    return "\n".join(["# CIS Rocky Linux 9: " + title + ". Managed by sidereal."] + lines) + "\n"
 
 def settings(values, sep = " "):
     return ["%s%s%s" % (k, sep, v) for k, v in values.items()]

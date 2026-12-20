@@ -1,5 +1,5 @@
 // Package remote runs scriptlets on targets (spec §10): short POSIX sh
-// programs sent on standard input behind a preamble and qblib, whose framed
+// programs sent on standard input behind a preamble and srlib, whose framed
 // records the engine reads back. Target does it over any Runner; Pool is the
 // SSH transport of a run, with its connections and host leases.
 package remote
@@ -31,9 +31,9 @@ func script(name string) string {
 	return string(b)
 }
 
-// LibHash is the SHA-256 of qblib, for the exec events.
+// LibHash is the SHA-256 of srlib, for the exec events.
 var LibHash = func() string {
-	sum := sha256.Sum256([]byte(script("qblib")))
+	sum := sha256.Sum256([]byte(script("srlib")))
 	return hex.EncodeToString(sum[:])
 }()
 
@@ -89,19 +89,19 @@ func assemble(r request) (*assembled, error) {
 	}
 	nonce := strings.ToLower(rand.Text())
 	var b strings.Builder
-	fmt.Fprintf(&b, "set -eu\numask 022\nLC_ALL=C PATH=%s\nexport LC_ALL PATH\nQB_NONCE=%s\n", path, nonce)
+	fmt.Fprintf(&b, "set -eu\numask 022\nLC_ALL=C PATH=%s\nexport LC_ALL PATH\nSR_NONCE=%s\n", path, nonce)
 	for _, k := range slices.Sorted(maps.Keys(r.env)) {
-		if !envPattern.MatchString(k) || k == "QB_NONCE" {
+		if !envPattern.MatchString(k) || k == "SR_NONCE" {
 			return nil, fmt.Errorf("invalid environment variable name %q", k)
 		}
 		fmt.Fprintf(&b, "export %s=%s\n", k, quote(r.env[k]))
 	}
-	b.WriteString(script("qblib"))
+	b.WriteString(script("srlib"))
 	b.WriteString("set --")
 	for _, a := range r.args {
 		b.WriteString(" " + quote(a))
 	}
-	b.WriteString("\n{\nqb__rec begin - ''\n" + r.text + "\n} 3>&1")
+	b.WriteString("\n{\nsr__rec begin - ''\n" + r.text + "\n} 3>&1")
 	if !r.stdin {
 		b.WriteString(" </dev/null")
 	}

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/remote"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/remote"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // machine is a target that is always the same host, as root.
@@ -43,11 +43,11 @@ func (m machine) Features(ctx context.Context, _ *inventory.Host, names []string
 // TestMachinesPlay runs the preparation of the lab again, as an operator does:
 // nothing is left to change. First in the file: the other test breaks this.
 func TestMachinesPlay(t *testing.T) {
-	state := os.Getenv("QUARTERBACK_LAB")
+	state := os.Getenv("SIDEREAL_LAB")
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	c := exec.Command(filepath.Join(state, "quarterback"), "play", "run", "-o", "human", "prepare.star")
+	c := exec.Command(filepath.Join(state, "sidereal"), "play", "run", "-o", "human", "prepare.star")
 	c.Dir = "../../test/lab"
 	out, err := c.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "\n~ ") {
@@ -56,9 +56,9 @@ func TestMachinesPlay(t *testing.T) {
 }
 
 // TestMachines runs the operations on the virtual machines of test/lab, over
-// SSH: "lab.sh test" resets them first (.specs/quarterback-lab.md).
+// SSH: "lab.sh test" resets them first (.specs/sidereal-lab.md).
 func TestMachines(t *testing.T) {
-	state := os.Getenv("QUARTERBACK_LAB")
+	state := os.Getenv("SIDEREAL_LAB")
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}

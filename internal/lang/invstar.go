@@ -9,7 +9,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/sidereal/internal/inventory"
 )
 
 // LoadInventory builds the inventory from inventory.star files, merged in

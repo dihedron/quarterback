@@ -17,10 +17,10 @@ import (
 	"go.starlark.net/starlarkstruct"
 	yaml "go.yaml.in/yaml/v3"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/sched"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/sched"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // Limits of the data builtins.

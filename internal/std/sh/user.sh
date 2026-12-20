@@ -9,7 +9,7 @@ entry=
 field() { printf '%s\n' "$entry" | cut -d : -f "$1"; }
 
 add() {
-	if qb_have useradd; then
+	if sr_have useradd; then
 		set --
 		[ -z "$uid" ] || set -- "$@" -u "$uid"
 		if [ -n "$group" ]; then
@@ -23,7 +23,7 @@ add() {
 		[ "$system" = 0 ] || set -- "$@" -r
 		if [ "$create_home" = 1 ]; then set -- "$@" -m; else set -- "$@" -M; fi
 		useradd "$@" -- "$name"
-	elif qb_have adduser; then
+	elif sr_have adduser; then
 		set -- -D
 		[ -z "$uid" ] || set -- "$@" -u "$uid"
 		if [ -n "$group" ]; then
@@ -44,7 +44,7 @@ add() {
 }
 remove() {
 	set --
-	if qb_have userdel; then
+	if sr_have userdel; then
 		[ "$remove_home" = 0 ] || set -- -r
 		userdel "$@" -- "$name"
 	else
@@ -60,8 +60,8 @@ modify() {
 		change "$3 of $name: $4 -> $2" usermod "$1" "$2" -- "$name"
 	fi
 }
-join() { if qb_have usermod; then usermod -a -G "$1" -- "$name"; else addgroup "$name" "$1"; fi; }
-leave() { if qb_have gpasswd; then gpasswd -d "$name" "$1"; else delgroup "$name" "$1"; fi; }
+join() { if sr_have usermod; then usermod -a -G "$1" -- "$name"; else addgroup "$name" "$1"; fi; }
+leave() { if sr_have gpasswd; then gpasswd -d "$name" "$1"; else delgroup "$name" "$1"; fi; }
 set_password() { printf '%s:%s\n' "$name" "$hash" | chpasswd -e; }
 
 plan() {
@@ -127,7 +127,7 @@ plan() {
 converge plan
 if [ "$state" = present ] && [ -n "$entry" ]; then
 	entry=$(in_file /etc/passwd "$name")
-	qb_emit out uid "$(field 3)"
-	qb_emit out gid "$(field 4)"
-	qb_emit out home "$(field 6)"
+	sr_emit out uid "$(field 3)"
+	sr_emit out gid "$(field 4)"
+	sr_emit out home "$(field 6)"
 fi

@@ -3,6 +3,6 @@
 ^/repo/dist/
 ^/repo/build/
 ^/repo/\.git/
-^/repo/\.quarterback/
+^/repo/\.sidereal/
 ^/repo/test/lab/\.state/
 ^/repo/coverage\.txt$

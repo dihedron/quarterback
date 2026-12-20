@@ -21,9 +21,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/durability"
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/sidereal/internal/durability"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
 )
 
 // DefaultForks is the default cap on concurrently executing operations.

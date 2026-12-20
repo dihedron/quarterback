@@ -45,7 +45,7 @@ def storage(h, disk, mounted):
         check = "vgs cis",
         script = """
 if [ -n "$(wipefs -n "$1")" ] || [ -n "$(lsblk -nro MOUNTPOINTS "$1" | tr -d '[:space:]')" ]; then
-	qb_fail "$1 is not empty: this play does not erase disks" precondition
+	sr_fail "$1 is not empty: this play does not erase disks" precondition
 fi
 pvcreate -q "$1"
 vgcreate -q cis "$1" """,

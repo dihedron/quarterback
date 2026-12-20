@@ -1,4 +1,4 @@
-// Package config reads quarterback.yaml, the configuration of a project
+// Package config reads sidereal.yaml, the configuration of a project
 // (spec §13): inventory sources, limits, the SSH transport and the settings
 // of plugins. It decodes strictly: every value has the type its setting
 // declares, and an unknown name is an error.
@@ -17,13 +17,13 @@ import (
 
 	yaml "go.yaml.in/yaml/v3"
 
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // File is the name of the configuration file, in the project root.
-const File = "quarterback.yaml"
+const File = "sidereal.yaml"
 
 // DefaultInventory is the inventory read when none is named.
 const DefaultInventory = "inventory.star"

@@ -1,7 +1,7 @@
 //go:build lab
 
 // Package lab runs the engine against real targets in containers: an sshd of
-// each family quarterback supports. "make lab" runs it; it needs docker.
+// each family sidereal supports. "make lab" runs it; it needs docker.
 package lab
 
 import (
@@ -22,11 +22,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/remote"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/remote"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 func docker(t *testing.T, args ...string) string {
@@ -73,9 +73,9 @@ func start(t *testing.T) *lab {
 		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), src, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		image := "quarterback-lab-" + family
+		image := "sidereal-lab-" + family
 		docker(t, "build", "-q", "-t", image, dir)
-		id := docker(t, "run", "-d", "--rm", "--label", "quarterback-lab", image)
+		id := docker(t, "run", "-d", "--rm", "--label", "sidereal-lab", image)
 		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
 		l.names[family] = id
 		l.ip[family] = docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
@@ -114,7 +114,7 @@ func TestLab(t *testing.T) {
 				t.Fatal(err)
 			}
 			for user, want := range map[string]string{"": "deploy", "root": "root"} {
-				r, err := p.Exec(ctx, h, user, &pluginv1.ExecRequest{Script: `qb_emit out who "$(id -un)"; qb_emit out pm "$(qb_pkg_manager)"; cat`, Stdin: []byte("in")})
+				r, err := p.Exec(ctx, h, user, &pluginv1.ExecRequest{Script: `sr_emit out who "$(id -un)"; sr_emit out pm "$(sr_pkg_manager)"; cat`, Stdin: []byte("in")})
 				if err != nil || string(r.GetRecords()[0].GetValue()) != want || string(r.GetStdout()) != "in" {
 					t.Errorf("as %q: %v, %v", user, r, err)
 				}
@@ -199,8 +199,8 @@ func TestLab(t *testing.T) {
 func TestPlay(t *testing.T) {
 	l := start(t)
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "quarterback")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/quarterback").CombinedOutput(); err != nil {
+	bin := filepath.Join(dir, "sidereal")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/sidereal").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	var inv strings.Builder
@@ -208,8 +208,8 @@ func TestPlay(t *testing.T) {
 		fmt.Fprintf(&inv, "host(%q, address = %q, user = \"deploy\")\n", family, ip)
 	}
 	for name, src := range map[string]string{
-		"quarterback.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
-		"inventory.star":   inv.String(),
+		"sidereal.yaml":  "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
+		"inventory.star": inv.String(),
 		"site.star": `load("@op//cmd", "cmd")
 def main(ctx):
     hosts = ctx.inventory.all()

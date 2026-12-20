@@ -1,4 +1,4 @@
-# Quarterback — the lab of virtual machines
+# Sidereal — the lab of virtual machines
 
 Status: built (`test/lab`). It completes the container lab of `make lab`, which stays the quick check.
 
@@ -6,7 +6,7 @@ Status: built (`test/lab`). It completes the container lab of `make lab`, which 
 
 - Run every core operation against whole machines: a real init, a real package manager, a real restart. Containers cannot show `system.reboot`, units that survive it, kernel parameters, mounts or a firewall.
 - Cover the families the operations claim to support.
-- Be prepared by quarterback itself, so that the lab is also its first user.
+- Be prepared by sidereal itself, so that the lab is also its first user.
 - In the end, replace the lab scripts of ligo, veho and similar projects by plays (section 5).
 
 Not goals: a BSD target (B-10), load and soak runs (plan M10).
@@ -41,17 +41,17 @@ The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a 
 
 | Threat | Mitigation |
 | --- | --- |
-| `down` removes something that is not the lab's | Every object carries `user.quarterback-lab=yes`; `down` removes only those, after confirmation |
+| `down` removes something that is not the lab's | Every object carries `user.sidereal-lab=yes`; `down` removes only those, after confirmation |
 | A machine in the middle answers for a lab machine | Host keys are read through LXD's agent, not over the network; `known_hosts` is strict |
 | The private key of the lab leaks | Made by `up`, mode 0600, in the git-ignored `.state`; it opens the lab machines only |
 | The lab fills the disk of the host | The preflight counts every disk and snapshot; disks are trimmed |
 
 ## 5. Towards labs written as plays
 
-`lab.sh` is shell because quarterback cannot drive LXD yet. Replacing it, and the scripts of ligo and veho, needs:
+`lab.sh` is shell because sidereal cannot drive LXD yet. Replacing it, and the scripts of ligo and veho, needs:
 
 1. An `lxd` plugin (backlog B-17): projects, networks, storage pools, profiles, instances (including files and commands through the agent) and snapshots, over LXD's Unix socket, with the tag check of section 4 in the plugin.
 2. Hosts that a play creates: `hostset` and `host` exist; what is missing is a trusted host key known only at run time, which the plugin reads through the agent.
-3. Confirmation before a destructive step: a required parameter (`-p destroy=quarterback-lab`) does it without a prompt.
+3. Confirmation before a destructive step: a required parameter (`-p destroy=sidereal-lab`) does it without a prompt.
 
 Order: the plugin, this lab, then ligo and veho.

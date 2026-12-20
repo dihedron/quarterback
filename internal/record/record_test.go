@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/redact"
 )
 
 const id = "20261219T080000Z-abcdef"

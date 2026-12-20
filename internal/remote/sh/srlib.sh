@@ -1,0 +1,206 @@
+# shellcheck shell=sh
+# srlib: one vocabulary for scriptlets across distributions (spec section 10).
+# The engine sends it ahead of every scriptlet. It needs the POSIX utilities
+# of the target requirements only; anything else is tested first.
+#
+# Records go to file descriptor 3, the engine's end of standard output, so
+# that they survive command substitution. A command that may leave a daemon
+# behind must not inherit it: end it with 3>&-.
+
+sr_have() { command -v "$1" >/dev/null 2>&1; }
+
+# sr__rec TYPE KEY VALUE: the length is in bytes, because LC_ALL is C.
+sr__rec() { printf '@@SR:%s %s %s %d\n%s\n' "$SR_NONCE" "$1" "$2" "${#3}" "$3" >&3; }
+
+# sr_emit out KEY VALUE reports a result.
+sr_emit() { sr__rec "$1" "$2" "$3"; }
+sr_changed() { sr__rec changed - "${1:-true}"; }
+sr_diff() { sr__rec diff - "$1"; }
+sr_log() { sr__rec log - "$1"; }
+sr_warn() { sr__rec warn - "$1"; }
+
+# sr_fail MESSAGE [KIND] ends the scriptlet with an error.
+sr_fail() {
+	sr__rec fail "${2:-error}" "$1"
+	case ${2:-error} in
+	missing_tool) exit 3 ;;
+	precondition) exit 4 ;;
+	esac
+	exit 1
+}
+
+sr_missing() { sr_fail "none of these tools is installed: $*" missing_tool; }
+
+# sr_sha256 FILE prints the checksum.
+sr_sha256() {
+	if sr_have sha256sum; then
+		set -- "$(sha256sum <"$1")"
+	elif sr_have shasum; then
+		set -- "$(shasum -a 256 <"$1")"
+	elif sr_have openssl; then
+		set -- "$(openssl dgst -sha256 -r <"$1")"
+	elif sr_have busybox && busybox sha256sum </dev/null >/dev/null 2>&1; then
+		set -- "$(busybox sha256sum <"$1")"
+	elif sr_have sha256; then
+		set -- "$(sha256 -q <"$1")"
+	else
+		sr_missing sha256sum shasum openssl busybox sha256
+	fi
+	[ -n "$1" ] || return 1
+	printf '%s\n' "${1%%[ *]*}"
+}
+
+# sr_stat FILE prints "mode uid gid size", the mode in octal without a
+# leading zero. It does not follow a symbolic link.
+sr_stat() {
+	if stat -c %a / >/dev/null 2>&1; then
+		stat -c '%a %u %g %s' -- "$1"
+	elif stat -f %Lp / >/dev/null 2>&1; then
+		stat -f '%Mp%Lp %u %g %z' -- "$1" | sed 's/^0*\([0-7]\)/\1/'
+	else
+		# shellcheck disable=SC2012 # one known file, and only the first fields
+		ls -ldn -- "$1" | awk '
+			function bits(s, x, n) {
+				n = 0
+				if (substr(s, 1, 1) == "r") n += 4
+				if (substr(s, 2, 1) == "w") n += 2
+				if (index("xst", substr(s, 3, 1)) > 0) n += 1
+				return n
+			}
+			{
+				m = substr($1, 2, 9)
+				s = 0
+				if (index("sS", substr(m, 3, 1)) > 0) s += 4
+				if (index("sS", substr(m, 6, 1)) > 0) s += 2
+				if (index("tT", substr(m, 9, 1)) > 0) s += 1
+				p = bits(substr(m, 1, 3)) bits(substr(m, 4, 3)) bits(substr(m, 7, 3))
+				if (s > 0) p = s p
+				sub(/^0+/, "", p)
+				if (p == "") p = 0
+				print p, $3, $4, $5
+				exit
+			}'
+	fi
+}
+
+# sr_mktemp [-d] [DIR] makes a private file, or directory, and prints its path.
+sr_mktemp() {
+	sr__d=
+	if [ "${1:-}" = -d ]; then
+		sr__d=-d
+		shift
+	fi
+	if sr_have mktemp; then
+		# shellcheck disable=SC2086 # an option or nothing
+		mktemp $sr__d "${1:-/tmp}/.sr.XXXXXXXXXX"
+		return
+	fi
+	sr__t="${1:-/tmp}/.sr.$SR_NONCE.$$"
+	sr__n=0
+	while [ "$sr__n" -lt 100 ]; do
+		if [ -n "$sr__d" ]; then
+			(umask 077 && mkdir "$sr__t.$sr__n") 2>/dev/null
+		else
+			(umask 077 && set -C && : >"$sr__t.$sr__n") 2>/dev/null
+		fi && {
+			printf '%s\n' "$sr__t.$sr__n"
+			return
+		}
+		sr__n=$((sr__n + 1))
+	done
+	return 1
+}
+
+# sr_dirname PATH prints the directory a file is in.
+sr_dirname() {
+	case $1 in
+	*/*)
+		sr__p=${1%/*}
+		printf '%s\n' "${sr__p:-/}"
+		;;
+	*) echo . ;;
+	esac
+}
+
+# sr_label FILE PATH gives FILE the SELinux label that PATH has, or that the
+# policy wants there if nothing has it yet. Elsewhere it does nothing.
+sr_label() {
+	if ! sr_have selinuxenabled || ! selinuxenabled; then
+		return 0
+	fi
+	if [ "$1" != "$2" ] && [ -e "$2" ]; then
+		chcon --reference="$2" -- "$1" >&2 || sr_warn "cannot keep the SELinux label of $2"
+	elif ! sr__l=$(matchpathcon -n "$2") || { [ "$sr__l" != "<<none>>" ] && ! chcon -- "$sr__l" "$1" >&2; }; then
+		sr_warn "cannot set the SELinux label of $2"
+	fi
+}
+
+# sr_replace NEW PATH puts NEW in the place of PATH, in one step. A file keeps
+# the label of where it was made, so it is set first.
+sr_replace() {
+	sr_label "$1" "$2"
+	mv -f -- "$1" "$2"
+}
+
+# sr_write_atomic PATH MODE [OWNER [SHA256]] replaces a file with standard
+# input; readers see the old content or the new one. With a checksum, what
+# arrived must match it.
+sr_write_atomic() {
+	if [ -d "$1" ]; then
+		sr_fail "$1 is a directory" precondition
+	fi
+	sr__w=$(sr_mktemp "$(sr_dirname "$1")") || sr_fail "cannot write in the directory of $1"
+	if cat >"$sr__w" &&
+		{ [ -z "${4:-}" ] || [ "$(sr_sha256 "$sr__w")" = "$4" ]; } &&
+		{ [ -z "${3:-}" ] || chown -- "$3" "$sr__w"; } &&
+		chmod -- "$2" "$sr__w" &&
+		sr_replace "$sr__w" "$1"; then
+		return
+	fi
+	rm -f -- "$sr__w"
+	sr_fail "cannot write $1"
+}
+
+# sr_fetch URL DEST downloads a file.
+sr_fetch() {
+	if sr_have curl; then
+		curl -fsSL -o "$2" -- "$1"
+	elif sr_have wget; then
+		wget -q -O "$2" -- "$1"
+	elif sr_have busybox && busybox wget --help >/dev/null 2>&1; then
+		busybox wget -q -O "$2" -- "$1"
+	else
+		sr_missing curl wget
+	fi
+}
+
+# sr_service NAME ACTION: start, stop, restart, reload or status.
+sr_service() {
+	if [ -d /run/systemd/system ] && sr_have systemctl; then
+		systemctl "$2" -- "$1" 3>&-
+	elif sr_have rc-service; then
+		rc-service -- "$1" "$2" 3>&-
+	elif sr_have service; then
+		service "$1" "$2" 3>&-
+	elif [ -x "/etc/init.d/$1" ]; then
+		"/etc/init.d/$1" "$2" 3>&-
+	elif sr_have sv; then
+		case $2 in
+		reload) sv hup "$1" 3>&- ;;
+		*) sv "$2" "$1" 3>&- ;;
+		esac
+	else
+		sr_missing systemctl rc-service service sv
+	fi
+}
+
+# sr_pkg_manager prints the name of the package manager.
+sr_pkg_manager() {
+	for sr__m in apt-get dnf yum apk zypper pacman; do
+		if sr_have "$sr__m"; then
+			echo "$sr__m"
+			return
+		fi
+	done
+	sr_missing apt-get dnf yum apk zypper pacman
+}

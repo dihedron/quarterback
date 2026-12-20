@@ -1,5 +1,5 @@
 // Package inventory is the inventory object of the command line:
-// quarterback inventory show [HOST], with the merged variables of each host
+// sidereal inventory show [HOST], with the merged variables of each host
 // and the origin of each (spec §5).
 package inventory
 
@@ -13,12 +13,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/exitcode"
-	inv "github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	inv "github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -31,7 +31,7 @@ type Inventory struct {
 
 // Show prints the inventory, or one host.
 type Show struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of quarterback.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of sidereal.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each inventory file" default:"10000000"`
 	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`

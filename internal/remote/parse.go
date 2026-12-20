@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strconv"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 const (
@@ -28,7 +28,7 @@ var errProtocol = errors.New("broken result record")
 // the output of a command cannot hold a record. What comes before the
 // begin record is the noise of the login shell, and is dropped.
 type parser struct {
-	mark  []byte // "@@QB:<nonce> "
+	mark  []byte // "@@SR:<nonce> "
 	raw   io.Writer
 	buf   []byte
 	begun bool
@@ -39,7 +39,7 @@ type parser struct {
 }
 
 func newParser(nonce string, raw io.Writer) *parser {
-	return &parser{mark: []byte("@@QB:" + nonce + " "), raw: raw}
+	return &parser{mark: []byte("@@SR:" + nonce + " "), raw: raw}
 }
 
 // Write always takes everything; errors are kept for close, so that a

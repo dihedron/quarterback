@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/durability"
-	"github.com/dihedron/quarterback/internal/inventory"
+	"github.com/dihedron/sidereal/internal/durability"
+	"github.com/dihedron/sidereal/internal/inventory"
 )
 
 func hosts(t testing.TB, n int) inventory.HostSet {

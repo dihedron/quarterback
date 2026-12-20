@@ -1,4 +1,4 @@
-# CIS Ubuntu 24.04, 6.2.3: what is audited. Managed by quarterback.
+# CIS Ubuntu 24.04, 6.2.3: what is audited. Managed by sidereal.
 
 # who may become whom
 -w /etc/sudoers -p wa -k actions

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dihedron/quarterback/internal/event/events.schema.json",
-  "title": "Quarterback event",
+  "$id": "https://github.com/dihedron/sidereal/internal/event/events.schema.json",
+  "title": "Sidereal event",
   "description": "One entry of a run's event stream (spec section 11), as written by --output json, --events-file and run records (events.jsonl), one per line.",
   "type": "object",
   "required": ["event_schema", "seq", "ts", "run_id", "type"],

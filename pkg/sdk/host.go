@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // chunk is the size of the pieces files travel in.
@@ -48,7 +48,7 @@ type Record struct {
 	Value     []byte
 }
 
-// Get is what qb_emit out KEY reported; empty if nothing did.
+// Get is what sr_emit out KEY reported; empty if nothing did.
 func (o *Output) Get(key string) string {
 	for _, r := range o.Records {
 		if r.Type == "out" && r.Key == key {
@@ -58,7 +58,7 @@ func (o *Output) Get(key string) string {
 	return ""
 }
 
-// Changed says whether qb_changed reported a change.
+// Changed says whether sr_changed reported a change.
 func (o *Output) Changed() bool {
 	for _, r := range o.Records {
 		if r.Type == "changed" && string(r.Value) == "true" {
@@ -68,7 +68,7 @@ func (o *Output) Changed() bool {
 	return false
 }
 
-// Diff is what qb_diff reported, one line each.
+// Diff is what sr_diff reported, one line each.
 func (o *Output) Diff() string {
 	var b strings.Builder
 	for _, r := range o.Records {
@@ -80,7 +80,7 @@ func (o *Output) Diff() string {
 	return b.String()
 }
 
-// Err is the failure of a scriptlet: what qb_fail said, with its kind, or an
+// Err is the failure of a scriptlet: what sr_fail said, with its kind, or an
 // exit code other than 0, with the end of the standard error.
 func (o *Output) Err() error {
 	said := Tail(strings.TrimSpace(string(o.Stderr)), 500)

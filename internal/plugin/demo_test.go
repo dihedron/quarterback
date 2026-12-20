@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 // The test binary is also the plugin of the tests: installed under the data
 // directory and started by the engine, it finds the cookie and serves.
 func TestMain(m *testing.M) {
 	if os.Getenv(sdk.Handshake.MagicCookieKey) != "" {
-		if os.Getenv("HOME") != "" || os.Getenv("QB_TEST_SECRET") != "" {
+		if os.Getenv("HOME") != "" || os.Getenv("SR_TEST_SECRET") != "" {
 			fmt.Fprintln(os.Stderr, "the operator's environment leaked")
 			os.Exit(1)
 		}
@@ -28,31 +28,31 @@ func TestMain(m *testing.M) {
 }
 
 type contentIn struct {
-	Path  sdk.Path   `quarterback:"path,required" doc:"file to write"`
-	Data  string     `quarterback:"data"`
-	State string     `quarterback:"state,enum=present|absent,default=present"`
-	Mode  int        `quarterback:"mode,default=420"`
-	Token sdk.Secret `quarterback:"token"`
+	Path  sdk.Path   `sidereal:"path,required" doc:"file to write"`
+	Data  string     `sidereal:"data"`
+	State string     `sidereal:"state,enum=present|absent,default=present"`
+	Mode  int        `sidereal:"mode,default=420"`
+	Token sdk.Secret `sidereal:"token"`
 	Auth  *struct {
-		User string     `quarterback:"user,required"`
-		Key  sdk.Secret `quarterback:"key"`
-	} `quarterback:"auth"`
-	Keys  map[string]sdk.Secret `quarterback:"keys"`
-	Wait  time.Duration         `quarterback:"wait,default=1s"`
-	Ratio float64               `quarterback:"ratio,default=0.5"`
-	Tags  []string              `quarterback:"tags"`
+		User string     `sidereal:"user,required"`
+		Key  sdk.Secret `sidereal:"key"`
+	} `sidereal:"auth"`
+	Keys  map[string]sdk.Secret `sidereal:"keys"`
+	Wait  time.Duration         `sidereal:"wait,default=1s"`
+	Ratio float64               `sidereal:"ratio,default=0.5"`
+	Tags  []string              `sidereal:"tags"`
 }
 
 type contentOut struct {
-	Size  int    `quarterback:"size"`
-	Inode string `quarterback:"inode,known_after_apply"`
+	Size  int    `sidereal:"size"`
+	Inode string `sidereal:"inode,known_after_apply"`
 }
 
 type none struct{}
 
 type connectIn struct {
-	URL      string     `quarterback:"url,required"`
-	Password sdk.Secret `quarterback:"password,required"`
+	URL      string     `sidereal:"url,required"`
+	Password sdk.Secret `sidereal:"password,required"`
 }
 
 type api struct {
@@ -63,28 +63,28 @@ type api struct {
 }
 
 type nameIn struct {
-	Name string `quarterback:"name,required"`
+	Name string `sidereal:"name,required"`
 }
 
 type itemOut struct {
-	Connects int `quarterback:"connects"`
+	Connects int `sidereal:"connects"`
 }
 
 type keyOut struct {
-	Public  string     `quarterback:"public"`
-	Private sdk.Secret `quarterback:"private"`
+	Public  string     `sidereal:"public"`
+	Private sdk.Secret `sidereal:"private"`
 }
 
 type modeOut struct {
-	Mode string `quarterback:"mode,enum=a|b"`
+	Mode string `sidereal:"mode,enum=a|b"`
 }
 
 type sayIn struct {
-	Secret sdk.Secret `quarterback:"secret,required"`
+	Secret sdk.Secret `sidereal:"secret,required"`
 }
 
 type textOut struct {
-	Text string `quarterback:"text"`
+	Text string `sidereal:"text"`
 }
 
 // demo exercises every part of the protocol. Its state lives as long as it.

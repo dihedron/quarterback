@@ -19,11 +19,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/event"
+	"github.com/dihedron/sidereal/internal/event"
 )
 
 // DefaultRoot is where run records go, relative to the project directory.
-const DefaultRoot = ".quarterback/runs"
+const DefaultRoot = ".sidereal/runs"
 
 const (
 	eventsFile  = "events.jsonl"

@@ -1,6 +1,6 @@
 # Showcases
 
-Complete plays for real jobs. Each is three things at once: an example to read, an integration test of quarterback on the machines of the lab ([`test/lab`](../test/lab)), and a measure of what the language and the operations still miss.
+Complete plays for real jobs. Each is three things at once: an example to read, an integration test of sidereal on the machines of the lab ([`test/lab`](../test/lab)), and a measure of what the language and the operations still miss.
 
 | Showcase | What it does | Judged by |
 | --- | --- | --- |

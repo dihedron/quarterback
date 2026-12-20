@@ -20,10 +20,10 @@ change() {
 	[ "$mode" != preflight ] || return 0
 	message=$1
 	shift
-	qb_changed
-	qb_diff "$message"
+	sr_changed
+	sr_diff "$message"
 	if [ "$mode" = apply ]; then
-		"$@" </dev/null >&2 3>&- || qb_fail "$message: failed$(as_whom)"
+		"$@" </dev/null >&2 3>&- || sr_fail "$message: failed$(as_whom)"
 	fi
 }
 
@@ -34,9 +34,9 @@ as_whom() { [ "$(id -u)" = 0 ] || printf ' as %s: it may need _become = True' "$
 # earlier operation of the play may bring it.
 unmet() {
 	if [ "$mode" = check ]; then
-		qb_warn "$2"
+		sr_warn "$2"
 	else
-		qb_fail "$2" "$1"
+		sr_fail "$2" "$1"
 	fi
 }
 
@@ -46,7 +46,7 @@ need() {
 	shift 2
 	any=
 	for tool; do
-		! qb_have "$tool" || return 0
+		! sr_have "$tool" || return 0
 		any="$any${any:+ or }$tool"
 	done
 	unmet missing_tool "$what needs $any, which is not installed${hint:+: $hint}"
@@ -54,7 +54,7 @@ need() {
 
 # need_root WHAT
 need_root() {
-	[ "$(id -u)" = 0 ] || qb_fail "$1 needs root, and this is $(id -un): pass _become = True" permission
+	[ "$(id -u)" = 0 ] || sr_fail "$1 needs root, and this is $(id -un): pass _become = True" permission
 }
 
 # need_group NAME

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/record"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/record"
 )
 
 func project(t *testing.T, files map[string]string) string {
@@ -53,15 +53,15 @@ def spin(ctx):
 
 func files() map[string]string {
 	return map[string]string{
-		"quarterback.lock": "",
-		"inventory.star":   inventorySrc,
-		"site.star":        siteSrc,
-		"lib/x.star":       "def double(n):\n    return 2 * n\n",
+		"sidereal.lock":  "",
+		"inventory.star": inventorySrc,
+		"site.star":      siteSrc,
+		"lib/x.star":     "def double(n):\n    return 2 * n\n",
 	}
 }
 
 func newRun(dir, target string, params ...string) *Run {
-	c := &Run{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".quarterback", "runs"), Output: "json"}
+	c := &Run{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".sidereal", "runs"), Output: "json"}
 	c.Args.Play = target
 	return c
 }
@@ -77,7 +77,7 @@ func capture(t *testing.T) *bytes.Buffer {
 
 func onlyRun(t *testing.T, dir string) record.Summary {
 	t.Helper()
-	runs, err := record.List(filepath.Join(dir, ".quarterback", "runs"))
+	runs, err := record.List(filepath.Join(dir, ".sidereal", "runs"))
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %v, %v", runs, err)
 	}
@@ -101,7 +101,7 @@ func TestRunOK(t *testing.T) {
 			t.Fatalf("missing %s in\n%s", want, out)
 		}
 	}
-	snap, err := os.ReadFile(filepath.Join(dir, ".quarterback", "runs", s.RunID, "inventory.json"))
+	snap, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "inventory.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestRunOK(t *testing.T) {
 	if err := json.Unmarshal(snap, &hosts); err != nil || len(hosts) != 2 {
 		t.Fatalf("snapshot %s, %v", snap, err)
 	}
-	if p, _ := os.ReadFile(filepath.Join(dir, ".quarterback", "runs", s.RunID, "params.json")); !strings.Contains(string(p), `"n": "21"`) {
+	if p, _ := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json")); !strings.Contains(string(p), `"n": "21"`) {
 		t.Fatalf("params snapshot %s", p)
 	}
 }

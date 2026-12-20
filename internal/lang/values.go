@@ -10,9 +10,9 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/sched"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/sched"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // Secret is an opaque handle to a secret (spec §4): it shows its reference

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/sidereal/internal/redact"
 )
 
 // SchemaVersion is the version of the event schema (events.schema.json).

@@ -1,4 +1,4 @@
-# CIS Rocky Linux 9, 6.3.3: system calls. Managed by quarterback.
+# CIS Rocky Linux 9, 6.3.3: system calls. Managed by sidereal.
 # The files that are watched are in cis/logging.star.
 
 # who may become whom

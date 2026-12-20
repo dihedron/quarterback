@@ -16,13 +16,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/std"
-	"github.com/dihedron/quarterback/pkg/semver"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/std"
+	"github.com/dihedron/sidereal/pkg/semver"
 )
 
 // Lockfile pins the plugins of a project and marks its root.
-const Lockfile = "quarterback.lock"
+const Lockfile = "sidereal.lock"
 
 // maxLock caps the lockfile.
 const maxLock = 1 << 20
@@ -43,7 +43,7 @@ type Pin struct {
 	SHA256  map[string]string `json:"sha256"`
 }
 
-// Lock is the content of quarterback.lock. An empty file pins nothing.
+// Lock is the content of sidereal.lock. An empty file pins nothing.
 type Lock struct {
 	Version int   `json:"version"`
 	Plugins []Pin `json:"plugins"`
@@ -179,7 +179,7 @@ func writeFile(path string, r io.Reader, mode fs.FileMode) error {
 }
 
 // Root is the project root of dir: the nearest directory, from dir up, that
-// holds quarterback.lock or quarterback.yaml; without one, dir itself.
+// holds sidereal.lock or sidereal.yaml; without one, dir itself.
 func Root(dir string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -199,21 +199,21 @@ func Root(dir string) (string, error) {
 	}
 }
 
-// DataDir is where plugins are installed: $XDG_DATA_HOME/quarterback/plugins.
+// DataDir is where plugins are installed: $XDG_DATA_HOME/sidereal/plugins.
 func DataDir() (string, error) {
 	if d := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "quarterback", "plugins"), nil
+		return filepath.Join(d, "sidereal", "plugins"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("plugin directory: %w", err)
 	}
-	return filepath.Join(home, ".local", "share", "quarterback", "plugins"), nil
+	return filepath.Join(home, ".local", "share", "sidereal", "plugins"), nil
 }
 
 // Binary is the path of an installed plugin for this platform.
 func Binary(dataDir, name, version string) string {
-	file := "quarterback-plugin-" + name
+	file := "sidereal-plugin-" + name
 	if runtime.GOOS == "windows" {
 		file += ".exe"
 	}

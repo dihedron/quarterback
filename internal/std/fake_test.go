@@ -11,10 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
-	"github.com/dihedron/quarterback/pkg/sdk/sdktest"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
 )
 
 // canned answers scriptlets by name with records: what they do to a system is
@@ -126,18 +126,18 @@ func TestTempdirLeft(t *testing.T) {
 	var w warnings
 	b.bus = event.NewBus("", nil, nil, &w)
 	c := &canned{args: map[string][]string{}, stdin: map[string]string{}, answers: map[string][]string{
-		"file_tempdir": {"path=/tmp/.qb.1", "path=/tmp/.qb.2", "path=/etc"}, "file_set": {"fail=error"},
+		"file_tempdir": {"path=/tmp/.sr.1", "path=/tmp/.sr.2", "path=/etc"}, "file_set": {"fail=error"},
 	}}
 	got, err := b.play(c, `file.tempdir(h).out.path`, `file.tempdir(h).out.path`, `kind(file.tempdir, h)`)
-	if err != nil || got != `["/tmp/.qb.1", "/tmp/.qb.2", "error"]` || len(w) != 2 || w[0] != "cleaning up failed: file_set: exit code 1a" {
+	if err != nil || got != `["/tmp/.sr.1", "/tmp/.sr.2", "error"]` || len(w) != 2 || w[0] != "cleaning up failed: file_set: exit code 1a" {
 		t.Errorf("%s, %v, %q", got, err, w)
 	}
-	if want := []string{"absent", "/tmp/.qb.1", "1"}; !slices.Equal(c.args["file_set"], want) { // the last first
+	if want := []string{"absent", "/tmp/.sr.1", "1"}; !slices.Equal(c.args["file_set"], want) { // the last first
 		t.Errorf("%q", c.args["file_set"])
 	}
 }
 
-// Every scriptlet passes shellcheck behind qblib and its preludes, as it runs.
+// Every scriptlet passes shellcheck behind srlib and its preludes, as it runs.
 func TestShellcheck(t *testing.T) {
 	bin, err := exec.LookPath("shellcheck")
 	if err != nil {
@@ -163,7 +163,7 @@ func TestShellcheck(t *testing.T) {
 		if name == "change" || name == "backend" {
 			continue // unused functions, alone
 		}
-		src := "#!/bin/sh\nQB_NONCE=x\n" + read("../remote/sh/qblib.sh")
+		src := "#!/bin/sh\nSR_NONCE=x\n" + read("../remote/sh/srlib.sh")
 		for _, p := range preludes[name] {
 			src += read("sh/" + p + ".sh")
 		}

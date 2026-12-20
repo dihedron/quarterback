@@ -1,8 +1,8 @@
 # Speed, next to Ansible
 
-`run.sh` makes the same changes with quarterback (`bench.star`) and with Ansible (`bench.yml`), on the machines of the lab that have Python. Each host gets 102 operations: 20 rounds of a file, a line in a file, a user, a service and a command that only looks, and two to prepare. The first run changes 42 things on each host, the second nothing.
+`run.sh` makes the same changes with sidereal (`bench.star`) and with Ansible (`bench.yml`), on the machines of the lab that have Python. Each host gets 102 operations: 20 rounds of a file, a line in a file, a user, a service and a command that only looks, and two to prepare. The first run changes 42 things on each host, the second nothing.
 
-| | quarterback | Ansible | Ratio |
+| | sidereal | Ansible | Ratio |
 | --- | --- | --- | --- |
 | 1 host, first run | 3.6 s | 31.4 s | 8.8 |
 | 1 host, second run | 2.6 s | 30.9 s | 11.7 |
@@ -15,5 +15,5 @@ What it does not show:
 
 - Work that the host does itself, such as installing packages, takes the same time with both. The more of it, the smaller the ratio.
 - The network is local. Over a slow one, both pay for their round trips.
-- Ansible waits for all hosts after each task by default; quarterback lets each host go on. This is part of the difference with 5 hosts.
+- Ansible waits for all hosts after each task by default; sidereal lets each host go on. This is part of the difference with 5 hosts.
 - Mitogen, a third-party accelerator of Ansible, was not tried.

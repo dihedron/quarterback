@@ -1,16 +1,16 @@
 # facts.getent: DB KEY. The entry, as the database has it.
-if qb_have getent; then
+if sr_have getent; then
 	code=0
 	line=$(getent "$1" "$2") || code=$?
 	case $code in
 	0 | 2) ;;
-	*) qb_fail "getent $1 $2: exit code $code" ;;
+	*) sr_fail "getent $1 $2: exit code $code" ;;
 	esac
 else
 	case $1 in
 	passwd | group) line=$(awk -F: -v k="$2" '$1 == k || $3 == k { print; exit }' "/etc/$1") ;;
 	hosts | services | protocols) line=$(awk -v k="$2" '{ sub(/#.*/, ""); for (i = 1; i <= NF; i++) if ($i == k) { print; exit } }' "/etc/$1") ;;
-	*) qb_missing getent ;;
+	*) sr_missing getent ;;
 	esac
 fi
-qb_emit out line "$(printf '%s\n' "$line" | sed -n 1p)"
+sr_emit out line "$(printf '%s\n' "$line" | sed -n 1p)"

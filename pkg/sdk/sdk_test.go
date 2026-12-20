@@ -13,30 +13,30 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 type inner struct {
-	Key Secret `quarterback:"key"`
-	N   uint8  `quarterback:"n"`
+	Key Secret `sidereal:"key"`
+	N   uint8  `sidereal:"n"`
 }
 
 type all struct {
-	B    bool              `quarterback:"b"`
-	I    int8              `quarterback:"i"`
-	U    uint64            `quarterback:"u"`
-	F    float64           `quarterback:"f"`
-	S    string            `quarterback:"s"`
-	P    Path              `quarterback:"p"`
-	D    time.Duration     `quarterback:"d"`
-	Raw  []byte            `quarterback:"raw"`
-	Sec  Secret            `quarterback:"sec"`
-	Opt  *int              `quarterback:"opt"`
-	OptS *Secret           `quarterback:"opts"`
-	L    []inner           `quarterback:"l"`
-	M    map[string]inner  `quarterback:"m"`
-	MS   map[string]string `quarterback:"ms"`
-	R    inner             `quarterback:"r"`
+	B    bool              `sidereal:"b"`
+	I    int8              `sidereal:"i"`
+	U    uint64            `sidereal:"u"`
+	F    float64           `sidereal:"f"`
+	S    string            `sidereal:"s"`
+	P    Path              `sidereal:"p"`
+	D    time.Duration     `sidereal:"d"`
+	Raw  []byte            `sidereal:"raw"`
+	Sec  Secret            `sidereal:"sec"`
+	Opt  *int              `sidereal:"opt"`
+	OptS *Secret           `sidereal:"opts"`
+	L    []inner           `sidereal:"l"`
+	M    map[string]inner  `sidereal:"m"`
+	MS   map[string]string `sidereal:"ms"`
+	R    inner             `sidereal:"r"`
 }
 
 // What encode writes, decode reads back; secrets travel apart.
@@ -110,7 +110,7 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestSchemaErrors(t *testing.T) {
 	type loop struct {
-		Next []loop `quarterback:"next"` //nolint:unused // only its type matters
+		Next []loop `sidereal:"next"` //nolint:unused // only its type matters
 	}
 	check := func(want string, f func() (*pluginv1.Schema, error)) {
 		t.Helper()
@@ -120,51 +120,51 @@ func TestSchemaErrors(t *testing.T) {
 	}
 	in := false
 	check("not a struct", func() (*pluginv1.Schema, error) { return schemaOf[int](in) })
-	check("no quarterback tag", func() (*pluginv1.Schema, error) { return schemaOf[struct{ A int }](in) })
+	check("no sidereal tag", func() (*pluginv1.Schema, error) { return schemaOf[struct{ A int }](in) })
 	check("not exported", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			a int `quarterback:"a"`
+			a int `sidereal:"a"`
 		}](in)
 	})
 	check("no name", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A int `quarterback:",required"`
+			A int `sidereal:",required"`
 		}](in)
 	})
 	check("unknown option", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A int `quarterback:"a,requird"`
+			A int `sidereal:"a,requird"`
 		}](in)
 	})
 	check("enum needs a string", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A int `quarterback:"a,enum=x"`
+			A int `sidereal:"a,enum=x"`
 		}](in)
 	})
 	check("not one of x, y", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A string `quarterback:"a,enum=x|y,default=z"`
+			A string `sidereal:"a,enum=x|y,default=z"`
 		}](in)
 	})
 	check("no default for this type", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A Secret `quarterback:"a,default=z"`
+			A Secret `sidereal:"a,default=z"`
 		}](in)
 	})
 	for _, f := range []func() (*pluginv1.Schema, error){
 		func() (*pluginv1.Schema, error) {
 			return schemaOf[struct {
-				A int `quarterback:"a,default=z"`
+				A int `sidereal:"a,default=z"`
 			}](in)
 		},
 		func() (*pluginv1.Schema, error) {
 			return schemaOf[struct {
-				A bool `quarterback:"a,default=z"`
+				A bool `sidereal:"a,default=z"`
 			}](in)
 		},
 		func() (*pluginv1.Schema, error) {
 			return schemaOf[struct {
-				A time.Duration `quarterback:"a,default=z"`
+				A time.Duration `sidereal:"a,default=z"`
 			}](in)
 		},
 	} {
@@ -172,22 +172,22 @@ func TestSchemaErrors(t *testing.T) {
 	}
 	check("known_after_apply is for", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A int `quarterback:"a,known_after_apply"`
+			A int `sidereal:"a,known_after_apply"`
 		}](in)
 	})
 	check("are for inputs", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A int `quarterback:"a,required"`
+			A int `sidereal:"a,required"`
 		}](true)
 	})
 	check("has no schema type", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A chan int `quarterback:"a"`
+			A chan int `sidereal:"a"`
 		}](in)
 	})
 	check("has no schema type", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
-			A map[int]int `quarterback:"a"`
+			A map[int]int `sidereal:"a"`
 		}](in)
 	})
 	check("nested deeper", func() (*pluginv1.Schema, error) { return schemaOf[loop](in) })
@@ -217,7 +217,7 @@ func TestPluginErrors(t *testing.T) {
 }
 
 type settings struct {
-	Region string `quarterback:"region,required"`
+	Region string `sidereal:"region,required"`
 }
 
 // The parts of the protocol the engine's own tests do not reach.

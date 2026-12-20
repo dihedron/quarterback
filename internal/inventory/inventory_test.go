@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // the example inventory of spec §5
@@ -19,9 +19,9 @@ func example(t *testing.T) *Inventory {
 	must(b.AddGroup("web", map[string]any{"env": "prod", "http_port": 80}, Access{}))
 	must(b.AddGroup("db", map[string]any{"env": "prod"}, Access{}))
 	must(b.AddGroup("canary", map[string]any{"env": "prod", "drain": true}, Access{}))
-	must(b.AddHost(Spec{Name: "web-01", Address: "10.0.1.11", User: "qb", Groups: []string{"web", "canary"}}))
-	must(b.AddHost(Spec{Name: "web-02", Address: "10.0.1.12", User: "qb", Groups: []string{"web"}, Vars: map[string]any{"http_port": 8080}}))
-	must(b.AddHost(Spec{Name: "db-01", Address: "10.0.2.21", User: "qb", Port: 2222, Groups: []string{"db"}, Vars: map[string]any{"pg_role": "primary"}}))
+	must(b.AddHost(Spec{Name: "web-01", Address: "10.0.1.11", User: "sr", Groups: []string{"web", "canary"}}))
+	must(b.AddHost(Spec{Name: "web-02", Address: "10.0.1.12", User: "sr", Groups: []string{"web"}, Vars: map[string]any{"http_port": 8080}}))
+	must(b.AddHost(Spec{Name: "db-01", Address: "10.0.2.21", User: "sr", Port: 2222, Groups: []string{"db"}, Vars: map[string]any{"pg_role": "primary"}}))
 	inv, err := b.Build()
 	must(err)
 	return inv

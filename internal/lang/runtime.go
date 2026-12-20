@@ -11,10 +11,10 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/sched"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/sched"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // DefaultMaxSteps is the step budget of one Starlark thread (spec §3).
@@ -25,10 +25,10 @@ type Events = sched.Events
 
 // Thread-local keys.
 const (
-	localRuntime = "qb.runtime"
-	localTask    = "qb.task"
-	localContext = "qb.context"
-	localSteps   = "qb.steps"
+	localRuntime = "sr.runtime"
+	localTask    = "sr.task"
+	localContext = "sr.context"
+	localSteps   = "sr.steps"
 )
 
 // runtime is what the builtins of one run share. It holds no program state:

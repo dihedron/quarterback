@@ -6,9 +6,9 @@ if [ -f /etc/hostname ]; then
 	kept=$(sed -n '/^[^#]/{p;q;}' /etc/hostname)
 fi
 put() {
-	if [ -d /run/systemd/system ] && qb_have hostnamectl; then
+	if [ -d /run/systemd/system ] && sr_have hostnamectl; then
 		hostnamectl set-hostname "$want" || return 1
-	elif qb_have hostname; then
+	elif sr_have hostname; then
 		hostname "$want" || return 1
 	else
 		printf '%s\n' "$want" >/proc/sys/kernel/hostname || return 1

@@ -1,4 +1,4 @@
-// Package record is the record object of the command line: quarterback
+// Package record is the record object of the command line: sidereal
 // record list | show | diff, over the run records of spec §11.
 package record
 
@@ -11,9 +11,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/output"
-	rec "github.com/dihedron/quarterback/internal/record"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/output"
+	rec "github.com/dihedron/sidereal/internal/record"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -28,7 +28,7 @@ type Record struct {
 
 // Dir is the option every verb shares.
 type Dir struct {
-	Dir string `long:"dir" description:"Directory of the run records" default:".quarterback/runs"`
+	Dir string `long:"dir" description:"Directory of the run records" default:".sidereal/runs"`
 }
 
 // List lists the records.

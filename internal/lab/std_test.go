@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/internal/std"
-	"github.com/dihedron/quarterback/pkg/sdk"
-	"github.com/dihedron/quarterback/pkg/sdk/sdktest"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/std"
+	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
 )
 
 // TestStd runs every idempotent operation that changes a host twice on each
@@ -32,9 +32,9 @@ func TestStd(t *testing.T) {
 	for _, family := range []string{"debian", "alma", "alpine"} {
 		t.Run(family, func(t *testing.T) {
 			t.Parallel()
-			image := "quarterback-lab-init-" + family
+			image := "sidereal-lab-init-" + family
 			docker(t, "build", "-q", "-t", image, "-f", "testdata/init-"+family+".Dockerfile", "testdata")
-			id := docker(t, "run", "-d", "--label", "quarterback-lab", "--cgroupns=private", "--cap-add", "SYS_ADMIN",
+			id := docker(t, "run", "-d", "--label", "sidereal-lab", "--cgroupns=private", "--cap-add", "SYS_ADMIN",
 				"--security-opt", "apparmor=unconfined", "--tmpfs", "/run", "--tmpfs", "/run/lock", image)
 			defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
 			in := func(script string) string { return docker(t, "exec", id, "sh", "-c", script) }
@@ -145,7 +145,7 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 		})
 	}
 	in("rm -rf /w")
-	if left := in("ls -A /tmp | grep qb || true"); left != "" {
+	if left := in("ls -A /tmp | grep sr || true"); left != "" {
 		t.Errorf("left behind: %s", left)
 	}
 	t.Log(gathered(t, f.std, target, f.root))

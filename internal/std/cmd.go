@@ -4,64 +4,64 @@ import (
 	"os"
 	"slices"
 
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 // maxLocal caps a file of the controller that is read into memory.
 const maxLocal = 16 << 20
 
 type runIn struct {
-	Argv      []string              `quarterback:"argv,required" doc:"the command and its arguments, run without a shell"`
-	Dir       sdk.Path              `quarterback:"dir" doc:"directory to run it in"`
-	Stdin     []byte                `quarterback:"stdin" doc:"what the command reads on its standard input"`
-	Env       map[string]string     `quarterback:"env" doc:"environment variables"`
-	SecretEnv map[string]sdk.Secret `quarterback:"secret_env" doc:"environment variables that are secrets"`
-	OK        []int                 `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Argv      []string              `sidereal:"argv,required" doc:"the command and its arguments, run without a shell"`
+	Dir       sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
+	Stdin     []byte                `sidereal:"stdin" doc:"what the command reads on its standard input"`
+	Env       map[string]string     `sidereal:"env" doc:"environment variables"`
+	SecretEnv map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
+	OK        []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type shIn struct {
-	Script      string                `quarterback:"script,required" doc:"the script; it stops at the first error, and has qblib"`
-	Args        []string              `quarterback:"args" doc:"its arguments"`
-	Interpreter string                `quarterback:"interpreter,enum=sh|bash,default=sh"`
-	Dir         sdk.Path              `quarterback:"dir" doc:"directory to run it in"`
-	Stdin       []byte                `quarterback:"stdin" doc:"what the script reads on its standard input"`
-	Env         map[string]string     `quarterback:"env" doc:"environment variables"`
-	SecretEnv   map[string]sdk.Secret `quarterback:"secret_env" doc:"environment variables that are secrets"`
-	OK          []int                 `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Script      string                `sidereal:"script,required" doc:"the script; it stops at the first error, and has srlib"`
+	Args        []string              `sidereal:"args" doc:"its arguments"`
+	Interpreter string                `sidereal:"interpreter,enum=sh|bash,default=sh"`
+	Dir         sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
+	Stdin       []byte                `sidereal:"stdin" doc:"what the script reads on its standard input"`
+	Env         map[string]string     `sidereal:"env" doc:"environment variables"`
+	SecretEnv   map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
+	OK          []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type scriptIn struct {
-	Src         string                `quarterback:"src,required" doc:"the script, a file of the project; it is not copied to the host"`
-	Args        []string              `quarterback:"args" doc:"its arguments"`
-	Interpreter string                `quarterback:"interpreter,enum=sh|bash,default=sh"`
-	Dir         sdk.Path              `quarterback:"dir" doc:"directory to run it in"`
-	Stdin       []byte                `quarterback:"stdin" doc:"what the script reads on its standard input"`
-	Env         map[string]string     `quarterback:"env" doc:"environment variables"`
-	SecretEnv   map[string]sdk.Secret `quarterback:"secret_env" doc:"environment variables that are secrets"`
-	OK          []int                 `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Src         string                `sidereal:"src,required" doc:"the script, a file of the project; it is not copied to the host"`
+	Args        []string              `sidereal:"args" doc:"its arguments"`
+	Interpreter string                `sidereal:"interpreter,enum=sh|bash,default=sh"`
+	Dir         sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
+	Stdin       []byte                `sidereal:"stdin" doc:"what the script reads on its standard input"`
+	Env         map[string]string     `sidereal:"env" doc:"environment variables"`
+	SecretEnv   map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
+	OK          []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type queryIn struct {
-	Script string   `quarterback:"script,required" doc:"a script that only looks: it runs in check mode too"`
-	Args   []string `quarterback:"args" doc:"its arguments"`
-	OK     []int    `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Script string   `sidereal:"script,required" doc:"a script that only looks: it runs in check mode too"`
+	Args   []string `sidereal:"args" doc:"its arguments"`
+	OK     []int    `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type ensureIn struct {
-	Check  string   `quarterback:"check,required" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
-	Script string   `quarterback:"script,required" doc:"the script that makes the change; check must succeed after it"`
-	Args   []string `quarterback:"args" doc:"the arguments of both"`
+	Check  string   `sidereal:"check,required" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
+	Script string   `sidereal:"script,required" doc:"the script that makes the change; check must succeed after it"`
+	Args   []string `sidereal:"args" doc:"the arguments of both"`
 }
 
 type rawIn struct {
-	Line string `quarterback:"line,required" doc:"a command line for the login shell, without qblib or _become"`
-	OK   []int  `quarterback:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Line string `sidereal:"line,required" doc:"a command line for the login shell, without srlib or _become"`
+	OK   []int  `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type runOut struct {
-	ExitCode int    `quarterback:"exit_code"`
-	Stdout   string `quarterback:"stdout"`
-	Stderr   string `quarterback:"stderr"`
+	ExitCode int    `sidereal:"exit_code"`
+	Stdout   string `sidereal:"stdout"`
+	Stderr   string `sidereal:"stderr"`
 }
 
 func cmdOps(e Env) []sdk.Operation {

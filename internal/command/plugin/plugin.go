@@ -1,5 +1,5 @@
 // Package plugin is the plugin object of the command line (spec §9, §13):
-// quarterback plugin install | lock | list.
+// sidereal plugin install | lock | list.
 package plugin
 
 import (
@@ -10,8 +10,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/plugin"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/plugin"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -19,8 +19,8 @@ var Stdout io.Writer = os.Stdout
 
 // Plugin groups the verbs on plugins.
 type Plugin struct {
-	Install Install `command:"install" description:"Install a plugin from its binary and pin it in quarterback.lock"`
-	Lock    Lock    `command:"lock" description:"Pin installed plugins in quarterback.lock for this platform"`
+	Install Install `command:"install" description:"Install a plugin from its binary and pin it in sidereal.lock"`
+	Lock    Lock    `command:"lock" description:"Pin installed plugins in sidereal.lock for this platform"`
 	List    List    `command:"list" description:"List the plugins of the project and whether they can start"`
 }
 

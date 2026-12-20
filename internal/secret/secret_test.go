@@ -76,8 +76,8 @@ func TestResolve(t *testing.T) {
 	if _, err := res.Resolve(ctx, r); !errors.Is(err, ErrPlugin) {
 		t.Fatalf("vault: %v", err)
 	}
-	t.Setenv("QB_SECRET_TEST", "x")
-	r, _ = Parse("env:QB_SECRET_TEST")
+	t.Setenv("SR_SECRET_TEST", "x")
+	r, _ = Parse("env:SR_SECRET_TEST")
 	if v, err := (Resolver{}).Resolve(ctx, r); err != nil || string(v) != "x" {
 		t.Fatalf("os env: %q, %v", v, err)
 	}
