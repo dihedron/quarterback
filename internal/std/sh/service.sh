@@ -3,7 +3,7 @@
 name=$1 state=$2 enabled=$3 reload=$4
 
 # runlevels prints those of OpenRC that start the service: "NAME | LEVEL...".
-runlevels() { rc-update show 2>/dev/null | awk -v n="$name" '$1 == n { for (i = 3; i <= NF; i++) print $i }'; }
+runlevels() { rc-update show 2>/dev/null | n="$name" awk '$1 == ENVIRON["n"] { for (i = 3; i <= NF; i++) print $i }'; }
 enabled() {
 	case $backend in
 	systemd)

@@ -643,3 +643,55 @@ func TestFacts(t *testing.T) {
 		`facts.gather(h, subsets = ["hardware"]).out.os`)
 	b.want(`[True]`, `conn.ping(h).out.user != ""`)
 }
+
+func TestAwkEnvPreservesBackslashes(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no POSIX sh here")
+	}
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("no awk here")
+	}
+	svcBytes, err := os.ReadFile(filepath.Join("sh", "service.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Run the real runlevels() definition from service.sh against a stub
+	// rc-update emitting a unit name with a backslash escape sequence.
+	var runlevelsLine string
+	for _, line := range strings.Split(string(svcBytes), "\n") {
+		if strings.HasPrefix(line, "runlevels()") {
+			runlevelsLine = line
+			break
+		}
+	}
+	if runlevelsLine == "" {
+		t.Fatal("runlevels() not found in sh/service.sh")
+	}
+	bin := t.TempDir()
+	stub := filepath.Join(bin, "rc-update")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' 'dev-disk-by\\x2duuid | default boot'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := `set -eu
+name='dev-disk-by\x2duuid'
+` + runlevelsLine + `
+runlevels
+`
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("service.sh runlevels failed: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "default\nboot" {
+		t.Fatalf("runlevels output = %q, want %q", got, "default\nboot")
+	}
+
+	getentBytes, err := os.ReadFile(filepath.Join("sh", "getent.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(getentBytes), "awk -v") || strings.Contains(string(getentBytes), "awk -F: -v") {
+		t.Fatal("sh/getent.sh still passes keys to awk via -v")
+	}
+}

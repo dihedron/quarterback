@@ -8,8 +8,8 @@ if sr_have getent; then
 	esac
 else
 	case $1 in
-	passwd | group) line=$(awk -F: -v k="$2" '$1 == k || $3 == k { print; exit }' "/etc/$1") ;;
-	hosts | services | protocols) line=$(awk -v k="$2" '{ sub(/#.*/, ""); for (i = 1; i <= NF; i++) if ($i == k) { print; exit } }' "/etc/$1") ;;
+	passwd | group) line=$(k="$2" awk -F: '$1 == ENVIRON["k"] || $3 == ENVIRON["k"] { print; exit }' "/etc/$1") ;;
+	hosts | services | protocols) line=$(k="$2" awk '{ sub(/#.*/, ""); for (i = 1; i <= NF; i++) if ($i == ENVIRON["k"]) { print; exit } }' "/etc/$1") ;;
 	*) sr_missing getent ;;
 	esac
 fi
