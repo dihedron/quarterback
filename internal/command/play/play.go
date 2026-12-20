@@ -203,7 +203,7 @@ func (c *Run) override(cfg *config.Config) error {
 	return nil
 }
 
-func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (int, any, error) {
+func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (code int, result any, runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
@@ -236,9 +236,15 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 		return exitcode.Usage, nil, err
 	}
 	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
-	if err := snapshot(rec, red, inv, params, plugins.Info()); err != nil {
-		return exitcode.Usage, nil, err
-	}
+	// Wait for runtime secret registration before writing any snapshot.
+	defer func() {
+		if err := snapshot(rec, red, inv, params, plugins.Info()); err != nil {
+			if runErr == nil {
+				code, result = exitcode.Failed, nil
+			}
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
 		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
 	}})

@@ -743,6 +743,8 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 
 ## 12. Durable execution
 
+Write inventory and parameter snapshots at run exit, including handled failures, using all secrets registered during execution. An interrupted process can leave no snapshots. These files are diagnostics. Resume must request masked inputs again and resolve secret references afresh. Use sensitive parameter names or secret references from the start because earlier events cannot be retroactively masked.
+
 *Scope: v1 implements the first tier only, with no state store and no resume. The SQLite and PostgreSQL tiers come later, behind the same interface, without changes to plays or to the rest of the engine.*
 
 Durable execution is optional and chosen by configuration: the same engine runs with no state store (the default), with a SQLite file, or with PostgreSQL. Only the last two can resume an interrupted run; nothing else about a run differs between them.
