@@ -312,8 +312,13 @@ func TestBecome(t *testing.T) {
 			if _, err := exec(&Target{Password: []byte("wrong")}, env); kindOf(err) != KindBecome || !strings.Contains(err.Error(), "try again") {
 				t.Errorf("wrong password: %v", err)
 			}
+			// password without script stdin uses cat instead of byte-by-byte dd
+			tgNoStdin := &Target{Password: []byte("p 'w"), Run: local(env...), shell: sh, becomePath: dir}
+			if r, err := tgNoStdin.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `sr_emit out ok yes`}); err != nil || len(r.GetRecords()) != 1 {
+				t.Errorf("become without stdin: %v, %v", r, err)
+			}
 			b, err := os.ReadFile(log)
-			want := "sudo -n -u app\ndoas -n -u app\n" + strings.Repeat("sudo -k -S -u app\n", 3)
+			want := "sudo -n -u app\ndoas -n -u app\n" + strings.Repeat("sudo -k -S -u app\n", 4)
 			if err != nil || string(b) != want {
 				t.Errorf("log %q, %v", b, err)
 			}

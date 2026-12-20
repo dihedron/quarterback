@@ -14,7 +14,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -118,8 +117,11 @@ func assemble(r request) (*assembled, error) {
 	password := r.become.User != "" && r.become.Password != nil
 	if password || r.stdin {
 		// The shell may read ahead, and what follows the script is not for
-		// it: dd takes the script byte by byte and leaves the rest.
-		boot := `eval "$(dd bs=1 count=` + strconv.Itoa(len(text)) + ` 2>/dev/null)"`
+		// it: read only len(text) bytes when stdin follows, else the rest.
+		boot := `eval "$(cat)"`
+		if r.stdin {
+			boot = `eval "$(` + readScript(len(text)) + `)"`
+		}
 		if password {
 			// sudo may not ask for the password, and then leaves it there;
 			// use a separate marker so SR_NONCE never appears in argv
@@ -136,6 +138,24 @@ func assemble(r request) (*assembled, error) {
 	var err error
 	a.command, err = elevate(inner, r.become)
 	return a, err
+}
+
+// readScript returns a POSIX sh command that copies exactly n bytes from stdin
+// without reading past them. It prefers 4 KiB blocks with iflag=fullblock
+// (GNU, BusyBox, uutils) and falls back to bs=1 where fullblock is absent.
+func readScript(n int) string {
+	const block = 4096
+	var fast strings.Builder
+	if q := n / block; q > 0 {
+		fmt.Fprintf(&fast, "dd bs=%d count=%d iflag=fullblock 2>/dev/null", block, q)
+	}
+	if rem := n % block; rem > 0 {
+		if fast.Len() > 0 {
+			fast.WriteString("; ")
+		}
+		fmt.Fprintf(&fast, "dd bs=%d count=1 iflag=fullblock 2>/dev/null", rem)
+	}
+	return fmt.Sprintf("if dd count=0 iflag=fullblock </dev/null 2>/dev/null; then %s; else dd bs=1 count=%d 2>/dev/null; fi", fast.String(), n)
 }
 
 // elevate wraps a command to run as another user.
