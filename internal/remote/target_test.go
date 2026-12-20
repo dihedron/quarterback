@@ -336,6 +336,13 @@ func TestAssembleRefuses(t *testing.T) {
 	if _, err := (&Target{}).Features(t.Context(), []string{"-v"}); err == nil {
 		t.Error("probed an option")
 	}
+	a, err := assemble(request{text: "true", become: become{Method: "sudo", User: "root", Password: []byte("pw")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(a.command, a.nonce) {
+		t.Errorf("command leaks SR_NONCE: %s", a.command)
+	}
 }
 
 func TestFeaturesAndBash(t *testing.T) {

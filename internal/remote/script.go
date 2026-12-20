@@ -120,10 +120,12 @@ func assemble(r request) (*assembled, error) {
 		// it: dd takes the script byte by byte and leaves the rest.
 		boot := `eval "$(dd bs=1 count=` + strconv.Itoa(len(text)) + ` 2>/dev/null)"`
 		if password {
-			// sudo may not ask for the password, and then leaves it there
-			boot = `while IFS= read -r l; do [ "$l" = ` + nonce + ` ] && break; done; unset l; ` + boot
+			// sudo may not ask for the password, and then leaves it there;
+			// use a separate marker so SR_NONCE never appears in argv
+			marker := strings.ToLower(rand.Text())
+			boot = `while IFS= read -r l; do [ "$l" = ` + marker + ` ] && break; done; unset l; ` + boot
 			input.Write(r.become.Password)
-			input.WriteString("\n" + nonce + "\n")
+			input.WriteString("\n" + marker + "\n")
 		}
 		inner = shell + " -c " + quote(boot)
 	}
