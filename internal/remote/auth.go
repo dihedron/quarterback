@@ -136,8 +136,15 @@ func (k *hostKeys) verify(host, addr string, key ssh.PublicKey) error {
 			return nil
 		}
 		var ke *knownhosts.KeyError
-		if errors.As(err, &ke) && len(ke.Want) == 0 && !k.acceptNew {
-			return &hostKeyError{fmt.Sprintf("the host certificate of %s is not trusted: %v", addr, certErr)}
+		if errors.As(err, &ke) && len(ke.Want) == 0 {
+			// When a trusted CA matched the host and rejected the certificate
+			// (expired, wrong principal, invalid signature), never pin the raw
+			// key under --accept-new-hostkeys.
+			var certKE *knownhosts.KeyError
+			unrecognized := errors.As(certErr, &certKE) || strings.Contains(certErr.Error(), "unrecognized authority")
+			if !k.acceptNew || !unrecognized {
+				return &hostKeyError{fmt.Sprintf("the host certificate of %s is not trusted: %v", addr, certErr)}
+			}
 		}
 	}
 	print := ssh.FingerprintSHA256(key)

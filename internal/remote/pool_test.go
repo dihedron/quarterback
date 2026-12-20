@@ -463,6 +463,38 @@ func TestCertificates(t *testing.T) {
 			t.Errorf("%s: %v", c.known, err)
 		}
 	}
+
+	// A certificate rejected by a trusted CA (expired or wrong principal) must
+	// never be pinned into known_hosts even with --accept-new-hostkeys.
+	for name, cert := range map[string]*ssh.Certificate{
+		"expired":         {Key: plain.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: []string{"127.0.0.1"}, ValidBefore: 1},
+		"wrong principal": {Key: plain.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: []string{"other.example"}, ValidBefore: ssh.CertTimeInfinity},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := cert.SignCert(rand.Reader, ca); err != nil {
+				t.Fatal(err)
+			}
+			cs, err := ssh.NewCertSigner(cert, plain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			badSrv := serve(t, cs, "", userCert.PublicKey())
+			knownFile := filepath.Join(t.TempDir(), "k")
+			caLine := fmt.Sprintf("@cert-authority [127.0.0.1]:%d %s", badSrv.port, ssh.MarshalAuthorizedKey(ca.PublicKey()))
+			if err := os.WriteFile(knownFile, []byte(caLine), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bb := &bed{server: badSrv, key: b.key, lease: filepath.Join(t.TempDir(), "lease"), known: knownFile}
+			p, _ := bb.pool(t, func(o *Options) { o.AcceptNew = true })
+			if _, err := run(p, bb.host(), "true"); err == nil {
+				t.Errorf("%s cert was accepted with AcceptNew", name)
+			}
+			got, _ := os.ReadFile(knownFile)
+			if string(got) != caLine {
+				t.Errorf("known_hosts modified:\n%s", got)
+			}
+		})
+	}
 }
 
 func TestAuthentication(t *testing.T) {
