@@ -2,7 +2,7 @@ package std
 
 import (
 	"bytes"
-	"crypto/rand"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -666,7 +666,7 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 	if p.Changed = s.Type == "absent"; p.Changed {
 		p.Diff = fmt.Sprintf("%s: unpack %s\n", in.Dest, in.Src)
 	}
-	return p, func(*pathOut) error {
+	return p, func(*pathOut) (applyErr error) {
 		have, err := h.Features(ctx, tools...)
 		if err != nil {
 			return err
@@ -679,7 +679,28 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		if err := set(ctx, h, "directory", in.Dest, "", "", "1"); err != nil {
 			return err
 		}
-		archive := path.Join(string(in.Dest), ".sr."+rand.Text())
+		info, err := os.Stat(e.local(in.Src))
+		if err != nil {
+			return sdk.Errorf("local_file", "%v", err)
+		}
+		stage, err := do(ctx, h, sdk.Script{Name: "file_tempdir", Args: []string{strconv.FormatInt(info.Size(), 10)}})
+		if err != nil {
+			return err
+		}
+		dir := stage.Get("path")
+		if !safeTempDir(dir) {
+			return fmt.Errorf("invalid staging directory %q", dir)
+		}
+		defer func() {
+			cleanup := ctx
+			var cancel context.CancelFunc
+			cleanup.Context, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if err := set(cleanup, h, "absent", sdk.Path(dir), "1"); err != nil {
+				applyErr = errors.Join(applyErr, err)
+			}
+		}()
+		archive := path.Join(dir, "archive")
 		if err := put(ctx, h, e.local(in.Src), archive, attributes{mode: "600"}); err != nil {
 			return err
 		}

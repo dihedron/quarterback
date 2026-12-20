@@ -403,6 +403,10 @@ type plantTarLink struct {
 
 func (p plantTarLink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	if q.GetName() == "file_unpack" && len(q.GetArgs()) > 0 {
+		dir := filepath.Dir(q.GetArgs()[0])
+		if fi, err := os.Stat(dir); err != nil || filepath.Dir(dir) != "/tmp" || fi.Mode().Perm() != 0o700 {
+			return nil, fmt.Errorf("expected private staging directory, got %s", dir)
+		}
 		if err := os.Symlink(p.victim, q.GetArgs()[0]+".tar"); err != nil {
 			return nil, err
 		}
@@ -693,5 +697,30 @@ runlevels
 	}
 	if strings.Contains(string(getentBytes), "awk -v") || strings.Contains(string(getentBytes), "awk -F: -v") {
 		t.Fatal("sh/getent.sh still passes keys to awk via -v")
+	}
+}
+
+type failedUpload struct {
+	sdktest.Shell
+	dir string
+}
+
+func (u *failedUpload) Put(_ context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, _ io.Reader) error {
+	u.dir = filepath.Dir(f.GetPath())
+	return fmt.Errorf("upload interrupted")
+}
+
+func TestUnpackCleansFailedUpload(t *testing.T) {
+	b := newBench(t)
+	if err := os.WriteFile(filepath.Join(b.env.Root, "upload.tar"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := new(failedUpload)
+	_, err := b.play(u, fmt.Sprintf(`file.unpack(h, src = "upload.tar", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app"))
+	if err == nil || !strings.Contains(err.Error(), "upload interrupted") || u.dir == "" {
+		t.Fatalf("expected failed upload: %v", err)
+	}
+	if _, err := os.Stat(u.dir); !os.IsNotExist(err) {
+		t.Fatalf("staging directory %q: %v", u.dir, err)
 	}
 }
