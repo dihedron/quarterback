@@ -24,8 +24,8 @@ lint: ## check that the code is clean (gofmt, go vet, golangci-lint); every buil
 compile: lint go-dev ## build for the default linux/amd64 platform
 
 .PHONY: test
-test: ## run the tests with coverage, as CI does (coverage.txt)
-	@go test -count=1 ./... -coverpkg=./... -coverprofile=coverage.txt
+test: ## run the tests with coverage and the race detector, as CI does (coverage.txt)
+	@go test -race -count=1 ./... -coverpkg=./... -coverprofile=coverage.txt
 	@go tool cover -func=coverage.txt | tail -1
 
 .PHONY: snapshot
