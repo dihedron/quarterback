@@ -464,6 +464,18 @@ func TestCertificates(t *testing.T) {
 		}
 	}
 
+	// No CA is for this host: its key is a new one, to accept if asked to.
+	if err := os.WriteFile(b.known, []byte(elsewhere), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := b.pool(t, func(o *Options) { o.AcceptNew = true })
+	if _, err := run(p, b.host(), "true"); err != nil {
+		t.Errorf("unknown CA with AcceptNew: %v", err)
+	}
+	if got, _ := os.ReadFile(b.known); string(got) != elsewhere+known {
+		t.Errorf("known hosts: %s", got)
+	}
+
 	// A certificate rejected by a trusted CA (expired or wrong principal) must
 	// never be pinned into known_hosts even with --accept-new-hostkeys.
 	for name, cert := range map[string]*ssh.Certificate{
