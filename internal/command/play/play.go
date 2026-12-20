@@ -203,7 +203,7 @@ func (c *Run) override(cfg *config.Config) error {
 	return nil
 }
 
-func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (int, any, error) {
+func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (code int, result any, runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
@@ -236,9 +236,15 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 		return exitcode.Usage, nil, err
 	}
 	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
-	if err := snapshot(rec, inv, params, plugins.Info()); err != nil {
-		return exitcode.Usage, nil, err
-	}
+	// Wait for runtime secret registration before writing any snapshot.
+	defer func() {
+		if err := snapshot(rec, red, inv, params, plugins.Info()); err != nil {
+			if runErr == nil {
+				code, result = exitcode.Failed, nil
+			}
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
 		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
 	}})
@@ -276,9 +282,20 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 	}
 }
 
-// snapshot keeps the inventory, the parameters and the plugins in the run record.
-func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
-	for name, v := range map[string]any{"inventory.json": inv.Describe(), "params.json": params, "plugins.json": plugins} {
+// snapshot keeps the redacted inventory, parameters and plugins in the run record.
+func snapshot(rec *record.Writer, red *redact.Redactor, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
+	cleanParams := make(map[string]string, len(params))
+	for k, v := range params {
+		cleanParams[k] = red.Field(k, v)
+	}
+	hosts := inv.Describe()
+	for i := range hosts {
+		for k, v := range hosts[i].Vars {
+			v.Value = redactValue(red, k, v.Value)
+			hosts[i].Vars[k] = v
+		}
+	}
+	for name, v := range map[string]any{"inventory.json": hosts, "params.json": cleanParams, "plugins.json": plugins} {
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
@@ -288,6 +305,33 @@ func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]st
 		}
 	}
 	return nil
+}
+
+func redactValue(red *redact.Redactor, key string, v any) any {
+	if _, isRef := v.(secret.Ref); isRef {
+		return v
+	}
+	if red.Sensitive(key) {
+		return redact.Mask
+	}
+	switch x := v.(type) {
+	case string:
+		return red.String(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = redactValue(red, key, e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = redactValue(red, k, e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func version() string {

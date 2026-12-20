@@ -1,6 +1,7 @@
 # file_write: PATH MODE OWNER SHA256 OLD. Replaces a file with standard input,
 # if what is there still has the checksum OLD ("absent": nothing is there;
 # empty: whatever it is).
+sr_trusted_parent "$1" "$3" new
 if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then
 	sr_fail "$1 is not a regular file" precondition
 fi

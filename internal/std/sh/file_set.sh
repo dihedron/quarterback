@@ -5,16 +5,27 @@ shift 2
 
 # own MODE OWNER: the mode comes last, because chown clears setuid bits.
 own() {
+	sr_trusted_parent "$path" "$2"
+	if [ -L "$path" ]; then
+		sr_fail "$path is a symbolic link" precondition
+	fi
 	if [ -n "$2" ]; then
-		chown -- "$2" "$path" || sr_fail "cannot give $path to $2"
+		chown -h -- "$2" "$path" || sr_fail "cannot give $path to $2"
 	fi
 	if [ -n "$1" ]; then
+		if [ -L "$path" ]; then
+			sr_fail "$path is a symbolic link" precondition
+		fi
 		chmod -- "$1" "$path" || sr_fail "cannot change the mode of $path"
 	fi
 }
 
 case $action in
 directory) # MODE OWNER PARENTS
+	sr_trusted_parent "$path" "$2" new
+	if [ -L "$path" ]; then
+		sr_fail "$path is a symbolic link" precondition
+	fi
 	if [ ! -d "$path" ]; then
 		if [ "$3" = 1 ]; then
 			mkdir -p -- "$path" || sr_fail "cannot make $path"
@@ -30,10 +41,15 @@ attrs) # MODE OWNER
 	own "$1" "$2"
 	;;
 link) # TARGET
+	sr_trusted_parent "$path" "" new
 	rm -f -- "$path"
-	ln -s -- "$1" "$path" || sr_fail "cannot make the link $path"
+	# In /tmp somebody may put a link to a directory here now: -n does not
+	# write in that directory.
+	ln -sn -- "$1" "$path" || sr_fail "cannot make the link $path"
+	[ -L "$path" ] || sr_fail "$path was replaced while it was made" concurrent_modification
 	;;
 absent) # RECURSE
+	sr_trusted_parent "$path" "" new
 	if [ "$1" = 1 ]; then
 		rm -rf -- "$path" || sr_fail "cannot remove $path"
 	elif [ -d "$path" ] && [ ! -L "$path" ]; then

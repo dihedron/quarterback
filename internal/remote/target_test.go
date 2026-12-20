@@ -150,9 +150,13 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				selinux + `sr_write_atomic "$2/label" 604 <"$1"; sr_emit out x "$did"`:                                                               "chcon -- system_u:object_r:etc_t:s0 T",
 				selinux + `matchpathcon() { echo "<<none>>"; }; sr_label "$2" "$2"; sr_emit out x "none$did"`:                                        "none",
 				selinux + `chcon() { return 1; }; sr_label "$1" "$2"; sr_label "$2" "$2"; sr_emit out x ok`:                                          "ok",
+				`id() { echo 0; }; sr_stat() { echo "1777 0 0 0"; }; sr_trusted_parent /tmp/no-such-file 0:0 new; sr_emit out x ok`:                  "ok",
+				`id() { echo 0; }; sr_stat() { echo "2775 0 50 0"; }; sr_trusted_parent /etc/file; sr_emit out x ok`:                                 "ok",
+				`sr_have() { [ "$1" != readlink ]; }; ln -s "a b" "$2/rl"; sr_emit out x "$(sr_readlink "$2/rl")"; rm "$2/rl"`:                       "a b",
 				`sr_emit out x "$(sr_dirname /a) $(sr_dirname a) $(sr_dirname /a/b)"`:                                                                "/ . /a",
 				`sr_have() { [ "$1" = apk ]; }; sr_emit out x "$(sr_pkg_manager)"`:                                                                   "apk",
 				`sr_have() { [ "$1" = sv ]; }; sv() { sr_emit out x "$*"; }; sr_service no-such-service reload`:                                      "",
+				`sr_have() { [ "$1" = curl ]; }; curl() { sr_emit out x "$5"; }; sr_fetch HtTpS://x /y`:                                              "=https",
 				`sr_have() { [ "$1" = curl ]; }; curl() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 				`sr_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 			} {
@@ -165,14 +169,23 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				}
 			}
 			for script, kind := range map[string]string{
-				`sr_have() { return 1; }; x=$(sr_sha256 "$1")`:   KindMissingTool,
-				`sr_have() { return 1; }; sr_pkg_manager`:        KindMissingTool,
-				`sr_have() { return 1; }; sr_fetch a b`:          KindMissingTool,
-				`sr_fail "no such user" precondition`:            "precondition",
-				`sr_fail oops`:                                   "error",
-				`echo x | sr_write_atomic "$2" 644`:              "precondition",
-				`echo x | sr_write_atomic "$2/no/dir/f" 644`:     "error",
-				`echo x | sr_write_atomic "$2/f" 644 "" bad-sum`: "error",
+				`sr_have() { return 1; }; x=$(sr_sha256 "$1")`:                                                         KindMissingTool,
+				`sr_have() { return 1; }; sr_pkg_manager`:                                                              KindMissingTool,
+				`sr_have() { [ "$1" = wget ]; }; wget() { return 0; }; sr_fetch https://x /y`:                          KindMissingTool,
+				`sr_have() { return 1; }; sr_fetch a b`:                                                                KindMissingTool,
+				`id() { echo 0; }; sr_stat() { [ "$1" = /tmp ] && echo "1777 0 0 0"; }; sr_trusted_parent /tmp/./file`: "precondition",
+				`id() { echo 0; }; sr_stat() { echo "777 0 0 0"; }; sr_trusted_parent /etc/file`:                       "precondition",
+				`id() { echo 0; }; sr_stat() { echo "775 0 1000 0"; }; sr_trusted_parent /etc/file`:                    "precondition",
+				`id() { echo 0; }; sr_stat() { echo "775 0 100 0"; }; sr_trusted_parent /etc/file`:                     "precondition",
+				`id() { echo 0; }; sr_stat() { echo "755 1 0 0"; }; sr_trusted_parent /etc/file`:                       "precondition",
+				`id() { echo 0; }; sr_stat() { echo "1777 0 0 0"; }; sr_trusted_parent /tmp/no-such-dir/file '' new`:   "precondition",
+				`id() { echo 0; }; sr_stat() { echo "1777 0 0 0"; }; sr_trusted_parent /tmp/file nobody new`:           "precondition",
+				`id() { echo 0; }; sr_stat() { echo "1777 0 0 0"; }; sr_trusted_parent /tmp/. '' new`:                  "precondition",
+				`sr_fail "no such user" precondition`:                                                                  "precondition",
+				`sr_fail oops`:                                                                                         "error",
+				`echo x | sr_write_atomic "$2" 644`:                                                                    "precondition",
+				`echo x | sr_write_atomic "$2/no/dir/f" 644`:                                                           "error",
+				`echo x | sr_write_atomic "$2/f" 644 "" bad-sum`:                                                       "error",
 				`false`:         "error",
 				`echo "$UNSET"`: "error",
 				`if then`:       "",
@@ -286,10 +299,10 @@ func TestBecome(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "LOG=" + log}
+			env := []string{"LOG=" + log}
 			exec := func(tg *Target, env []string) (*pluginv1.ExecResponse, error) {
 				t.Helper()
-				tg.Run, tg.shell = local(env...), sh
+				tg.Run, tg.shell, tg.becomePath = local(env...), sh, dir
 				r, err := tg.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `cat; sr_emit out n "$#"`, Args: []string{"a"}, Stdin: []byte("data")})
 				if err == nil && (string(r.GetStdout()) != "data" || len(r.GetRecords()) != 1) {
 					t.Errorf("%+v", r)
@@ -312,8 +325,13 @@ func TestBecome(t *testing.T) {
 			if _, err := exec(&Target{Password: []byte("wrong")}, env); kindOf(err) != KindBecome || !strings.Contains(err.Error(), "try again") {
 				t.Errorf("wrong password: %v", err)
 			}
+			// password without script stdin uses cat instead of byte-by-byte dd
+			tgNoStdin := &Target{Password: []byte("p 'w"), Run: local(env...), shell: sh, becomePath: dir}
+			if r, err := tgNoStdin.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `sr_emit out ok yes`}); err != nil || len(r.GetRecords()) != 1 {
+				t.Errorf("become without stdin: %v, %v", r, err)
+			}
 			b, err := os.ReadFile(log)
-			want := "sudo -n -u app\ndoas -n -u app\n" + strings.Repeat("sudo -k -S -u app\n", 3)
+			want := "sudo -n -u app\ndoas -n -u app\n" + strings.Repeat("sudo -k -S -u app\n", 4)
 			if err != nil || string(b) != want {
 				t.Errorf("log %q, %v", b, err)
 			}
@@ -325,6 +343,7 @@ func TestAssembleRefuses(t *testing.T) {
 	for want, r := range map[string]request{
 		"interpreter \"perl\"":     {interpreter: "perl"},
 		"variable name":            {env: map[string]string{"A-B": ""}},
+		"IFS":                      {env: map[string]string{"IFS": "/"}},
 		"NUL":                      {args: []string{"\x00"}},
 		"doas cannot take":         {become: become{Method: "doas", User: "a", Password: []byte("x")}},
 		"password cannot be typed": {become: become{Method: "sudo", User: "a", Password: []byte("x\ny")}},
@@ -335,6 +354,16 @@ func TestAssembleRefuses(t *testing.T) {
 	}
 	if _, err := (&Target{}).Features(t.Context(), []string{"-v"}); err == nil {
 		t.Error("probed an option")
+	}
+	a, err := assemble(request{text: "true", become: become{Method: "sudo", User: "root", Password: []byte("pw")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(a.command, a.nonce) {
+		t.Errorf("command leaks SR_NONCE: %s", a.command)
+	}
+	if strings.Contains(a.command, "$PATH") || !strings.Contains(a.command, "PATH="+path+";") {
+		t.Errorf("elevate should use fixed safe PATH: %s", a.command)
 	}
 }
 
@@ -350,6 +379,14 @@ func TestFeaturesAndBash(t *testing.T) {
 		if err != nil || string(r.GetStdout()) != "2\n" {
 			t.Errorf("%v, %v", r, err)
 		}
+		// UTF-8 LC_ALL from caller env must not break byte-length record framing
+		r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{
+			Interpreter: "bash", Env: map[string]string{"LC_ALL": "C.UTF-8"},
+			Script: `sr_emit out word "café"; printf '%s' "$LC_ALL"`,
+		})
+		if err != nil || len(r.GetRecords()) != 1 || string(r.GetRecords()[0].GetValue()) != "café" || string(r.GetStdout()) != "C.UTF-8" {
+			t.Errorf("bash UTF-8 LC_ALL: %v, %v", r, err)
+		}
 	}
 	// no noise is dropped from a raw command, and it has no library
 	r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Interpreter: "raw", Script: "cat; sr_have sh; exit 3", Stdin: []byte("in")})
@@ -358,6 +395,31 @@ func TestFeaturesAndBash(t *testing.T) {
 	}
 	if _, err := tg.Exec(t.Context(), "root", &pluginv1.ExecRequest{Interpreter: "raw", Script: "id"}); err == nil {
 		t.Error("a raw command as another user")
+	}
+	// lease_release ignores symlinks and non-numeric expiry without crashing
+	leaseRoot := t.TempDir()
+	realDir := filepath.Join(leaseRoot, "real")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "holder"), []byte("9999999999 run1 me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(leaseRoot, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", linkDir); err != nil {
+		t.Errorf("lease_release on symlink: %v", err)
+	}
+	if _, err := os.Stat(realDir); err != nil {
+		t.Errorf("symlink target removed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "holder"), []byte("notanumber run1 me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", realDir); err != nil {
+		t.Errorf("lease_release on non-numeric expiry: %v", err)
 	}
 	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; sr_changed"})
 	if err != nil || !r.GetTruncated() || len(r.GetStdout()) != MaxOutput || len(r.GetRecords()) != 1 {

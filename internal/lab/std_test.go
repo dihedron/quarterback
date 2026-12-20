@@ -87,6 +87,36 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 	t.Helper()
 	const sum = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7" // of "data"
 	in("mkdir /w")
+	in("mkdir /w/shared && touch /w/shared/item && chmod 600 /w/shared/item && chown nobody /w/shared && ln -s /w/shared /w/alias")
+	in("mkdir -m 775 /w/people /w/daemon && chgrp 1000 /w/people && chgrp 10 /w/daemon && ln -s daemon /w/link && ln -s /w/daemon /w/shared/link && chown -h nobody /w/shared/link")
+	in("mkdir -m 1777 /w/sticky && touch /w/sticky/theirs /w/sticky/ours && mkdir /w/sticky/dir && chown nobody /w/sticky/theirs /w/sticky/dir")
+	for _, expr := range []string{
+		`file.attrs(h, path = "/w/shared/item", mode = "0644")`,
+		`file.content(h, path = "/w/alias/new", data = "hello")`,
+		`file.copy(h, src = "hash", dest = "/w/shared/copy")`,
+		`file.unpack(h, src = "a.tar.gz", dest = "/w/shared", creates = "/w/shared/bin/app", strip = 1)`,
+		`file.content(h, path = "/w/shared/link/new", data = "hello")`,
+		`file.content(h, path = "/w/people/new", data = "hello")`,
+		`file.content(h, path = "/w/sticky/new", data = "hello", owner = "nobody")`,
+		`file.content(h, path = "/w/sticky/dir/new", data = "hello")`,
+		`file.content(h, path = "/w/sticky/../sticky/dir/new", data = "hello")`,
+		`file.attrs(h, path = "/w/sticky/theirs", mode = "0600")`,
+		`file.directory(h, path = "/w/sticky/a/b", parents = True)`,
+		`file.link(h, path = "/w/shared/new", target = "/etc")`,
+		`file.link(h, path = "/w/shared/item", target = "/etc", force = True)`,
+		`file.link(h, path = "/w/sticky/dir/new", target = "/etc")`,
+		`file.absent(h, path = "/w/shared/item")`,
+		`file.absent(h, path = "/w/alias/item", recurse = True)`,
+		`file.absent(h, path = "/w/shared/link")`,
+		`file.unpack(h, src = "a.tar.gz", dest = "/w/sticky", creates = "/w/sticky/bin/app", strip = 1)`,
+	} {
+		if _, err := evaluate(t, f.std, target, f.root, expr); err == nil || !strings.Contains(err.Error(), "untrusted directory") {
+			t.Errorf("%s: expected untrusted directory, got %v", expr, err)
+		}
+	}
+	if in(`[ "$(stat -c %a /w/shared/item)" = 600 ] && [ "$(ls -A /w/shared | xargs)" = "item link" ] && [ "$(ls -A /w/sticky | sort | xargs)" = "dir ours theirs" ] && [ -z "$(ls -A /w/people /w/daemon /w/sticky/dir | grep -v :)" ] && echo ok`) != "ok" {
+		t.Error("unexpected change in shared directory")
+	}
 	// some images have it
 	if _, err := evaluate(t, f.std, target, f.root, `pkg.package(h, name = "rsync", state = "absent")`); err != nil {
 		t.Fatal(err)
@@ -96,6 +126,15 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 		check string // prints "ok" when the change is there
 	}{
 		{`file.content(h, path = "/w/a", data = "one\ntwo\n", owner = "nobody", mode = "0640")`, `[ "$(stat -c '%U %a' /w/a)" = "nobody 640" ] && echo ok`},
+		{`file.content(h, path = "/w/sticky/new", data = "hello")`, `[ "$(cat /w/sticky/new)" = hello ] && echo ok`},
+		{`file.copy(h, src = "hash", dest = "/w/sticky/copy")`, `[ -s /w/sticky/copy ] && echo ok`},
+		{`file.attrs(h, path = "/w/sticky/ours", mode = "0600")`, `[ "$(stat -c %a /w/sticky/ours)" = 600 ] && echo ok`},
+		{`file.directory(h, path = "/w/sticky/made", mode = "0700")`, `[ "$(stat -c %a /w/sticky/made)" = 700 ] && echo ok`},
+		{`file.link(h, path = "/w/sticky/l", target = "/etc")`, `[ "$(readlink /w/sticky/l)" = /etc ] && echo ok`},
+		{`file.link(h, path = "/w/sticky/l", target = "/usr")`, `[ "$(readlink /w/sticky/l)" = /usr ] && [ ! -e /etc/usr ] && echo ok`},
+		{`file.absent(h, path = "/w/sticky/theirs")`, `[ ! -e /w/sticky/theirs ] && echo ok`},
+		{`file.absent(h, path = "/w/sticky/dir", recurse = True)`, `[ ! -e /w/sticky/dir ] && echo ok`},
+		{`file.content(h, path = "/w/link/../link/new", data = "hello")`, `[ "$(cat /w/daemon/new)" = hello ] && echo ok`},
 		{`file.copy(h, src = "hash", dest = "/w/b")`, `[ -s /w/b ] && echo ok`},
 		{`file.directory(h, path = "/w/d/e", parents = True, mode = "0750")`, `[ "$(stat -c %a /w/d/e)" = 750 ] && echo ok`},
 		{`file.attrs(h, path = "/w/d", mode = "4755", owner = "nobody")`, `[ "$(stat -c '%U %a' /w/d)" = "nobody 4755" ] && echo ok`},

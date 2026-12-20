@@ -14,7 +14,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -50,6 +49,7 @@ type become struct {
 	Method   string // sudo or doas
 	User     string
 	Password []byte // sudo only; nil: no password is needed
+	path     string // tests prepend a directory for fake sudo/doas
 }
 
 // request is one scriptlet to run.
@@ -90,13 +90,13 @@ func assemble(r request) (*assembled, error) {
 	nonce := strings.ToLower(rand.Text())
 	var b strings.Builder
 	fmt.Fprintf(&b, "set -eu\numask 022\nLC_ALL=C PATH=%s\nexport LC_ALL PATH\nSR_NONCE=%s\n", path, nonce)
+	b.WriteString(script("srlib"))
 	for _, k := range slices.Sorted(maps.Keys(r.env)) {
-		if !envPattern.MatchString(k) || k == "SR_NONCE" {
+		if !envPattern.MatchString(k) || k == "SR_NONCE" || k == "IFS" {
 			return nil, fmt.Errorf("invalid environment variable name %q", k)
 		}
 		fmt.Fprintf(&b, "export %s=%s\n", k, quote(r.env[k]))
 	}
-	b.WriteString(script("srlib"))
 	b.WriteString("set --")
 	for _, a := range r.args {
 		b.WriteString(" " + quote(a))
@@ -117,13 +117,18 @@ func assemble(r request) (*assembled, error) {
 	password := r.become.User != "" && r.become.Password != nil
 	if password || r.stdin {
 		// The shell may read ahead, and what follows the script is not for
-		// it: dd takes the script byte by byte and leaves the rest.
-		boot := `eval "$(dd bs=1 count=` + strconv.Itoa(len(text)) + ` 2>/dev/null)"`
+		// it: read only len(text) bytes when stdin follows, else the rest.
+		boot := `eval "$(cat)"`
+		if r.stdin {
+			boot = `eval "$(` + readScript(len(text)) + `)"`
+		}
 		if password {
-			// sudo may not ask for the password, and then leaves it there
-			boot = `while IFS= read -r l; do [ "$l" = ` + nonce + ` ] && break; done; unset l; ` + boot
+			// sudo may not ask for the password, and then leaves it there;
+			// use a separate marker so SR_NONCE never appears in argv
+			marker := strings.ToLower(rand.Text())
+			boot = `while IFS= read -r l; do [ "$l" = ` + marker + ` ] && break; done; unset l; ` + boot
 			input.Write(r.become.Password)
-			input.WriteString("\n" + nonce + "\n")
+			input.WriteString("\n" + marker + "\n")
 		}
 		inner = shell + " -c " + quote(boot)
 	}
@@ -133,6 +138,24 @@ func assemble(r request) (*assembled, error) {
 	var err error
 	a.command, err = elevate(inner, r.become)
 	return a, err
+}
+
+// readScript returns a POSIX sh command that copies exactly n bytes from stdin
+// without reading past them. It prefers 4 KiB blocks with iflag=fullblock
+// (GNU, BusyBox, uutils) and falls back to bs=1 where fullblock is absent.
+func readScript(n int) string {
+	const block = 4096
+	var fast strings.Builder
+	if q := n / block; q > 0 {
+		fmt.Fprintf(&fast, "dd bs=%d count=%d iflag=fullblock 2>/dev/null", block, q)
+	}
+	if rem := n % block; rem > 0 {
+		if fast.Len() > 0 {
+			fast.WriteString("; ")
+		}
+		fmt.Fprintf(&fast, "dd bs=%d count=1 iflag=fullblock 2>/dev/null", rem)
+	}
+	return fmt.Sprintf("if dd count=0 iflag=fullblock </dev/null 2>/dev/null; then %s; else dd bs=1 count=%d 2>/dev/null; fi", fast.String(), n)
 }
 
 // elevate wraps a command to run as another user.
@@ -153,6 +176,11 @@ func elevate(inner string, b become) (string, error) {
 	default:
 		c = "sudo -k -S -p '' -u " + quote(b.User) + " -- " + inner
 	}
-	// the login shell may be any, and its PATH may lack sudo
-	return "exec /bin/sh -c " + quote("PATH=$PATH:"+path+"; export PATH; exec "+c), nil
+	// the login shell may be any, and its PATH may lack sudo; never search
+	// the login user's PATH before the safe system directories
+	search := path
+	if b.path != "" {
+		search = b.path + ":" + path
+	}
+	return "exec /bin/sh -c " + quote("PATH="+search+"; export PATH; exec "+c), nil
 }

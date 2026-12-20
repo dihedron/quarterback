@@ -6,6 +6,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ import (
 	inv "github.com/dihedron/sidereal/internal/inventory"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/dihedron/sidereal/internal/secret"
 )
 
@@ -97,12 +99,31 @@ func (c *Show) Execute([]string) error {
 // list starts the project's plugins to ask one of them for its hosts.
 func list(b *inv.Builder, root string, cfg *config.Config, name string) error {
 	ctx := context.Background()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Config: cfg, Secret: secret.Resolver{Root: root}.Resolve})
+	red := redact.New()
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Config: cfg, Secret: secretResolver(root, red)})
 	if err != nil {
-		return err
+		return redactErr(red, err)
 	}
 	defer plugins.Close()
-	return plugins.List(ctx, b, name)
+	return redactErr(red, plugins.List(ctx, b, name))
+}
+
+func secretResolver(root string, red *redact.Redactor) func(context.Context, secret.Ref) ([]byte, error) {
+	resolver := secret.Resolver{Root: root}
+	return func(ctx context.Context, r secret.Ref) ([]byte, error) {
+		v, err := resolver.Resolve(ctx, r)
+		if err == nil {
+			red.Add(string(v))
+		}
+		return v, err
+	}
+}
+
+func redactErr(red *redact.Redactor, err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(red.String(err.Error()))
 }
 
 func writeHost(b *strings.Builder, h inv.HostView) {

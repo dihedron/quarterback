@@ -1,4 +1,5 @@
 # file_download: URL PATH MODE OWNER SHA256. The host fetches the file itself.
+sr_trusted_parent "$2" "$4" new
 new=$(sr_mktemp "$(sr_dirname "$2")") || sr_fail "cannot write in the directory of $2"
 trap 'rm -f -- "$new"' EXIT
 sr_fetch "$1" "$new" >&2 || sr_fail "cannot download $1" download

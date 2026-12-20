@@ -2,7 +2,9 @@ package redact
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -174,6 +176,28 @@ func TestWriterError(t *testing.T) {
 			t.Error("the error of the underlying writer was lost")
 		}
 	}
+}
+
+// concurrent Add and String/Writer calls must not race on r.values
+func TestConcurrentAddAndString(t *testing.T) {
+	r := New()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(2)
+		go func(id int) {
+			defer wg.Done()
+			for j := range 200 {
+				r.Add(fmt.Sprintf("secret-%d-%d-%s", id, j, strings.Repeat("x", j%7)))
+			}
+		}(i)
+		go func(id int) {
+			defer wg.Done()
+			for j := range 200 {
+				_ = r.String(fmt.Sprintf("msg secret-%d-%d-xx end", id, j))
+			}
+		}(i)
+	}
+	wg.Wait()
 }
 
 // FuzzRedact: whatever the text, the secret and the split, no registered

@@ -8,9 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/event"
 	"github.com/dihedron/sidereal/internal/exitcode"
 	"github.com/dihedron/sidereal/internal/record"
+	"github.com/dihedron/sidereal/internal/redact"
 )
 
 func project(t *testing.T, files map[string]string) string {
@@ -112,6 +116,50 @@ func TestRunOK(t *testing.T) {
 	}
 	if p, _ := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json")); !strings.Contains(string(p), `"n": "21"`) {
 		t.Fatalf("params snapshot %s", p)
+	}
+}
+
+func TestSnapshotRedactsSecrets(t *testing.T) {
+	fs := files()
+	fs["inventory.star"] = `
+host("web-01", vars = {
+    "db_password": "plain-password-123",
+    "ref_password": secret("env:PW"),
+    "nested": {"api_token": "tok-secret-456", "ok": "visible"},
+})
+`
+	fs["site.star"] = `
+PARAMS = params(api_token = param.string(), env = param.string())
+def main(ctx):
+    return ctx.params.env
+`
+	dir := project(t, fs)
+	capture(t)
+	c := newRun(dir, filepath.Join(dir, "site.star"), "api_token=ghp_supersecret", "env=prod")
+	if err := c.Execute(nil); err != nil {
+		t.Fatal(err)
+	}
+	s := onlyRun(t, dir)
+	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "inventory.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invText := string(invBytes)
+	for _, leaked := range []string{"plain-password-123", "tok-secret-456"} {
+		if strings.Contains(invText, leaked) {
+			t.Errorf("inventory.json leaked %q:\n%s", leaked, invText)
+		}
+	}
+	if !strings.Contains(invText, `"env:PW"`) || !strings.Contains(invText, `"visible"`) {
+		t.Errorf("inventory.json lost non-secret fields:\n%s", invText)
+	}
+	paramBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paramText := string(paramBytes)
+	if strings.Contains(paramText, "ghp_supersecret") || !strings.Contains(paramText, `"api_token": "***"`) {
+		t.Errorf("params.json not redacted:\n%s", paramText)
 	}
 }
 
@@ -282,6 +330,52 @@ func TestShowcases(t *testing.T) {
 		c.Args.Play = p
 		if err := c.Execute(nil); err != nil {
 			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+// Register a value during play execution, after InventoryBuilt.
+type lateSecret struct{ red *redact.Redactor }
+
+func (s lateSecret) Write(e event.Event) error {
+	if e.Type == event.Log {
+		s.red.Add("late-value")
+	}
+	return nil
+}
+func (lateSecret) Close() error { return nil }
+
+func TestLateSnapshot(t *testing.T) {
+	fs := files()
+	fs["inventory.star"] = `host("web", vars = {"note": "late-value"})`
+	dir := project(t, fs)
+	c := newRun(dir, filepath.Join(dir, "site.star"))
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.override(cfg); err != nil {
+		t.Fatal(err)
+	}
+	const id = "20261219T080000Z-abcdef"
+	rec, err := record.Create(c.Dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	red := redact.New()
+	bus := event.NewBus(id, red, time.Now, rec, lateSecret{red})
+	file, entry := c.split()
+	_, _, err = c.run(bus, red, rec, cfg, dir, id, file, entry, map[string]string{"who": "late-value"})
+	if closeErr := bus.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"params.json", "inventory.json"} {
+		data, err := os.ReadFile(filepath.Join(c.Dir, id, name))
+		if err != nil || strings.Contains(string(data), "late-value") || !strings.Contains(string(data), "***") {
+			t.Errorf("%s: expected masked late value, err=%v", name, err)
 		}
 	}
 }

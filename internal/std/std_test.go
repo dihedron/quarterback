@@ -339,6 +339,23 @@ func TestTempdir(t *testing.T) {
 		t.Errorf("%s: %v", dirs[3], err)
 	}
 	_ = os.Remove(dirs[3])
+	for _, bad := range []string{"/tmp/.sr.x/../../etc", "/tmp/.sr.x/sub", "/tmp/.sr.", "/etc/.sr.abc"} {
+		if _, err := b.play(fakeTempdir{path: bad}, `file.tempdir(h)`); err == nil || !strings.Contains(err.Error(), "cannot make a directory") {
+			t.Errorf("tempdir %q: got %v, want rejection", bad, err)
+		}
+	}
+}
+
+type fakeTempdir struct {
+	sdktest.Shell
+	path string
+}
+
+func (f fakeTempdir) Exec(_ context.Context, _ *inventory.Host, _ string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_tempdir" {
+		return &pluginv1.ExecResponse{Records: []*pluginv1.Record{{Type: "out", Key: "path", Value: []byte(f.path)}}}, nil
+	}
+	return nil, fmt.Errorf("unexpected exec %s", q.GetName())
 }
 
 func TestUnpack(t *testing.T) {
@@ -365,15 +382,55 @@ func TestUnpack(t *testing.T) {
 		b.twice(`file.unpack(h, src = "a.zip", dest = "W/z", creates = "W/z/z/app")`)
 		b.has("z/z/app", "zip")
 	}
-	b.want(`["error", "precondition", "invalid_argument", "invalid_argument", "local_file"]`,
+	b.want(`["error", "precondition", "invalid_argument", "invalid_argument", "invalid_argument", "local_file"]`,
 		`kind(file.unpack, h, src = "bad.tgz", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.tar.gz", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.rar", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.zip", dest = W + "/opt", creates = W + "/opt/x", strip = 1)`,
+		`kind(file.unpack, h, src = "a.zip", dest = "-x", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "none.tar", dest = W + "/opt", creates = W + "/opt/x")`)
 	if left, _ := filepath.Glob(b.work + "/opt/.sr*"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
+}
+
+// plantTarLink creates a symlink at <archive>.tar -> victim right before
+// file_unpack runs, simulating a local user racing the decompression step.
+type plantTarLink struct {
+	sdktest.Shell
+	victim string
+}
+
+func (p plantTarLink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_unpack" && len(q.GetArgs()) > 0 {
+		dir := filepath.Dir(q.GetArgs()[0])
+		if fi, err := os.Stat(dir); err != nil || filepath.Dir(dir) != "/tmp" || fi.Mode().Perm() != 0o700 {
+			return nil, fmt.Errorf("expected private staging directory, got %s", dir)
+		}
+		if err := os.Symlink(p.victim, q.GetArgs()[0]+".tar"); err != nil {
+			return nil, err
+		}
+	}
+	return p.Shell.Exec(ctx, h, user, q)
+}
+
+func TestUnpackIgnoresArchiveTarSymlink(t *testing.T) {
+	b := newBench(t)
+	var tarball bytes.Buffer
+	gz := gzip.NewWriter(&tarball)
+	w := tar.NewWriter(gz)
+	_ = w.WriteHeader(&tar.Header{Name: "app/ok", Mode: 0o644, Size: 2})
+	_, _ = io.WriteString(w, "hi")
+	_, _ = w.Close(), gz.Close()
+	if err := os.WriteFile(filepath.Join(b.env.Root, "a.tar.gz"), tarball.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.write("victim", "keep")
+	if _, err := b.play(plantTarLink{victim: b.work + "/victim"}, fmt.Sprintf(`file.unpack(h, src = "a.tar.gz", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app/ok")); err != nil {
+		t.Fatal(err)
+	}
+	b.has("victim", "keep")
+	b.has("out/app/ok", "hi")
 }
 
 func TestEdit(t *testing.T) {
@@ -405,6 +462,59 @@ func (r racing) Exec(ctx context.Context, h *inventory.Host, user string, q *plu
 		}
 	}
 	return r.Shell.Exec(ctx, h, user, q)
+}
+
+// swapToSymlink replaces path with a symlink to target right before file_set
+// runs, simulating a local user racing between file_stat and file_set.
+type swapToSymlink struct {
+	sdktest.Shell
+	path, target string
+	afterRm      bool // the link comes after the script removed the path
+}
+
+func (s swapToSymlink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_set" {
+		_ = os.RemoveAll(s.path)
+		if err := os.Symlink(s.target, s.path); err != nil {
+			return nil, err
+		}
+		if s.afterRm {
+			q.Script = "rm() { :; }\n" + q.Script
+		}
+	}
+	return s.Shell.Exec(ctx, h, user, q)
+}
+
+func TestFileSetRefusesSymlinkRace(t *testing.T) {
+	b := newBench(t)
+	victim := b.work + "/victim"
+	b.write("victim", "secret")
+	if err := os.Chmod(victim, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.write("managed", "hello")
+	if _, err := b.play(swapToSymlink{path: b.work + "/managed", target: victim}, fmt.Sprintf(`file.attrs(h, path = %q, mode = "0644")`, b.work+"/managed")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("file.attrs on raced symlink: %v", err)
+	}
+	if fi, err := os.Stat(victim); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("victim mode changed: %v, %v", fi, err)
+	}
+	victimDir := b.work + "/vdir"
+	if err := os.Mkdir(victimDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.play(swapToSymlink{path: b.work + "/newdir", target: victimDir}, fmt.Sprintf(`file.directory(h, path = %q, mode = "0755")`, b.work+"/newdir")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("file.directory on raced symlink: %v", err)
+	}
+	if fi, err := os.Stat(victimDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("victimDir mode changed: %v, %v", fi, err)
+	}
+	if _, err := b.play(swapToSymlink{path: b.work + "/l", target: victimDir, afterRm: true}, fmt.Sprintf(`file.link(h, path = %q, target = "/x/planted")`, b.work+"/l")); err == nil || !strings.Contains(err.Error(), "cannot make the link") {
+		t.Errorf("file.link on raced symlink: %v", err)
+	}
+	if left, err := os.ReadDir(victimDir); err != nil || len(left) != 0 {
+		t.Errorf("file.link wrote in victimDir: %v, %v", left, err)
+	}
 }
 
 func TestConcurrentModification(t *testing.T) {
@@ -463,12 +573,13 @@ func TestDownloadAndHTTP(t *testing.T) {
 			`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "`+strings.Repeat("0", 64)+`", via = "target")`,
 			`kind(file.download, h, url = "`+srv.URL+`/gone", dest = W + "/x", insecure = True, via = "target")`)
 	}
-	b.want(`["checksum", "http_status", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", False]`,
+	b.want(`["checksum", "http_status", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", False]`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "`+strings.Repeat("0", 64)+`")`,
 		`kind(file.download, h, url = "`+srv.URL+`/gone", dest = W + "/x", insecure = True)`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x")`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", sha256 = "abc")`,
 		`kind(file.download, h, url = "file:///etc/passwd", dest = W + "/x", insecure = True)`,
+		`kind(file.download, h, url = "file:///etc/passwd", dest = W + "/x", insecure = True, via = "target")`,
 		`kind(file.download, h, url = "`+srv.URL+`/file", dest = W + "/x", insecure = True, via = "target", secret_headers = `+token+`)`,
 		`file.stat(h, path = W + "/x").out.exists`)
 
@@ -545,4 +656,81 @@ func TestFacts(t *testing.T) {
 		`facts.getent(h, db = "group", key = "root").out.fields[2]`,
 		`facts.gather(h, subsets = ["hardware"]).out.os`)
 	b.want(`[True]`, `conn.ping(h).out.user != ""`)
+}
+
+func TestAwkEnvPreservesBackslashes(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no POSIX sh here")
+	}
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("no awk here")
+	}
+	svcBytes, err := os.ReadFile(filepath.Join("sh", "service.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Run the real runlevels() definition from service.sh against a stub
+	// rc-update emitting a unit name with a backslash escape sequence.
+	var runlevelsLine string
+	for _, line := range strings.Split(string(svcBytes), "\n") {
+		if strings.HasPrefix(line, "runlevels()") {
+			runlevelsLine = line
+			break
+		}
+	}
+	if runlevelsLine == "" {
+		t.Fatal("runlevels() not found in sh/service.sh")
+	}
+	bin := t.TempDir()
+	stub := filepath.Join(bin, "rc-update")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' 'dev-disk-by\\x2duuid | default boot'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := `set -eu
+name='dev-disk-by\x2duuid'
+` + runlevelsLine + `
+runlevels
+`
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("service.sh runlevels failed: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "default\nboot" {
+		t.Fatalf("runlevels output = %q, want %q", got, "default\nboot")
+	}
+
+	getentBytes, err := os.ReadFile(filepath.Join("sh", "getent.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(getentBytes), "awk -v") || strings.Contains(string(getentBytes), "awk -F: -v") {
+		t.Fatal("sh/getent.sh still passes keys to awk via -v")
+	}
+}
+
+type failedUpload struct {
+	sdktest.Shell
+	dir string
+}
+
+func (u *failedUpload) Put(_ context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, _ io.Reader) error {
+	u.dir = filepath.Dir(f.GetPath())
+	return fmt.Errorf("upload interrupted")
+}
+
+func TestUnpackCleansFailedUpload(t *testing.T) {
+	b := newBench(t)
+	if err := os.WriteFile(filepath.Join(b.env.Root, "upload.tar"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := new(failedUpload)
+	_, err := b.play(u, fmt.Sprintf(`file.unpack(h, src = "upload.tar", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app"))
+	if err == nil || !strings.Contains(err.Error(), "upload interrupted") || u.dir == "" {
+		t.Fatalf("expected failed upload: %v", err)
+	}
+	if _, err := os.Stat(u.dir); !os.IsNotExist(err) {
+		t.Fatalf("staging directory %q: %v", u.dir, err)
+	}
 }

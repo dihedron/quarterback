@@ -73,8 +73,12 @@ func TestSetup(t *testing.T) {
 	if os.Getenv("SIDEREAL_FROM_DOTENV") != "yes" {
 		t.Error("the .env file was not loaded")
 	}
-	if logs, _ := filepath.Glob("sidereal-*.log"); runtime.GOOS != "windows" && len(logs) != 1 {
-		t.Errorf("the log file: %v", logs)
+	if logs, _ := filepath.Glob("sidereal-*.log"); runtime.GOOS != "windows" {
+		if len(logs) != 1 {
+			t.Errorf("the log file: %v", logs)
+		} else if st, err := os.Stat(logs[0]); err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("log file mode: %v, %v", st, err)
+		}
 	}
 
 	// profiles: written by cleanup; a path that cannot be created is logged, not fatal
@@ -83,8 +87,11 @@ func TestSetup(t *testing.T) {
 	setup()
 	cleanup()
 	for _, f := range []string{"cpu.prof", "mem.prof"} {
-		if st, err := os.Stat(f); err != nil || st.Size() == 0 {
+		st, err := os.Stat(f)
+		if err != nil || st.Size() == 0 {
 			t.Errorf("%s: %v", f, err)
+		} else if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode: %o, want 600", f, st.Mode().Perm())
 		}
 	}
 	cpuprof, memprof = nil, nil

@@ -2,13 +2,17 @@ package inventory
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/redact"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 const src = `
@@ -96,5 +100,22 @@ func TestShowErrors(t *testing.T) {
 	c.Inventory = nil
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSecretResolverRedactsErrors(t *testing.T) {
+	t.Setenv("SR_TEST_INV_TOKEN", "topsecret-token-99")
+	red := redact.New()
+	resolve := secretResolver(t.TempDir(), red)
+	v, err := resolve(context.Background(), secret.Ref{Backend: "env", Location: "SR_TEST_INV_TOKEN"})
+	if err != nil || string(v) != "topsecret-token-99" {
+		t.Fatalf("resolve: %q, %v", v, err)
+	}
+	got := redactErr(red, errors.New("auth failed with topsecret-token-99"))
+	if strings.Contains(got.Error(), "topsecret-token-99") || !strings.Contains(got.Error(), redact.Mask) {
+		t.Errorf("error not redacted: %v", got)
+	}
+	if redactErr(red, nil) != nil {
+		t.Error("nil error should stay nil")
 	}
 }

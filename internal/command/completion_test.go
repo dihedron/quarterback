@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,6 +83,29 @@ func TestCompletionBash(t *testing.T) {
 		if err != nil || !strings.Contains("\n"+string(out), "\n"+want+"\n") {
 			t.Errorf("%q: %v\n%s", line, err, out)
 		}
+	}
+	// filenames with spaces or glob characters must not split or expand
+	work := t.TempDir()
+	for _, name := range []string{"my play.star", "a1b.star"} {
+		if err := os.WriteFile(filepath.Join(work, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := `cd "$2" && source "$1"; COMP_WORDS=(sidereal play run my); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
+	out, err := exec.Command(bash, "-c", cmd, "x", f, work).CombinedOutput() //nolint:gosec // a test running its own script
+	if err != nil || !strings.Contains(string(out), "<my play.star>\n") {
+		t.Errorf("filename with space: %v\n%s", err, out)
+	}
+	if runtime.GOOS == "windows" { // it has no names with a glob character
+		return
+	}
+	if err := os.WriteFile(filepath.Join(work, "a*b.star"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = `cd "$2" && source "$1"; COMP_WORDS=(sidereal play run 'a*'); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
+	out, err = exec.Command(bash, "-c", cmd, "x", f, work).CombinedOutput() //nolint:gosec // a test running its own script
+	if err != nil || strings.Contains(string(out), "<a1b.star>") || !strings.Contains(string(out), "<a*b.star>\n") {
+		t.Errorf("filename with glob: %v\n%s", err, out)
 	}
 }
 

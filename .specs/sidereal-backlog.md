@@ -4,7 +4,7 @@ Work agreed for after v1. Each item names the spec section that describes it.
 
 | # | Item | Spec | Notes |
 | --- | --- | --- | --- |
-| B-1 | Durable execution on SQLite: the `dbos` implementation of `Durability`, `play resume` | §12 | Same interface as v1; pure-Go SQLite driver, no cgo |
+| B-1 | Durable execution on SQLite: the `dbos` implementation of `Durability`, `play resume` | §12 | Same interface as v1; pure-Go SQLite driver, no cgo. Request masked parameters again and resolve references afresh (§12). |
 | B-2 | Durable execution on PostgreSQL | §12 | After B-1; enterprise and HA deployments |
 | B-3 | Workload identity with SPIFFE/SPIRE | §15 | Proposal; decide the open question in §14 first |
 | B-4 | Windows targets over WinRM | §1 (non-goals) | Transport abstraction leaves room for it |

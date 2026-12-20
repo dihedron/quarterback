@@ -136,8 +136,17 @@ func (k *hostKeys) verify(host, addr string, key ssh.PublicKey) error {
 			return nil
 		}
 		var ke *knownhosts.KeyError
-		if errors.As(err, &ke) && len(ke.Want) == 0 && !k.acceptNew {
-			return &hostKeyError{fmt.Sprintf("the host certificate of %s is not trusted: %v", addr, certErr)}
+		if errors.As(err, &ke) && len(ke.Want) == 0 {
+			// When a trusted CA matched the host and rejected the certificate
+			// (expired, wrong principal, invalid signature), never pin the raw
+			// key under --accept-new-hostkeys. Without a CA for the host, its
+			// key is as good as any new one. The library has no type for that
+			// error: if its text changes, TestCertificates fails, and a new
+			// host is refused rather than accepted.
+			noCA := strings.Contains(certErr.Error(), "no authorities for hostname")
+			if !k.acceptNew || !noCA {
+				return &hostKeyError{fmt.Sprintf("the host certificate of %s is not trusted: %v", addr, certErr)}
+			}
 		}
 	}
 	print := ssh.FingerprintSHA256(key)

@@ -1,8 +1,18 @@
 # lease_release: RUN_ID DIR. Removes the lease if it is still this run's: one
 # that has expired may be changing hands.
 dir=$2
-if [ -f "$dir/holder" ]; then
+if [ ! -d "$dir" ] || [ -L "$dir" ]; then
+	exit 0
+fi
+if [ "$(sr_stat "$dir" | cut -d ' ' -f 2)" != "$(id -u)" ]; then
+	exit 0
+fi
+if [ -f "$dir/holder" ] && [ ! -L "$dir/holder" ]; then
+	expires=0 run=
 	IFS=' ' read -r expires run _ <"$dir/holder" || :
+	case $expires in
+	'' | *[!0-9]* | ????????????*) expires=0 ;;
+	esac
 	if [ "$run" = "$1" ] && [ "$expires" -gt "$(date +%s)" ]; then
 		# in one step, so that nobody sees half of it
 		mv -- "$dir" "$dir.$SR_NONCE"

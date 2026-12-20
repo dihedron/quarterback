@@ -2,7 +2,7 @@ package std
 
 import (
 	"bytes"
-	"crypto/rand"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -614,13 +614,18 @@ func fileTempdir(ctx sdk.Ctx, h sdk.Host, in tempdirIn, _ sdk.Plan[pathOut]) (pa
 		return pathOut{}, err
 	}
 	dir := o.Get("path")
-	if !strings.HasPrefix(dir, "/tmp/.sr.") {
+	if !safeTempDir(dir) {
 		return pathOut{}, fmt.Errorf("cannot make a directory in /tmp: %q", dir)
 	}
 	if !in.Keep {
 		err = h.AtEnd(ctx, sdk.Script{Name: "file_set", Text: text("file_set"), Args: []string{"absent", dir, "1"}})
 	}
 	return pathOut{Path: dir}, err
+}
+
+func safeTempDir(dir string) bool {
+	base := path.Base(dir)
+	return path.Clean(dir) == dir && path.Dir(dir) == "/tmp" && strings.HasPrefix(base, ".sr.") && len(base) > len(".sr.")
 }
 
 type unpackIn struct {
@@ -641,6 +646,9 @@ var formats = []struct {
 }
 
 func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOut], _ func(*pathOut) error, err error) {
+	if err := absolute(in.Dest); err != nil {
+		return p, nil, err
+	}
 	p.Out.Path = string(in.Dest)
 	format, tools := "", []string(nil)
 	for _, f := range formats {
@@ -658,7 +666,7 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 	if p.Changed = s.Type == "absent"; p.Changed {
 		p.Diff = fmt.Sprintf("%s: unpack %s\n", in.Dest, in.Src)
 	}
-	return p, func(*pathOut) error {
+	return p, func(*pathOut) (applyErr error) {
 		have, err := h.Features(ctx, tools...)
 		if err != nil {
 			return err
@@ -671,7 +679,28 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		if err := set(ctx, h, "directory", in.Dest, "", "", "1"); err != nil {
 			return err
 		}
-		archive := path.Join(string(in.Dest), ".sr."+rand.Text())
+		info, err := os.Stat(e.local(in.Src))
+		if err != nil {
+			return sdk.Errorf("local_file", "%v", err)
+		}
+		stage, err := do(ctx, h, sdk.Script{Name: "file_tempdir", Args: []string{strconv.FormatInt(info.Size(), 10)}})
+		if err != nil {
+			return err
+		}
+		dir := stage.Get("path")
+		if !safeTempDir(dir) {
+			return fmt.Errorf("invalid staging directory %q", dir)
+		}
+		defer func() {
+			cleanup := ctx
+			var cancel context.CancelFunc
+			cleanup.Context, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if err := set(cleanup, h, "absent", sdk.Path(dir), "1"); err != nil {
+				applyErr = errors.Join(applyErr, err)
+			}
+		}()
+		archive := path.Join(dir, "archive")
 		if err := put(ctx, h, e.local(in.Src), archive, attributes{mode: "600"}); err != nil {
 			return err
 		}

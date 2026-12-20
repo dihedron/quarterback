@@ -35,13 +35,14 @@ func setup() {
 		AddSource: true,
 	}
 
-	// load .env file if specified and present
-	if dotenv, ok := os.LookupEnv(metadata.DotEnvVarName); ok {
-		slog.Info("loading .env file", "path", dotenv)
-		if err := godotenv.Load(dotenv); err != nil {
-			slog.Error("error loading .env file", "error", err)
+	// load .env file if specified and present, before reading log settings
+	var dotenvPath string
+	var dotenvErr error
+	if metadata.DotEnvVarName != "" {
+		if dotenv, ok := os.LookupEnv(metadata.DotEnvVarName); ok {
+			dotenvPath = dotenv
+			dotenvErr = godotenv.Load(dotenv)
 		}
-		slog.Info("successfully loaded .env file", "path", dotenv)
 	}
 
 	// given the binary name "my-app", the environment variables are
@@ -78,7 +79,7 @@ func setup() {
 		case "file":
 			filename := fmt.Sprintf("%s-%d.log", filepath.Base(os.Args[0]), os.Getpid())
 			var err error
-			writer, err = os.Create(filepath.Clean(filename))
+			writer, err = openPrivate(filename)
 			if err != nil {
 				writer = os.Stderr
 			}
@@ -88,11 +89,18 @@ func setup() {
 	// initialise the logger
 	handler := slog.NewTextHandler(writer, options)
 	slog.SetDefault(slog.New(handler))
+	if dotenvPath != "" {
+		if dotenvErr != nil {
+			slog.Error("error loading .env file", "path", dotenvPath, "error", dotenvErr)
+		} else {
+			slog.Info("loaded .env file", "path", dotenvPath)
+		}
+	}
 
 	// check if CPU profiling should be enabled
 	filename, ok := os.LookupEnv(prefix + "_CPU_PROFILE")
 	if ok && filename != "" {
-		if f, err := os.Create(filepath.Clean(filename)); err != nil { //nolint:gosec // the path is the user's own environment variable
+		if f, err := openPrivate(filename); err != nil {
 			slog.Error("could not create CPU profile", "error", err)
 		} else if err := pprof.StartCPUProfile(f); err != nil {
 			slog.Error("could not start CPU profile", "error", err)
@@ -105,12 +113,16 @@ func setup() {
 	// check if memory profiling should be enabled
 	filename, ok = os.LookupEnv(prefix + "_MEM_PROFILE")
 	if ok && filename != "" {
-		if f, err := os.Create(filepath.Clean(filename)); err != nil { //nolint:gosec // the path is the user's own environment variable
+		if f, err := openPrivate(filename); err != nil {
 			slog.Error("could not create memory profile", "error", err)
 		} else {
 			memprof = f
 		}
 	}
+}
+
+func openPrivate(filename string) (*os.File, error) {
+	return os.OpenFile(filepath.Clean(filename), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // the path comes from the user's environment
 }
 
 func cleanup() {

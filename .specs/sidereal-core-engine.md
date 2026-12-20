@@ -331,12 +331,12 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidereal operation show file.content` prints the arguments of one. What holds for all of them:
 
-- **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself.
+- **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself. So is a write by root where another account could interfere, such as `/home/bea`: there, use `_become = "bea"`.
 - **Scripts.** `cmd.sh`, `cmd.query` and `cmd.ensure` take a script as text, or with `src` as a file of the project, which is streamed and never copied to the disk of the host. A script of more than one line, or with a backslash, belongs in a file: it gets syntax highlighting and `shellcheck`, and no second level of escapes. Its name starts with the one of the program that uses it: `cis/setup_apparmor.sh` for `cis/setup.star`. A file for `cmd.ensure` defines two functions, `check` and `apply`, and whatever they share; both get the same arguments. The engine calls `check`, then `apply` if it fails, then `check` again; a file without both is refused with `invalid_argument` before anything runs. Values reach a script as arguments only: a script is not a template. Events and errors name the file, and `play lint` reports a file that is not there.
 - **Attributes.** `mode` is a string of octal digits. A mode, an owner or a group that is not given stays as it is; new files get 0644 and new directories 0755.
 - **Edits happen on the controller.** `file.line`, `file.block` and `file.replace` read the file, change its text here and write it back with the checksum of what they read. If the file is another one by then, they fail with `kind = "concurrent_modification"` and write nothing. `file.content` does the same, and takes an `if_sha256=` of the program’s own. Expressions are RE2. An expression of `file.replace` that matches its own replacement is refused, because every run would change the file again.
 - **Downloads are checked.** `file.download` needs `sha256=`, or an explicit `insecure = True`. With `via = "controller"`, the default, the controller downloads and sends on, so the host needs no network access; with `via = "target"` the host downloads by itself.
-- **Archives.** `file.unpack` needs `creates=`, a path the archive brings: what tells an unpacked archive from a missing one.
+- **Archives.** Stage uploads and decompression privately under /tmp, check upload space and clean up on all normal returns. Check decompression before extraction. `file.unpack` needs `creates=`, a path the archive brings: what tells an unpacked archive from a missing one.
 - **Secrets** have arguments of their own (`secret_data`, `secret_env`, `secret_headers`, `password_hash`), and no diff shows them. Secret headers are dropped when a server redirects to another one.
 - **Temporary directories** of `file.tempdir` are removed when the run ends, whether it succeeds or not.
 - **Reboots.** `system.reboot` needs root, compares the boot ID, and fails with `kind = "timeout"` if the host is not back in time.
@@ -622,8 +622,9 @@ Neither the script nor its arguments and environment appear in argv (no leaks vi
 | `sr_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
 | `sr_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
 | `sr_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
+| `sr_trusted_parent path [owner [new]]` | `stat` on every directory of the path, when root runs it (threat model) | `ls -ldn`; `readlink` or `ls -ld` for links |
 | `sr_write_atomic path mode` | temp file + `sr_replace` in the same directory | — |
-| `sr_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
+| `sr_fetch url dest` | HTTPS requires curl with HTTPS-only redirects | HTTP also supports wget and BusyBox wget. Missing HTTPS support returns `missing_tool`. |
 | `sr_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
 | `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
 | `sr_emit`, `sr_changed`, `sr_diff`, `sr_fail` | protocol output (below) | — |
@@ -671,6 +672,7 @@ Before its first operation on a host, a run takes a lease there, so that two con
 
 | Threat | Mitigation | Residual risk |
 | --- | --- | --- |
+| Another account controls a directory used by a root file operation | Before root writes content, uploads a file, makes a link, removes a path, or changes owner or mode, every directory of the path is checked from `/` down: it belongs to root, and no other account can write to it, else `precondition`. Links are followed if root made them. In a sticky directory such as `/tmp`, root may make or replace a file of its own and remove any file, but not give one to somebody else. For files in the directory of a user, `_become` takes the name of that user | A group of the system (number below 1000, except 100) may write to the directory, as `syslog` in `/var/log` on Ubuntu: its members are trusted. Access control lists are not read. `file.absent` with `recurse` on a tree that belongs to another account relies on `rm` not to follow a link put there meanwhile: GNU `rm` does not, BusyBox `rm` can lose that race. Extraction needs a trusted archive and a trusted tree below the destination |
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
@@ -741,6 +743,8 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 | `4` | Aborted: run deadline, step budget, or interrupt |
 
 ## 12. Durable execution
+
+Write inventory and parameter snapshots at run exit, including handled failures, using all secrets registered during execution. An interrupted process can leave no snapshots. These files are diagnostics. Resume must request masked inputs again and resolve secret references afresh. Use sensitive parameter names or secret references from the start because earlier events cannot be retroactively masked.
 
 *Scope: v1 implements the first tier only, with no state store and no resume. The SQLite and PostgreSQL tiers come later, behind the same interface, without changes to plays or to the rest of the engine.*
 

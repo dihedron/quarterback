@@ -62,11 +62,18 @@ func httpOps() []sdk.Operation {
 	}
 }
 
+func checkURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return invalid("url: want http:// or https://")
+	}
+	return nil
+}
+
 // open sends a request; the caller closes the body.
 func open(ctx context.Context, in requestIn) (*http.Response, error) {
-	u, err := url.Parse(in.URL)
-	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
-		return nil, invalid("url: want http:// or https://")
+	if err := checkURL(in.URL); err != nil {
+		return nil, err
 	}
 	r, err := http.NewRequestWithContext(ctx, in.Method, in.URL, strings.NewReader(string(in.Body)))
 	if err != nil {
@@ -78,23 +85,31 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 	for k, v := range in.Secrets {
 		r.Header.Set(k, string(v))
 	}
-	client := &http.Client{CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return fmt.Errorf("more than 10 redirects")
-		}
-		// the library keeps custom headers on a redirect to another host
-		if first := via[0].URL; next.URL.Host != first.Host || next.URL.Scheme != first.Scheme {
-			for k := range in.Secrets {
-				next.Header.Del(k)
-			}
-		}
-		return nil
-	}}
+	client := &http.Client{CheckRedirect: checkRedirect(in.Secrets)}
 	resp, err := client.Do(r) //nolint:bodyclose // the caller does
 	if err != nil {
 		return nil, sdk.Errorf("http", "%v", err)
 	}
 	return resp, nil
+}
+
+func checkRedirect(secrets map[string]sdk.Secret) func(*http.Request, []*http.Request) error {
+	return func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("more than 10 redirects")
+		}
+		first := via[0].URL
+		if first.Scheme == "https" && next.URL.Scheme != "https" {
+			return fmt.Errorf("redirect from https to %s is not allowed", next.URL.Scheme)
+		}
+		// the library keeps custom headers on a redirect to another host
+		if next.URL.Host != first.Host || next.URL.Scheme != first.Scheme {
+			for k := range secrets {
+				next.Header.Del(k)
+			}
+		}
+		return nil
+	}
 }
 
 func request(ctx context.Context, in requestIn) (responseOut, error) {
@@ -143,6 +158,9 @@ type downloadIn struct {
 var sumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func fileDownload(ctx sdk.Ctx, h sdk.Host, in downloadIn) (p sdk.Plan[fileOut], _ func(*fileOut) error, err error) {
+	if err := checkURL(in.URL); err != nil {
+		return p, nil, err
+	}
 	want := strings.ToLower(in.SHA256)
 	switch {
 	case want == "" && !in.Insecure:

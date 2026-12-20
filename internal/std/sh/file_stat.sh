@@ -40,12 +40,7 @@ else
 	sr_emit out group "$(ls -ld -- "$1" | awk '{ print $4; exit }')"
 fi
 if [ "$type" = link ]; then
-	if sr_have readlink; then
-		sr_emit out target "$(readlink -- "$1")"
-	else
-		# shellcheck disable=SC2012
-		sr_emit out target "$(ls -ld -- "$1" | sed 's/^.* -> //')"
-	fi
+	sr_emit out target "$(sr_readlink "$1")"
 fi
 if [ "$2" = 1 ] && [ "$type" = file ]; then
 	if [ ! -r "$1" ]; then

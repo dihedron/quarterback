@@ -48,7 +48,8 @@ type Target struct {
 	// Password is what sudo asks for; nil if it does not.
 	Password []byte
 
-	shell string // see request
+	shell      string // see request
+	becomePath string // tests prepend a directory for fake sudo/doas
 }
 
 // result is what a scriptlet did.
@@ -64,7 +65,7 @@ func (t *Target) do(ctx context.Context, user string, r request, stdin io.Reader
 	if method == "" {
 		method = "sudo"
 	}
-	r.become = become{Method: method, User: user, Password: t.Password}
+	r.become = become{Method: method, User: user, Password: t.Password, path: t.becomePath}
 	r.stdin, r.shell = stdin != nil, t.shell
 	a, err := assemble(r)
 	if err != nil {
