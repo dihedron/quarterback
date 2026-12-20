@@ -85,23 +85,31 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 	for k, v := range in.Secrets {
 		r.Header.Set(k, string(v))
 	}
-	client := &http.Client{CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return fmt.Errorf("more than 10 redirects")
-		}
-		// the library keeps custom headers on a redirect to another host
-		if first := via[0].URL; next.URL.Host != first.Host || next.URL.Scheme != first.Scheme {
-			for k := range in.Secrets {
-				next.Header.Del(k)
-			}
-		}
-		return nil
-	}}
+	client := &http.Client{CheckRedirect: checkRedirect(in.Secrets)}
 	resp, err := client.Do(r) //nolint:bodyclose // the caller does
 	if err != nil {
 		return nil, sdk.Errorf("http", "%v", err)
 	}
 	return resp, nil
+}
+
+func checkRedirect(secrets map[string]sdk.Secret) func(*http.Request, []*http.Request) error {
+	return func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("more than 10 redirects")
+		}
+		first := via[0].URL
+		if first.Scheme == "https" && next.URL.Scheme != "https" {
+			return fmt.Errorf("redirect from https to %s is not allowed", next.URL.Scheme)
+		}
+		// the library keeps custom headers on a redirect to another host
+		if next.URL.Host != first.Host || next.URL.Scheme != first.Scheme {
+			for k := range secrets {
+				next.Header.Del(k)
+			}
+		}
+		return nil
+	}
 }
 
 func request(ctx context.Context, in requestIn) (responseOut, error) {
