@@ -116,44 +116,97 @@ sr_mktemp() {
 	return 1
 }
 
-# Check parents from the root down, before creating anything below them.
-# A sticky /tmp protects a root-owned child, but is not itself a private parent.
+# sr_readlink PATH prints what a symbolic link points to.
+sr_readlink() {
+	if sr_have readlink; then
+		readlink -- "$1"
+	else
+		# shellcheck disable=SC2012 # one known link
+		ls -ld -- "$1" | sed 's/^.* -> //'
+	fi
+}
+
+# sr__untrusted DIR: somebody else could change what is in DIR while root works
+# there, and lead it to another file.
+sr__untrusted() {
+	sr_fail "untrusted directory $1: another account can change what is in it. Give _become the name of the account that the files belong to, instead of True" precondition
+}
+
+# sr_trusted_parent PATH [OWNER [new]] refuses to let root change PATH, and give
+# it to OWNER, if another account can change its directory or one above it.
+# It walks from the root down, and follows the links that root made. A group of
+# the system (a number below 1000, but for 100, the "users" of some systems) may
+# have the right to write: /var/log of Ubuntu belongs to syslog.
+#
+# In a sticky directory, such as /tmp, nobody else can touch what belongs to
+# root. With "new", PATH is made there, replaced in one step, or removed;
+# without it, PATH must be there already.
 sr_trusted_parent() {
-	sr__uid=$(id -u) || sr_fail "cannot determine user"
+	sr__uid=$(id -u) || sr_fail "cannot determine the user"
 	[ "$sr__uid" = 0 ] || return 0
 	case $1 in
 	/*) sr__rest=${1#/} ;;
-	*) sr_fail "expected an absolute path" precondition ;;
+	*) sr_fail "$1: want an absolute path" precondition ;;
 	esac
-	sr__dir=
+	sr__dir='' sr__sticky='' sr__links=0
 	while [ "${sr__rest#*/}" != "$sr__rest" ]; do
 		sr__part=${sr__rest%%/*}
 		sr__rest=${sr__rest#*/}
 		case $sr__part in
 		'' | .) continue ;;
-		..) sr_fail "untrusted directory in $1" precondition ;;
+		..) sr__next=${sr__dir%/*} ;;
+		*) sr__next=$sr__dir/$sr__part ;;
 		esac
-		sr__dir=$sr__dir/$sr__part
-		[ ! -L "$sr__dir" ] || sr_fail "untrusted directory $sr__dir" precondition
-		[ -e "$sr__dir" ] || continue
-		sr__info=$(sr_stat "$sr__dir") || sr_fail "cannot inspect $sr__dir"
-		sr__mode=${sr__info%% *}
-		sr__owner=${sr__info#* }
-		[ "${sr__owner%% *}" = 0 ] || sr_fail "untrusted directory $sr__dir" precondition
-		case $sr__mode in
-		'' | *[!0-7]*) sr_fail "cannot inspect $sr__dir" ;;
+		if [ -z "$sr__next" ]; then
+			sr__dir='' sr__sticky=''
+			continue
+		fi
+		if [ ! -e "$sr__next" ] && [ ! -L "$sr__next" ]; then
+			# somebody else may make it first
+			[ -z "$sr__sticky" ] || sr__untrusted "$sr__dir"
+			sr__dir=$sr__next
+			continue
+		fi
+		sr__info=$(sr_stat "$sr__next") || sr_fail "cannot inspect $sr__next"
+		sr__mode=${sr__info%% *} sr__info=${sr__info#* }
+		sr__owner=${sr__info%% *} sr__info=${sr__info#* }
+		sr__group=${sr__info%% *}
+		case "$sr__mode$sr__owner$sr__group" in
+		'' | *[!0-9]*) sr_fail "cannot inspect $sr__next" ;;
 		esac
-		if [ "$((0$sr__mode & 022))" != 0 ]; then
-			case "$sr__dir:$sr__mode:$sr__rest" in
-			/tmp:1???:?*/*)
-				sr__child=${sr__rest%%/*}
-				[ -n "$sr__child" ] && [ "$sr__child" != . ] && [ -d "/tmp/$sr__child" ] ||
-					sr_fail "untrusted directory $sr__dir" precondition
-				;;
-			*) sr_fail "untrusted directory $sr__dir" precondition ;;
+		[ "$sr__owner" = 0 ] || sr__untrusted "$sr__next"
+		if [ -L "$sr__next" ]; then
+			sr__links=$((sr__links + 1))
+			[ "$sr__links" -le 40 ] || sr_fail "too many symbolic links in $1" precondition
+			sr__next=$(sr_readlink "$sr__next") || sr_fail "cannot inspect $1"
+			case $sr__next in
+			/*) sr__dir='' sr__sticky='' ;;
 			esac
+			sr__rest=$sr__next/$sr__rest
+			continue
+		fi
+		sr__dir=$sr__next sr__sticky=''
+		if [ "$((0$sr__mode & 022))" != 0 ]; then
+			if [ "$((0$sr__mode & 01000))" != 0 ]; then
+				sr__sticky=1
+			elif [ "$((0$sr__mode & 02))" != 0 ] || [ "$sr__group" -ge 1000 ] || [ "$sr__group" = 100 ]; then
+				sr__untrusted "$sr__dir"
+			fi
 		fi
 	done
+	[ -n "$sr__sticky" ] || return 0
+	case $sr__rest in
+	'' | . | ..) sr__untrusted "$sr__dir" ;;
+	esac
+	# once it belongs to somebody else, that account can replace it
+	case ${2:-} in
+	'' | :* | 0 | 0:* | root | root:*) ;;
+	*) sr__untrusted "$sr__dir" ;;
+	esac
+	[ "${3:-}" != new ] || return 0
+	sr__info=$(sr_stat "$sr__dir/$sr__rest" 2>/dev/null) || sr__untrusted "$sr__dir"
+	sr__info=${sr__info#* }
+	[ "${sr__info%% *}" = 0 ] || sr__untrusted "$sr__dir"
 }
 
 # sr_dirname PATH prints the directory a file is in.
@@ -191,7 +244,7 @@ sr_replace() {
 # input; readers see the old content or the new one. With a checksum, what
 # arrived must match it.
 sr_write_atomic() {
-	sr_trusted_parent "$1"
+	sr_trusted_parent "$1" "${3:-}" new
 	if [ -d "$1" ]; then
 		sr_fail "$1 is a directory" precondition
 	fi

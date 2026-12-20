@@ -9,13 +9,15 @@
 | Finding | Initial change | Follow-up and evidence |
 | --- | --- | --- |
 | 1 | `80d18e4` | `internal/std/file.go` stages the upload under a private directory in /tmp. The target checks available space for the upload. Decompression must finish successfully before tar runs. Cleanup runs on success and handled errors. See `TestUnpackCleansFailedUpload` and `TestUnpackIgnoresArchiveTarSymlink`. |
-| 2 | `a1f6417` | `sr_trusted_parent` in `internal/remote/sh/srlib.sh` rejects unsafe root writes and attribute changes. The lab checks refusal in shared directories and through a symlink parent, with unchanged contents and permissions. |
+| 2 | `a1f6417`, `d253ee0` | `sr_trusted_parent` in `internal/remote/sh/srlib.sh` rejects root writes and attribute changes below a directory that another account can change. The first version also refused `/tmp`, `/var/run` and, on Ubuntu, `/var/log`; the rule now allows sticky directories, links made by root, and groups of the system. `file.link` and `file.absent` follow the same rule. The lab checks what is refused and what is not |
 | 5 | `c62a745` | `internal/command/play/play.go` defers snapshots until run exit, including handled failures. `TestLateSnapshot` registers a value during play execution and checks both files. See §12 and B-1 for resume semantics. |
 | 17 | `c0d2023` | `sr_fetch` requires curl for HTTPS and restricts redirects to HTTPS. HTTP retains wget support. `TestLibraryEveryShell` checks curl arguments and refusal without curl. |
 
 **Operating limits.** Use the directory owner's identity for shared trees. Root extraction requires trusted archive contents and a trusted destination tree, including existing descendants. The checks cover the destination path and cannot make every filesystem operation atomic. See the [§10 threat model](sidereal-core-engine.md#10-remote-execution). Free space can change after the upload check. Abrupt loss of the controller or target can prevent cleanup or snapshot creation. Mark sensitive inputs at source because later registration cannot change earlier events.
 
-**Verification.** The uncached race suite and Docker integration lab passed on the follow-up tree. The lab covered Debian, AlmaLinux and Alpine. The LXD VM suite was not run. The shell tests check redirect policy with command doubles.
+**Verification.** The uncached race suite and Docker integration lab passed on the follow-up tree. The lab covered Debian, AlmaLinux and Alpine. The LXD VM suite and both CIS showcases ran after the corrections to 2 and 16. `file.link` and `file.absent` came after the showcases; both labs ran again with them. The shell tests check redirect policy with command doubles.
+
+**Finding 16.** `19c8c51` recognised an unknown CA by a text that the library does not use, so `--accept-new-hostkeys` refused a new host whose certificate came from another CA. The text is corrected, and `TestCertificates` covers the case.
 
 **Other findings.** 3 `1d223f9`, 4 `0d56c4d`, 6 `671edf4`, 7 `c9acbb7`, 8 `11f2131`, 9 `85f7ffc`, 10 `7767a19`, 11 `a6eea41`, 13 `c7d0f8a`, 14 `2e42067`, 15 `4ed87b7`, 16 `19c8c51`, 18 `2ddd02a`, 20 `14dadcf`. Finding 19's tests shipped with 1–3. Finding 12's crash claim was a false positive. Commit `776be53` added defensive validation anyway.
 

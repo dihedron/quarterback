@@ -469,6 +469,7 @@ func (r racing) Exec(ctx context.Context, h *inventory.Host, user string, q *plu
 type swapToSymlink struct {
 	sdktest.Shell
 	path, target string
+	afterRm      bool // the link comes after the script removed the path
 }
 
 func (s swapToSymlink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
@@ -476,6 +477,9 @@ func (s swapToSymlink) Exec(ctx context.Context, h *inventory.Host, user string,
 		_ = os.RemoveAll(s.path)
 		if err := os.Symlink(s.target, s.path); err != nil {
 			return nil, err
+		}
+		if s.afterRm {
+			q.Script = "rm() { :; }\n" + q.Script
 		}
 	}
 	return s.Shell.Exec(ctx, h, user, q)
@@ -504,6 +508,12 @@ func TestFileSetRefusesSymlinkRace(t *testing.T) {
 	}
 	if fi, err := os.Stat(victimDir); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("victimDir mode changed: %v, %v", fi, err)
+	}
+	if _, err := b.play(swapToSymlink{path: b.work + "/l", target: victimDir, afterRm: true}, fmt.Sprintf(`file.link(h, path = %q, target = "/x/planted")`, b.work+"/l")); err == nil || !strings.Contains(err.Error(), "cannot make the link") {
+		t.Errorf("file.link on raced symlink: %v", err)
+	}
+	if left, err := os.ReadDir(victimDir); err != nil || len(left) != 0 {
+		t.Errorf("file.link wrote in victimDir: %v, %v", left, err)
 	}
 }
 
