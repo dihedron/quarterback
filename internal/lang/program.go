@@ -17,11 +17,11 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/quarterback/internal/durability"
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/sched"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/durability"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/sched"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 // DefaultEntry is the function a play runs when none is named.

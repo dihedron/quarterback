@@ -17,11 +17,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 const (
@@ -31,7 +31,7 @@ const (
 	// DefaultConnectTimeout bounds the connection and the login.
 	DefaultConnectTimeout = 15 * time.Second
 
-	leaseDir     = "/tmp/.quarterback-lease"
+	leaseDir     = "/tmp/.sidereal-lease"
 	deadAfter    = 45 * time.Second // a keepalive without an answer
 	cancelGrace  = 5 * time.Second  // a cancelled session, before its connection is cut
 	leaseTTL     = 10 * time.Minute
@@ -267,7 +267,7 @@ func (p *Pool) dial(ctx context.Context, h *inventory.Host) (*ssh.Client, error)
 	p.keysMu.Unlock()
 	var keyErr error
 	cfg := &ssh.ClientConfig{
-		User: login, Auth: auth, HostKeyAlgorithms: algorithms, ClientVersion: "SSH-2.0-quarterback",
+		User: login, Auth: auth, HostKeyAlgorithms: algorithms, ClientVersion: "SSH-2.0-sidereal",
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			p.keysMu.Lock()
 			defer p.keysMu.Unlock()

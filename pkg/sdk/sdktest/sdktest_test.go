@@ -9,17 +9,17 @@ import (
 	"strings"
 	"testing"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
-	"github.com/dihedron/quarterback/pkg/sdk"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 type in struct {
-	Path sdk.Path `quarterback:"path,required"`
-	Data string   `quarterback:"data,required"`
+	Path sdk.Path `sidereal:"path,required"`
+	Data string   `sidereal:"data,required"`
 }
 
 type out struct {
-	Size int `quarterback:"size"`
+	Size int `sidereal:"size"`
 }
 
 // content writes a file; broken makes it report a change every time.

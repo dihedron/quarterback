@@ -22,11 +22,11 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 type events struct {
@@ -264,7 +264,7 @@ func TestLeaseMovedAway(t *testing.T) {
 	shells(t)
 	dir := filepath.Join(t.TempDir(), "lease")
 	// the last thing it looks at is the owner
-	late := `qb_stat() {
+	late := `sr_stat() {
 	mv "$dir" "$dir.gone" && mkdir "$dir" && : >"$dir/next.0.none"
 	echo "755 $(id -u) 0 0"
 }

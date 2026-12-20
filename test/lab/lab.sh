@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The quarterback lab: LXD virtual machines, one of each family, that plays and
-# tests act on over SSH. See .specs/quarterback-lab.md and "lab.sh help".
+# The sidereal lab: LXD virtual machines, one of each family, that plays and
+# tests act on over SSH. See .specs/sidereal-lab.md and "lab.sh help".
 # Borrowed from the labs of ligo, veho and lxd-spiffe: the settings, the output
 # helpers, the LXD objects and their tag, the preflight and the snapshots.
 # shellcheck disable=SC2015 # "check && ok || fail": ok does not fail
@@ -8,7 +8,7 @@ set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$LAB_DIR/../.." && pwd)"
-TAG=user.quarterback-lab
+TAG=user.sidereal-lab
 SNAPSHOT=baseline
 
 usage() {
@@ -17,12 +17,12 @@ usage: lab.sh <command> [options]
 
   preflight          check that this machine can run the lab
   up                 build the lab, or complete a partial one, prepare the
-                     machines with quarterback itself (prepare.star) and save
+                     machines with sidereal itself (prepare.star) and save
                      the baseline
   down               destroy the lab, after confirmation
   status             show the machines
   test [-run REGEX]  reset, then run the engine's tests against the machines
-  play ARGS          quarterback play ARGS in this directory
+  play ARGS          sidereal play ARGS in this directory
   reset [NAME...]    return the machines, or some, to the baseline: those of
                      LAB_SNAPSHOTS from it, the others made again
   stop / start       stop the machines cleanly / start them as they were
@@ -143,7 +143,7 @@ objects_up() {
 	fi
 	if ! ours network "$LAB_NETWORK"; then
 		lxc network create "$LAB_NETWORK" ipv4.address="${LAB_SUBNET%.*}.1/24" ipv4.nat=true \
-			ipv6.address=none dns.domain=quarterback.lab "$TAG=yes" >/dev/null
+			ipv6.address=none dns.domain=sidereal.lab "$TAG=yes" >/dev/null
 		info "network $LAB_NETWORK created ($LAB_SUBNET)"
 	fi
 	if ! ours project "$LAB_PROJECT"; then
@@ -267,8 +267,8 @@ stop_all() {
 require_lab() { [[ -f "$LAB_STATE_DIR/known_hosts" ]] || die "the lab is not built: run lab.sh up"; }
 
 play() {
-	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/quarterback" ./cmd/quarterback)
-	(cd "$LAB_DIR" && "$LAB_STATE_DIR/quarterback" play "$@")
+	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/sidereal" ./cmd/sidereal)
+	(cd "$LAB_DIR" && "$LAB_STATE_DIR/sidereal" play "$@")
 }
 
 # --- Commands -----------------------------------------------------------------
@@ -276,7 +276,7 @@ play() {
 cmd_up() {
 	preflight
 	mkdir -p "$LAB_STATE_DIR" && chmod 700 "$LAB_STATE_DIR"
-	[[ -f "$LAB_STATE_DIR/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C quarterback-lab -f "$LAB_STATE_DIR/id_ed25519"
+	[[ -f "$LAB_STATE_DIR/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C sidereal-lab -f "$LAB_STATE_DIR/id_ed25519"
 	objects_up
 	section "Machines"
 	local name
@@ -319,13 +319,13 @@ cmd_reset() {
 cmd_test() {
 	cmd_reset
 	cd "$REPO_DIR"
-	QUARTERBACK_LAB="$LAB_STATE_DIR" go test -count=1 -tags lab -v -timeout 60m ./internal/lab -run "${2:-TestMachines}"
+	SIDEREAL_LAB="$LAB_STATE_DIR" go test -count=1 -tags lab -v -timeout 60m ./internal/lab -run "${2:-TestMachines}"
 }
 
 cmd_down() {
 	if [[ "$LAB_ASSUME_YES" != yes ]]; then
 		local answer
-		read -r -p "Destroy the quarterback lab (machines, network, project, pool, state)? [y/N] " answer
+		read -r -p "Destroy the sidereal lab (machines, network, project, pool, state)? [y/N] " answer
 		[[ "$answer" == [yY]* ]] || die "cancelled"
 	fi
 	local name

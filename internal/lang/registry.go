@@ -12,8 +12,8 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/inventory"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // Provider is a running plugin; *plugin.Plugin implements it.

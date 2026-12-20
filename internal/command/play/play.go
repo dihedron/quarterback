@@ -1,5 +1,5 @@
 // Package play is the play object of the command line (spec §13):
-// quarterback play run | lint. A play is an entry module and the function it
+// sidereal play run | lint. A play is an entry module and the function it
 // names (main unless given after a colon).
 package play
 
@@ -17,19 +17,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/output"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/internal/record"
-	"github.com/dihedron/quarterback/internal/redact"
-	"github.com/dihedron/quarterback/internal/remote"
-	"github.com/dihedron/quarterback/internal/sched"
-	"github.com/dihedron/quarterback/internal/secret"
-	"github.com/dihedron/quarterback/pkg/metadata"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/output"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/record"
+	"github.com/dihedron/sidereal/internal/redact"
+	"github.com/dihedron/sidereal/internal/remote"
+	"github.com/dihedron/sidereal/internal/sched"
+	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidereal/pkg/metadata"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -72,7 +72,7 @@ func identifier(s string) bool {
 
 // Sources are the options that build the inventory.
 type Sources struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of quarterback.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
+	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of sidereal.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
 	Limit     string   `long:"limit" description:"Selection that narrows every selection the play makes" value-name:"EXPR"`
 	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
 }
@@ -100,12 +100,12 @@ type Run struct {
 	Sources
 	Params    []string `short:"p" long:"param" description:"Parameter of the play; repeatable" value-name:"NAME=VALUE"`
 	Check     bool     `long:"check" description:"Predict changes, make none (not available yet)"`
-	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: quarterback.yaml, or 50)"`
-	Timeout   string   `long:"timeout" description:"Deadline of the run (default: quarterback.yaml, or 4h)"`
-	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: quarterback.yaml, or 10m)"`
+	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidereal.yaml, or 50)"`
+	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidereal.yaml, or 4h)"`
+	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: sidereal.yaml, or 10m)"`
 	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
-	Dir       string   `long:"dir" description:"Directory of the run records" default:".quarterback/runs"`
+	Dir       string   `long:"dir" description:"Directory of the run records" default:".sidereal/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 }
 

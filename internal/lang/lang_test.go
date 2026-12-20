@@ -15,9 +15,9 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/sched"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/sched"
 )
 
 // project writes files under a new project root.

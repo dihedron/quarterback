@@ -29,7 +29,7 @@ SYSCTL_IPV4 = {
 SYSCTL_IPV6 = {"accept_ra": 0, "accept_redirects": 0, "accept_source_route": 0}
 
 RULES = """#!/usr/sbin/nft -f
-# CIS Ubuntu 24.04: firewall. Managed by quarterback.
+# CIS Ubuntu 24.04: firewall. Managed by sidereal.
 
 # only this table: other tables belong to others (containers, VPN)
 table inet filter
@@ -116,7 +116,7 @@ def firewall(h, p):
     ports = sorted({n: True for n in [h.port or 22] + p.tcp_ports}.keys())
     changed = put(h, "/etc/inet-filter.rules", template.render(RULES, ports = ports, containers = p.containers), mode = "0600")
     changed = put(h, "/etc/nftables.conf", """#!/usr/sbin/nft -f
-# CIS Ubuntu 24.04: firewall. Managed by quarterback.
+# CIS Ubuntu 24.04: firewall. Managed by sidereal.
 include "/etc/inet-filter.rules"
 """, mode = "0755") or changed
     cmd.query(h, script = "nft -c -f /etc/nftables.conf", _become = True, _name = "check the rules")

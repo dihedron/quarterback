@@ -17,13 +17,13 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/internal/remote"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/remote"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 // Target is what operations on hosts act on; Shell is one.
@@ -96,7 +96,7 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call st
 
 // Shell is a target reached by a command that runs its arguments there, such
 // as {"docker", "exec", "-i", NAME} or {"lxc", "exec", NAME, "--"}; without
-// one, the target is this machine. Scriptlets run as they do over SSH, qblib
+// one, the target is this machine. Scriptlets run as they do over SSH, srlib
 // included, but _become is ignored: choose the user in Argv.
 type Shell struct{ Argv []string }
 

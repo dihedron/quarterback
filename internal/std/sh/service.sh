@@ -27,9 +27,9 @@ enable() {
 	systemd) systemctl enable -- "$name" ;;
 	openrc) rc-update add "$name" default ;;
 	sysv)
-		if qb_have update-rc.d; then
+		if sr_have update-rc.d; then
 			update-rc.d "$name" defaults && update-rc.d "$name" enable
-		elif qb_have chkconfig; then
+		elif sr_have chkconfig; then
 			chkconfig "$name" on
 		else
 			return 1 # plan has checked
@@ -55,7 +55,7 @@ disable() {
 		done
 		;;
 	sysv)
-		if qb_have update-rc.d; then update-rc.d "$name" disable; else chkconfig "$name" off; fi
+		if sr_have update-rc.d; then update-rc.d "$name" disable; else chkconfig "$name" off; fi
 		;;
 	runit) rm -f "/etc/service/$name" "/var/service/$name" ;;
 	esac
@@ -64,7 +64,7 @@ disable() {
 plan() {
 	if [ "$reload" = 1 ]; then
 		if [ "$backend" != systemd ]; then
-			qb_fail "daemon_reload is for systemd, and this host runs $backend" precondition
+			sr_fail "daemon_reload is for systemd, and this host runs $backend" precondition
 		fi
 		if systemctl show -p NeedDaemonReload -- "$name" 2>/dev/null | grep -q yes; then
 			change "reload the units" systemctl daemon-reload
@@ -72,7 +72,7 @@ plan() {
 	fi
 	if ! known "$name"; then
 		unmet precondition "there is no service $name on this host ($backend)"
-		qb_changed # check mode: what brings it may come earlier in the play
+		sr_changed # check mode: what brings it may come earlier in the play
 		return 0
 	fi
 	case $enabled in
@@ -90,11 +90,11 @@ plan() {
 		;;
 	esac
 	case $state in
-	started) active "$name" || change "$name: stopped -> started" qb_service "$name" start ;;
-	stopped) ! active "$name" || change "$name: started -> stopped" qb_service "$name" stop ;;
+	started) active "$name" || change "$name: stopped -> started" sr_service "$name" start ;;
+	stopped) ! active "$name" || change "$name: started -> stopped" sr_service "$name" stop ;;
 	esac
 }
 converge plan
-qb_emit out backend "$backend"
-if known "$name" && active "$name"; then qb_emit out active true; else qb_emit out active false; fi
-if known "$name" && enabled; then qb_emit out enabled true; else qb_emit out enabled false; fi
+sr_emit out backend "$backend"
+if known "$name" && active "$name"; then sr_emit out active true; else sr_emit out active false; fi
+if known "$name" && enabled; then sr_emit out enabled true; else sr_emit out enabled false; fi

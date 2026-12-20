@@ -4,7 +4,7 @@
 
 version: 2
 
-project_name: quarterback
+project_name: sidereal
 
 env:
   - CGO_ENABLED=0
@@ -15,12 +15,12 @@ before:
     - go mod tidy
     - go generate ./...
     # the completion scripts come from the option parser
-    - sh -c 'mkdir -p build/completions && go run ./cmd/quarterback completion bash >build/completions/quarterback && go run ./cmd/quarterback completion zsh >build/completions/_quarterback && go run ./cmd/quarterback completion fish >build/completions/quarterback.fish && go run ./cmd/quarterback completion powershell >build/completions/quarterback.ps1'
+    - sh -c 'mkdir -p build/completions && go run ./cmd/sidereal completion bash >build/completions/sidereal && go run ./cmd/sidereal completion zsh >build/completions/_sidereal && go run ./cmd/sidereal completion fish >build/completions/sidereal.fish && go run ./cmd/sidereal completion powershell >build/completions/sidereal.ps1'
 
 builds:
-  - id: quarterback
-    binary: quarterback
-    main: ./cmd/quarterback
+  - id: sidereal
+    binary: sidereal
+    main: ./cmd/sidereal
     goos:
       - linux
       - windows
@@ -64,7 +64,7 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: quarterback
+  - id: sidereal
     formats:
       - tar.gz
     name_template: >-
@@ -87,12 +87,12 @@ archives:
           - zip
 
 nfpms:
-  - id: quarterback
-    package_name: quarterback
-    homepage: "https://github.com/dihedron/quarterback"
+  - id: sidereal
+    package_name: sidereal
+    homepage: "https://github.com/dihedron/sidereal"
     maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
     description: |
-      Quarterback is an agentless automation engine: programs written in
+      Sidereal is an agentless automation engine: programs written in
       Starlark drive operations, provided by plugins, against hosts
       reached over SSH with nothing but a POSIX shell.
     vendor: "Andrea Funtò"
@@ -102,18 +102,18 @@ nfpms:
       - deb
       - apk
     ids:
-      - quarterback
+      - sidereal
     contents:
-      - src: ./build/completions/quarterback
-        dst: /usr/share/bash-completion/completions/quarterback
+      - src: ./build/completions/sidereal
+        dst: /usr/share/bash-completion/completions/sidereal
         file_info:
           mode: 0644
-      - src: ./build/completions/_quarterback
-        dst: /usr/share/zsh/site-functions/_quarterback
+      - src: ./build/completions/_sidereal
+        dst: /usr/share/zsh/site-functions/_sidereal
         file_info:
           mode: 0644
-      - src: ./build/completions/quarterback.fish
-        dst: /usr/share/fish/vendor_completions.d/quarterback.fish
+      - src: ./build/completions/sidereal.fish
+        dst: /usr/share/fish/vendor_completions.d/sidereal.fish
         file_info:
           mode: 0644
     scripts:

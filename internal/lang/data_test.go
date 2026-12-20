@@ -12,8 +12,8 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/secret"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/secret"
 )
 
 const paramsSrc = `
@@ -258,10 +258,10 @@ func TestInventoryStar(t *testing.T) {
 	// Sources merge in order: a second file adds hosts to groups of the first.
 	dir := project(t, map[string]string{
 		"a.star": `group("web", vars = {"env": "prod"})` + "\n",
-		"b.star": "defaults = struct(user = \"qb\", become = \"sudo\")\nhost(\"w1\", groups = [\"web\"], user = defaults.user, become = defaults.become)\n",
+		"b.star": "defaults = struct(user = \"sr\", become = \"sudo\")\nhost(\"w1\", groups = [\"web\"], user = defaults.user, become = defaults.become)\n",
 	})
 	inv, err := LoadInventory([]string{filepath.Join(dir, "a.star"), filepath.Join(dir, "b.star")}, 0)
-	if err != nil || inv.Host("w1").User != "qb" || inv.Host("w1").Vars["env"] != "prod" {
+	if err != nil || inv.Host("w1").User != "sr" || inv.Host("w1").Vars["env"] != "prod" {
 		t.Fatalf("merged: %v %v", inv, err)
 	}
 	for src, want := range map[string]string{

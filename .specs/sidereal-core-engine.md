@@ -1,10 +1,10 @@
-# Quarterback — Core Engine Specification (Draft)
+# Sidereal — Core Engine Specification (Draft)
 
 Oct 24, 2026 · @Andrea Funtò
 
 ## 1. Purpose and principles
 
-Quarterback is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
+Sidereal is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
 
 ### Goals
 
@@ -34,7 +34,7 @@ Quarterback is an agentless configuration and orchestration engine: administrato
 
 ## 2. Architecture
 
-A single Go binary (`quarterback`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
+A single Go binary (`sidereal`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
 
 | Component | Responsibility |
 | --- | --- |
@@ -43,7 +43,7 @@ A single Go binary (`quarterback`) is the controller. It evaluates the program, 
 | Scheduler | Implements `parallel`, `serial`, `spawn`/`join`; owns per-host concurrency limits and failure policies |
 | Operation registry | Maps `namespace.name` to a plugin operation and its schemas; validates arguments and results |
 | Plugin host | Starts, handshakes, health-checks and stops plugins (`go-plugin`, gRPC); hosts the Executor callback service |
-| Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `qblib` shim bootstrap |
+| Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `srlib` shim bootstrap |
 | Inventory | Builds the immutable host graph from static files and inventory plugins |
 | Event bus | Ordered, structured events; feeds renderers, the run record and external sinks |
 | Secret store | Resolves secret references lazily; tracks secret values for redaction |
@@ -52,13 +52,13 @@ A single Go binary (`quarterback`) is the controller. It evaluates the program, 
 
 ```mermaid
 flowchart LR
-  subgraph C["quarterback controller (one Go binary)"]
+  subgraph C["sidereal controller (one Go binary)"]
     INV["Inventory<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
     RT --> SCH["Scheduler<br/>parallel, serial, spawn, join"]
     SCH --> REG["Operation registry<br/>typed schema checks"]
     REG --> PH["Plugin host<br/>go-plugin over gRPC"]
     EB["Event bus<br/>ordered structured events"]
-    TR["SSH transport<br/>SSH pool, become, qblib"]
+    TR["SSH transport<br/>SSH pool, become, srlib"]
   end
   PH -- gRPC --> PL["Plugins<br/>one process each"]
   PL -- api ops --> CLOUD["Cloud APIs<br/>OpenStack and others"]
@@ -81,7 +81,7 @@ The engine is *eager and imperative*: there is no separate planning pass that bu
 
 ## 3. The scripting language
 
-Quarterback programs are standard Starlark (via `go.starlark.net`) with a Quarterback-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
+Sidereal programs are standard Starlark (via `go.starlark.net`) with a Sidereal-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
 
 ### Why no new keywords
 
@@ -114,13 +114,13 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 | Form | Resolves to |
 | --- | --- |
-| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `quarterback.lock`) |
+| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `sidereal.lock`) |
 | `load("@std//net.star", "cidr")` | The standard library embedded in the binary |
 | `load("@op//pkg", "pkg")` | The operation namespace `pkg` exported by a plugin |
 
-Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `quarterback module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `quarterback module vendor` copies the pinned modules into the project for offline or air-gapped runs.
+Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `sidereal module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `sidereal module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
-Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (an inventory can loop over a range of hosts); `while` is not, anywhere. Without a `quarterback.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
+Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (an inventory can loop over a range of hosts); `while` is not, anywhere. Without a `sidereal.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters
 
@@ -151,7 +151,7 @@ def main(ctx):
 
 ## 4. Types and values
 
-Starlark is dynamically typed; Quarterback adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
+Starlark is dynamically typed; Sidereal adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
 
 ### Engine types
 
@@ -197,7 +197,7 @@ The inventory is an immutable value built before `main` runs and passed in as `c
 
 ### Sources
 
-An inventory is assembled from one or more sources listed on the command line or in `quarterback.yaml`, merged in order:
+An inventory is assembled from one or more sources listed on the command line or in `sidereal.yaml`, merged in order:
 
 | Source | Format | Notes |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ An inventory is assembled from one or more sources listed on the command line or
 Example static inventory:
 
 ```python
-defaults = struct(user = "quarterback", become = "sudo")
+defaults = struct(user = "sidereal", become = "sudo")
 
 group("web", vars = {"env": "prod", "http_port": 80})
 group("db",  vars = {"env": "prod"})
@@ -225,7 +225,7 @@ A host's `vars` are computed once, at inventory build time:
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `quarterback inventory show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `sidereal inventory show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
@@ -317,7 +317,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 | Namespace | Operations | Needs on the target, beyond the required tools |
 | --- | --- | --- |
-| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `qblib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent) | none |
+| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `srlib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent) | none |
 | `file` | `content`, `copy`, `directory`, `link`, `absent`, `attrs`, `stat`, `read`, `fetch`, `find`, `line`, `block`, `replace`, `tempdir`, `download`, `unpack` | a checksum tool; `tar` or `unzip`, and the decompressor, for `unpack` |
 | `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
 | `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
@@ -329,7 +329,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 **Preflight.** An operation that needs something of the host (root, a tool, a group, a directory) checks it before the first change. If it is missing, the operation fails with `permission`, `missing_tool` or `precondition`, names what is missing and what provides it, and leaves the host as it was: on BusyBox, "changing the shell of user bea needs usermod, which is not installed: Alpine has it in the package shadow". In check mode the same finding is a warning, because an earlier step of the program may be what provides it.
 
-An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `quarterback operation show file.content` prints the arguments of one. What holds for all of them:
+An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidereal operation show file.content` prints the arguments of one. What holds for all of them:
 
 - **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself.
 - **Attributes.** `mode` is a string of octal digits. A mode, an owner or a group that is not given stays as it is; new files get 0644 and new directories 0755.
@@ -437,9 +437,9 @@ def main(ctx):
     serial(changed, lambda h: service.restart(h, name = "app"), batch = "50%")
 ```
 
-### Ansible concepts and their Quarterback equivalent
+### Ansible concepts and their Sidereal equivalent
 
-| Ansible | Quarterback | What becomes explicit |
+| Ansible | Sidereal | What becomes explicit |
 | --- | --- | --- |
 | `hosts:` on a play | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
 | `register:` | Assignment: `r = op(...)` | The variable's scope is the Starlark scope |
@@ -451,8 +451,8 @@ def main(ctx):
 | `delegate_to` | Call the operation with a different `Host` | Which host acts |
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
-| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `quarterback inventory show` |
-| Tags | Several entry points: `quarterback play run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidereal inventory show` |
+| Tags | Several entry points: `sidereal play run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -475,9 +475,9 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Handshake and discovery
 
-- Handshake: `go-plugin` magic cookie `QUARTERBACK_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
-- Location: `$XDG_DATA_HOME/quarterback/plugins/<name>/<version>/<os>_<arch>/`.
-- `quarterback.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `quarterback plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `quarterback plugin lock` pins installed plugins for this controller’s platform.
+- Handshake: `go-plugin` magic cookie `SIDEREAL_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
+- Location: `$XDG_DATA_HOME/sidereal/plugins/<name>/<version>/<os>_<arch>/`.
+- `sidereal.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `sidereal plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `sidereal plugin lock` pins installed plugins for this controller’s platform.
 - A plugin starts with an empty environment, and the gRPC connection uses mutual TLS with certificates made for that one process.
 - A namespace may be provided by exactly one plugin; a collision fails at startup.
 
@@ -492,7 +492,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Manifest
 
-`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `quarterback operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `sidereal operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
 
 ### Values on the wire
 
@@ -524,7 +524,7 @@ Plugins that offer `api` operations implement two more `Provider` RPCs:
 
 `Check` and `Apply` of an `api` operation carry only the `endpoint_id`, never the configuration or the secrets again. The engine serialises `Connect` per endpoint, so parallel tasks that reach a new endpoint at once open it once. A failed `Connect` fails every operation waiting on that endpoint with `kind = "endpoint_unreachable"`, naming the endpoint; the next operation tries again.
 
-Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `plugins.<name>` in `quarterback.yaml` through `Configure`: plugins do not inherit the user’s environment.
+Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `plugins.<name>` in `sidereal.yaml` through `Configure`: plugins do not inherit the user’s environment.
 
 ### Who holds connections and credentials
 
@@ -536,7 +536,7 @@ Plugins make their API calls from their own process on the controller. Their net
 | Traffic | Controller to target over SSH | Plugin process to the API over HTTPS |
 | A faulty plugin can | Only run what it asks the engine to run, all of it in the event stream | Do whatever its endpoints’ credentials allow |
 
-An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `quarterback.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
+An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `sidereal.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
 
 ### Threat model
 
@@ -558,12 +558,12 @@ What does not belong in the core is released on its own, each plugin with its ow
 
 ```go
 type PackageIn struct {
-    Name    string `quarterback:"name,required"`
-    Version string `quarterback:"version"`
-    State   string `quarterback:"state,enum=present|absent|latest,default=present"`
+    Name    string `sidereal:"name,required"`
+    Version string `sidereal:"version"`
+    State   string `sidereal:"state,enum=present|absent|latest,default=present"`
 }
 type PackageOut struct {
-    InstalledVersion string `quarterback:"installed_version,known_after_apply"`
+    InstalledVersion string `sidereal:"installed_version,known_after_apply"`
 }
 
 // listed in sdk.Plugin{Namespaces: ...Operations}, which main passes to sdk.Serve
@@ -603,38 +603,38 @@ Every scriptlet runs as:
 
 
 ```sh
-/bin/sh -s        # stdin: preamble + arguments + qblib + scriptlet
+/bin/sh -s        # stdin: preamble + arguments + srlib + scriptlet
 ```
 
 Neither the script nor its arguments and environment appear in argv (no leaks via `ps`, no quoting hazards, no length limits). The whole program is one compound command, so a connection cut while it is sent runs nothing. When the scriptlet reads data of its own, a one-line loader takes the program off standard input first and leaves the data. The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
 
 **Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per inventory group with `become_password = secret(...)`. The command is then `sudo -k -S -p ''`: the password is the first line of standard input, a line with the nonce follows, and the loader skips everything up to it, so that a password `sudo` did not ask for never reaches the scriptlet. Nothing is written to the target. `doas` has no such mode and needs a `nopass` rule. The password comes from the secret store and is redacted.
 
-### qblib: the shim library
+### srlib: the shim library
 
-`qblib` is a POSIX `sh` function library (target size under 32 KiB) sent ahead of every scriptlet. It gives plugins one vocabulary across distributions:
+`srlib` is a POSIX `sh` function library (target size under 32 KiB) sent ahead of every scriptlet. It gives plugins one vocabulary across distributions:
 
 | Function | Preferred | Fallbacks |
 | --- | --- | --- |
-| `qb_have cmd` | `command -v` | — |
-| `qb_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
-| `qb_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
-| `qb_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
-| `qb_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
-| `qb_write_atomic path mode` | temp file + `qb_replace` in the same directory | — |
-| `qb_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
-| `qb_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
-| `qb_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
-| `qb_emit`, `qb_changed`, `qb_diff`, `qb_fail` | protocol output (below) | — |
+| `sr_have cmd` | `command -v` | — |
+| `sr_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
+| `sr_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
+| `sr_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
+| `sr_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
+| `sr_write_atomic path mode` | temp file + `sr_replace` in the same directory | — |
+| `sr_fetch url dest` | `curl -fsSL` | `wget -qO`, `busybox wget`; else `missing_tool` |
+| `sr_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
+| `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
+| `sr_emit`, `sr_changed`, `sr_diff`, `sr_fail` | protocol output (below) | — |
 
-Feature tests run on request (a single probe scriptlet for all the names asked), and are visible to plugins through `Executor.Features`. What a host has is remembered for the run; what it lacks is tested again, because an operation may have installed it. `qblib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
+Feature tests run on request (a single probe scriptlet for all the names asked), and are visible to plugins through `Executor.Features`. What a host has is remembered for the run; what it lacks is tested again, because an operation may have installed it. `srlib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.
 
 ### Result protocol
 
 Scriptlets report structured results on stdout as framed records, so arbitrary command output cannot be confused with results:
 
 ```
-@@QB:<nonce> <type> <key> <byte-length>\n<value>\n
+@@SR:<nonce> <type> <key> <byte-length>\n<value>\n
 ```
 
 `<nonce>` is random per invocation; `<type>` is `out`, `changed`, `diff`, `log`, `warn` or `fail`; byte length is exact because the preamble forces `LC_ALL=C`. Any stdout outside records and all stderr are captured as raw output (size-capped, default 1 MiB, with truncation flagged). Exit codes: `0` success, `1` failure, `3` missing tool, `4` precondition failed, others unexpected.
@@ -644,12 +644,12 @@ Example scriptlet fragment of a `file.content` check:
 ```sh
 dest=$1 want_sum=$2
 if [ -f "$dest" ]; then
-  have_sum=$(qb_sha256 "$dest")
-  [ "$have_sum" = "$want_sum" ] || qb_changed true
+  have_sum=$(sr_sha256 "$dest")
+  [ "$have_sum" = "$want_sum" ] || sr_changed true
 else
-  qb_changed true
+  sr_changed true
 fi
-qb_emit out sha256 "${have_sum:-}"
+sr_emit out sha256 "${have_sum:-}"
 ```
 
 ### File transfer
@@ -660,7 +660,7 @@ qb_emit out sha256 "${have_sum:-}"
 
 Before its first operation on a host, a run takes a lease there, so that two controllers never configure the same host at once.
 
-- **Mechanism:** the directory `/tmp/.quarterback-lease`, whose `holder` file has the run ID, the controller’s identity and an expiry (10 minutes, by the target’s clock). A lease that is free or expired changes hands through a claim: a file named after the holder it replaces, which the shell’s `set -C` (an exclusive create) gives to one controller only. `mkdir` cannot decide it: the one of uutils, the default in Ubuntu 26.04, reports success to several callers that race for one directory.
+- **Mechanism:** the directory `/tmp/.sidereal-lease`, whose `holder` file has the run ID, the controller’s identity and an expiry (10 minutes, by the target’s clock). A lease that is free or expired changes hands through a claim: a file named after the holder it replaces, which the shell’s `set -C` (an exclusive create) gives to one controller only. `mkdir` cannot decide it: the one of uutils, the default in Ubuntu 26.04, reports success to several callers that race for one directory.
 - **Conflict:** a run that finds a live lease fails that host with `kind = "host_leased"`, naming the holder; the host counts against `max_fail` like any failure.
 - **Expiry:** the run renews its leases while it works; an expired lease (a crashed controller) is taken over and reported as a warning event. If a renewal fails, the next operation takes the lease again or fails. A lease that another user left is not written to, since its files may be links: the error asks to remove it.
 - **Cleanup:** leases are removed when the run ends, so nothing stays on the target.
@@ -699,7 +699,7 @@ Each unit of concurrent work has a stable, hierarchical task ID derived from the
 | `inventory.built` | host count, groups, sources, runtime-created hosts (later) |
 | `task.start` / `task.end` | task ID, parent, call site, host set size, failure policy, outcome counts |
 | `op.start` / `op.end` | task ID, host, `namespace.name`, redacted arguments, `changed`, `skipped`, `diff`, typed `out`, error, duration |
-| `exec` | host, plugin, scriptlet name and hash, `qblib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
+| `exec` | host, plugin, scriptlet name and hash, `srlib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
 | `log` / `warn` | from `log.*` in Starlark, from plugins (`Events.Emit`) or from scriptlet `log`/`warn` records |
 | `run.end` | totals per host (ok, changed, failed, skipped, unreachable), duration, exit code, `main` return value |
 
@@ -717,13 +717,13 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 ### Run record
 
-Each run writes `.quarterback/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `qblib` used. `quarterback record show <run_id>` re-renders a past run; `quarterback record diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+Each run writes `.sidereal/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `srlib` used. `sidereal record show <run_id>` re-renders a past run; `sidereal record diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
 
-Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `quarterback play check` shows beforehand what is left to do.
+Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `sidereal play check` shows beforehand what is left to do.
 
 ### Program output
 
-Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Quarterback run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
+Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Sidereal run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
 
 ### Redaction
 
@@ -750,7 +750,7 @@ Durable execution is optional and chosen by configuration: the same engine runs 
 | State store | Selected by | Resume | Controllers | Suits |
 | --- | --- | --- | --- | --- |
 | None (default) | nothing, or `--state none` | No: run again | Any number, no shared state | Laptops, CI, one-off runs |
-| SQLite file | `--state sqlite:.quarterback/state.db` | Yes, on the controller that holds the file | One process per file (single writer) | A team’s controller, small sites |
+| SQLite file | `--state sqlite:.sidereal/state.db` | Yes, on the controller that holds the file | One process per file (single writer) | A team’s controller, small sites |
 | PostgreSQL | `--state postgres://...` | Yes, from any controller that reaches the database | Several, sharing one database | Enterprise, high availability (for example Patroni with a synchronous standby) |
 
 Scaling up is a configuration change between runs: point `state.url` at the next tier and the next run uses it. Runs in flight are not migrated between stores.
@@ -758,13 +758,13 @@ Scaling up is a configuration change between runs: point `state.url` at the next
 ### Configuration
 
 ```yaml
-# quarterback.yaml
+# sidereal.yaml
 state:
   # unset, or "none": no durable execution
-  url: "sqlite:.quarterback/state.db"
-  # url: "postgres://quarterback@db.example.org/quarterback?sslmode=verify-full"
-  password: "vault:kv/quarterback/state#password"  # a secret reference, never inside the URL
-  key: "vault:kv/quarterback/state#key"            # seals step results (see Threat model)
+  url: "sqlite:.sidereal/state.db"
+  # url: "postgres://sidereal@db.example.org/sidereal?sslmode=verify-full"
+  password: "vault:kv/sidereal/state#password"  # a secret reference, never inside the URL
+  key: "vault:kv/sidereal/state#key"            # seals step results (see Threat model)
 ```
 
 `--state URL` overrides `state.url` for one run, and `--state none` turns durability off whatever the file says. The run header and `run.start` event name the tier in use.
@@ -789,7 +789,7 @@ The engine’s test suite runs against both implementations, and against both DB
 
 ### How a run maps onto DBOS
 
-| Quarterback | DBOS | Identity |
+| Sidereal | DBOS | Identity |
 | --- | --- | --- |
 | A run | Workflow | Run ID |
 | A `parallel`, `serial` or `spawn` body | Child workflow | Run ID + task ID (section 11), so goroutine scheduling never changes the numbering |
@@ -800,9 +800,9 @@ Every operation is a step, idempotent or not: replay must return the recorded re
 
 ### Resume
 
-`quarterback play resume <run_id>` continues an interrupted run:
+`sidereal play resume <run_id>` continues an interrupted run:
 
-1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, inventory snapshot, plugin lockfile, `qblib`) must match the current ones; otherwise resume refuses and names what changed.
+1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, inventory snapshot, plugin lockfile, `srlib`) must match the current ones; otherwise resume refuses and names what changed.
 2. **Leases.** The run takes its host leases again; a lease held under its own run ID counts as its own (section 10).
 3. **Replay.** The program runs from the start; completed steps return their recorded results without touching the hosts.
 4. **The step in flight** at the crash runs again. Every step receives an idempotency key (run ID + task ID + position), which `api` plugins pass to their remote API where it supports one. An operation declared `idempotent: false` and not `resume_safe` is not re-run blindly: resume stops before it and needs `--rerun-inflight` to go on.
@@ -813,7 +813,7 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 | Threat | Mitigation |
 | --- | --- |
-| Step results in the database disclose data (generated keys, addresses) | Fields typed `secret` are sealed with `state.key` before they are stored; the SQLite file is created `0600`; PostgreSQL requires TLS with `verify-full` and a role limited to the Quarterback schema |
+| Step results in the database disclose data (generated keys, addresses) | Fields typed `secret` are sealed with `state.key` before they are stored; the SQLite file is created `0600`; PostgreSQL requires TLS with `verify-full` and a role limited to the Sidereal schema |
 | A tampered row changes what replay returns | Each stored result carries an HMAC under `state.key`; a row that fails it stops the resume |
 | Two controllers write one SQLite file | DBOS opens it for one process; the host lease still guards the targets |
 | A DBOS upgrade changes recovery semantics | DBOS is pinned; the behaviours the design relies on are listed and checked by a regression suite on every upgrade |
@@ -824,8 +824,8 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 ```
 site/
-  quarterback.yaml          # inventory sources, defaults (forks, timeouts), secret backends
-  quarterback.lock          # pinned plugins (name, version, sha256) and module hashes
+  sidereal.yaml          # inventory sources, defaults (forks, timeouts), secret backends
+  sidereal.lock          # pinned plugins (name, version, sha256) and module hashes
   inventory.star
   site.star           # entry module: PARAMS, main(), other entry points
   lib/
@@ -833,7 +833,7 @@ site/
     db.star
 ```
 
-`quarterback.yaml` is read with a YAML 1.2 parser and decoded strictly into typed structures, which removes YAML’s usual traps:
+`sidereal.yaml` is read with a YAML 1.2 parser and decoded strictly into typed structures, which removes YAML’s usual traps:
 
 - **Unknown keys are errors**, with the file, line and the nearest known key.
 - **No implicit typing.** Values are decoded into the type the setting declares: a string setting keeps `no`, `on`, `08` or `1:30` as written, and a boolean accepts only `true` and `false`.
@@ -859,27 +859,27 @@ sources:                          # settings of plugins as inventory sources
 
 Relative paths start from the project root; a command line option overrides its setting.
 
-`quarterback config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
+`sidereal config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
 
 ### Commands
 
-Commands follow `quarterback <object> <verb>`. The object that runs a program is a **play**: an entry module and the function it names (`main` unless given after a colon).
+Commands follow `sidereal <object> <verb>`. The object that runs a program is a **play**: an entry module and the function it names (`main` unless given after a colon).
 
 | Command | Purpose |
 | --- | --- |
-| `quarterback play run site.star[:entry] -p key=val --limit expr [--check]` | Run a play |
-| `quarterback play check site.star ...` | Same as `play run --check`: predict changes, make none |
-| `quarterback play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
-| `quarterback play test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
-| `quarterback play resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
-| `quarterback inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
-| `quarterback operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
-| `quarterback plugin install / lock / list` | Manage plugins and `quarterback.lock` |
-| `quarterback module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
-| `quarterback record list / show <run_id> / diff <a> <b>` | Inspect run records |
-| `quarterback version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
-| `quarterback completion <shell>` | Print a shell completion script |
-| `quarterback config show` | Print the effective configuration, with the file and line of each value and secrets masked |
+| `sidereal play run site.star[:entry] -p key=val --limit expr [--check]` | Run a play |
+| `sidereal play check site.star ...` | Same as `play run --check`: predict changes, make none |
+| `sidereal play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `sidereal play test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `sidereal play resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
+| `sidereal inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
+| `sidereal operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
+| `sidereal plugin install / lock / list` | Manage plugins and `sidereal.lock` |
+| `sidereal module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
+| `sidereal record list / show <run_id> / diff <a> <b>` | Inspect run records |
+| `sidereal version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
+| `sidereal completion <shell>` | Print a shell completion script |
+| `sidereal config show` | Print the effective configuration, with the file and line of each value and secrets masked |
 
 ### Worked example: provision, configure, roll out
 
@@ -938,7 +938,7 @@ Decided on Dec 18, 2026:
 
 | Question | Decision | Section |
 | --- | --- | --- |
-| Name | Quarterback (was Cylon, then Tachyon, which clashes with 1E’s Tachyon endpoint platform) | throughout |
+| Name | Sidereal (was Cylon, then Tachyon, which clashes with 1E’s Tachyon endpoint platform) | throughout |
 | `while` behind a flag | Never; `retry()` and `wait_for()` cover polling | 3 |
 | Module registry | Git, pinned to commit hashes in the lockfile; vendoring optional | 3 |
 | Static typing | At boundaries only: operations, `PARAMS`, `record()` | 4 |
@@ -949,11 +949,11 @@ Decided on Dec 18, 2026:
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
 | Command line | Object and verb everywhere; programs run as plays (play run, check, lint, test); v1 has no state store | 12, 13 |
 | API connections | Endpoint values made by connect operations; one plugin session per endpoint, opened on first use; secrets resolved only into Connect | 4, 6, 9 |
-| Configuration format | YAML (quarterback.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
+| Configuration format | YAML (sidereal.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
 
 Still open:
 
-- [ ] **Trademark.** Confirm “Quarterback” is free for a public release.
+- [ ] **Trademark.** Confirm “Sidereal” is free for a public release.
 - [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 15, and how the controller is authorised to request SVIDs.
 - [ ] **Lease takeover.** `/tmp` is sticky, so only the lease owner or root can take over an expired lease: accept that, or take leases through `become`.
 - [ ] **Long commands.** How a command on a target survives a lost connection. Candidate: `cmd.run(..., detach = True)`, with `nohup` and a status file that is polled, bounded by `_timeout` (backlog B-13).
@@ -966,7 +966,7 @@ Each operation could run with a short-lived SPIFFE identity for the pair (progra
 
 ### Identity
 
-`spiffe://<trust-domain>/quarterback/<program-sha256>/<host>`, with selectors `quarterback:program:<sha256>` (the entry module and its locked `load()` graph), `quarterback:host:<name>`, `quarterback:run:<run_id>` and `quarterback:op:<namespace.name>`. SPIRE registration entries decide which (program, host) pairs exist, so authorisation lives in SPIRE, not in the program.
+`spiffe://<trust-domain>/sidereal/<program-sha256>/<host>`, with selectors `sidereal:program:<sha256>` (the entry module and its locked `load()` graph), `sidereal:host:<name>`, `sidereal:run:<run_id>` and `sidereal:op:<namespace.name>`. SPIRE registration entries decide which (program, host) pairs exist, so authorisation lives in SPIRE, not in the program.
 
 ### Flow
 
@@ -989,4 +989,4 @@ Each operation could run with a short-lived SPIFFE identity for the pair (progra
 
 - Delegated Identity API or custom attestor on the controller.
 - Whether the host part should come from the target’s own node attestation instead of the controller’s claim, for targets that run a SPIRE agent.
-- How entries are created: by hand, by `quarterback` from the inventory, or by ligo.
+- How entries are created: by hand, by `sidereal` from the inventory, or by ligo.

@@ -2,7 +2,7 @@
 # a NUL.
 root=$1 type=$2 glob=$3 days=$4 bytes=$5
 if [ ! -d "$root" ]; then
-	qb_fail "$root is not a directory" precondition
+	sr_fail "$root is not a directory" precondition
 fi
 set --
 case $type in

@@ -26,13 +26,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Provider_GetManifest_FullMethodName = "/quarterback.plugin.v1.Provider/GetManifest"
-	Provider_Configure_FullMethodName   = "/quarterback.plugin.v1.Provider/Configure"
-	Provider_Check_FullMethodName       = "/quarterback.plugin.v1.Provider/Check"
-	Provider_Apply_FullMethodName       = "/quarterback.plugin.v1.Provider/Apply"
-	Provider_Connect_FullMethodName     = "/quarterback.plugin.v1.Provider/Connect"
-	Provider_Disconnect_FullMethodName  = "/quarterback.plugin.v1.Provider/Disconnect"
-	Provider_Shutdown_FullMethodName    = "/quarterback.plugin.v1.Provider/Shutdown"
+	Provider_GetManifest_FullMethodName = "/sidereal.plugin.v1.Provider/GetManifest"
+	Provider_Configure_FullMethodName   = "/sidereal.plugin.v1.Provider/Configure"
+	Provider_Check_FullMethodName       = "/sidereal.plugin.v1.Provider/Check"
+	Provider_Apply_FullMethodName       = "/sidereal.plugin.v1.Provider/Apply"
+	Provider_Connect_FullMethodName     = "/sidereal.plugin.v1.Provider/Connect"
+	Provider_Disconnect_FullMethodName  = "/sidereal.plugin.v1.Provider/Disconnect"
+	Provider_Shutdown_FullMethodName    = "/sidereal.plugin.v1.Provider/Shutdown"
 )
 
 // ProviderClient is the client API for Provider service.
@@ -339,7 +339,7 @@ func _Provider_Shutdown_Handler(srv interface{}, ctx context.Context, dec func(i
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Provider_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "quarterback.plugin.v1.Provider",
+	ServiceName: "sidereal.plugin.v1.Provider",
 	HandlerType: (*ProviderServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -376,7 +376,7 @@ var Provider_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	InventorySource_List_FullMethodName = "/quarterback.plugin.v1.InventorySource/List"
+	InventorySource_List_FullMethodName = "/sidereal.plugin.v1.InventorySource/List"
 )
 
 // InventorySourceClient is the client API for InventorySource service.
@@ -471,7 +471,7 @@ func _InventorySource_List_Handler(srv interface{}, ctx context.Context, dec fun
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var InventorySource_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "quarterback.plugin.v1.InventorySource",
+	ServiceName: "sidereal.plugin.v1.InventorySource",
 	HandlerType: (*InventorySourceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -484,10 +484,10 @@ var InventorySource_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Executor_Exec_FullMethodName     = "/quarterback.plugin.v1.Executor/Exec"
-	Executor_Put_FullMethodName      = "/quarterback.plugin.v1.Executor/Put"
-	Executor_Get_FullMethodName      = "/quarterback.plugin.v1.Executor/Get"
-	Executor_Features_FullMethodName = "/quarterback.plugin.v1.Executor/Features"
+	Executor_Exec_FullMethodName     = "/sidereal.plugin.v1.Executor/Exec"
+	Executor_Put_FullMethodName      = "/sidereal.plugin.v1.Executor/Put"
+	Executor_Get_FullMethodName      = "/sidereal.plugin.v1.Executor/Get"
+	Executor_Features_FullMethodName = "/sidereal.plugin.v1.Executor/Features"
 )
 
 // ExecutorClient is the client API for Executor service.
@@ -679,7 +679,7 @@ func _Executor_Features_Handler(srv interface{}, ctx context.Context, dec func(i
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Executor_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "quarterback.plugin.v1.Executor",
+	ServiceName: "sidereal.plugin.v1.Executor",
 	HandlerType: (*ExecutorServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -707,7 +707,7 @@ var Executor_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Events_Emit_FullMethodName = "/quarterback.plugin.v1.Events/Emit"
+	Events_Emit_FullMethodName = "/sidereal.plugin.v1.Events/Emit"
 )
 
 // EventsClient is the client API for Events service.
@@ -800,7 +800,7 @@ func _Events_Emit_Handler(srv interface{}, ctx context.Context, dec func(interfa
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Events_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "quarterback.plugin.v1.Events",
+	ServiceName: "sidereal.plugin.v1.Events",
 	HandlerType: (*EventsServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{

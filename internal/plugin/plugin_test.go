@@ -18,12 +18,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/redact"
-	"github.com/dihedron/quarterback/internal/secret"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/redact"
+	"github.com/dihedron/sidereal/internal/secret"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // files is a Transport over a map: the hosts of the tests.
@@ -314,7 +314,7 @@ func newProject(t *testing.T) (Options, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("QB_TEST_SECRET", "x")
+	t.Setenv("SR_TEST_SECRET", "x")
 	return Options{Root: t.TempDir(), DataDir: t.TempDir()}, exe
 }
 
@@ -457,7 +457,7 @@ func TestRefusesToStart(t *testing.T) {
 	if err := os.WriteFile(path, []byte("something else"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	open("does not match quarterback.lock")
+	open("does not match sidereal.lock")
 	state("does not match the lockfile")
 	if err := Install(ctx, o, "demo", "1.2.3", exe); err == nil || !strings.Contains(err.Error(), "another binary is installed") {
 		t.Errorf("Install over another binary: %v", err)
@@ -557,7 +557,7 @@ func TestRootAndDataDir(t *testing.T) {
 		t.Fatalf("Root = %s, %v", r, err)
 	}
 	t.Setenv("XDG_DATA_HOME", dir)
-	if d, err := DataDir(); err != nil || d != filepath.Join(dir, "quarterback", "plugins") {
+	if d, err := DataDir(); err != nil || d != filepath.Join(dir, "sidereal", "plugins") {
 		t.Fatalf("DataDir = %s, %v", d, err)
 	}
 	t.Setenv("XDG_DATA_HOME", "relative")

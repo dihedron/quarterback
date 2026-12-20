@@ -31,7 +31,7 @@ read_holder() {
 # shellcheck disable=SC2012 # one known directory
 inode() { ls -di -- "$1" 2>/dev/null | awk '{ print $1 }'; }
 
-busy() { qb_fail "another controller is taking the lease; if none is, remove $dir" host_leased; }
+busy() { sr_fail "another controller is taking the lease; if none is, remove $dir" host_leased; }
 
 write_holder() {
 	{ printf '%s %s %s\n' "$((now + $3))" "$1" "$2" >holder.new && mv -f -- holder.new holder; } 2>/dev/null || busy
@@ -41,24 +41,24 @@ write_holder() {
 foreign="the lease cannot be taken: $dir belongs to another user; remove it if no run uses it"
 mkdir -m 755 "$dir" 2>/dev/null || :
 if [ -L "$dir" ]; then
-	qb_fail "$foreign" host_leased
+	sr_fail "$foreign" host_leased
 fi
 if ! cd -- "$dir" 2>/dev/null; then
-	[ ! -e "$dir" ] || qb_fail "$foreign" host_leased
+	[ ! -e "$dir" ] || sr_fail "$foreign" host_leased
 	busy
 fi
 read_holder
 if [ "$run" != "$1" ] && [ "$expires" -gt "$now" ]; then
-	qb_fail "leased by run $run of $who for another $((expires - now)) seconds" host_leased
+	sr_fail "leased by run $run of $who for another $((expires - now)) seconds" host_leased
 fi
 # Never write in a directory that another user made: its files may be links.
-if [ "$(qb_stat . | cut -d ' ' -f 2)" != "$(id -u)" ]; then
-	qb_fail "$foreign" host_leased
+if [ "$(sr_stat . | cut -d ' ' -f 2)" != "$(id -u)" ]; then
+	sr_fail "$foreign" host_leased
 fi
 # Renewal; one that comes too late competes with the others.
 if [ "$run" = "$1" ] && [ "$expires" -gt "$((now + 10))" ]; then
 	write_holder "$@"
-	qb_emit out state renewed
+	sr_emit out state renewed
 	exit 0
 fi
 old="$expires $run"
@@ -71,12 +71,12 @@ was=$who
 read_holder
 if [ "$expires $run" != "$old" ]; then
 	rm -f -- "$claim" 2>/dev/null || :
-	qb_fail "leased by run $run of $who" host_leased
+	sr_fail "leased by run $run of $who" host_leased
 fi
 write_holder "$@"
 if [ "$run" = none ] || [ "$run" = "$1" ]; then
-	qb_emit out state taken
+	sr_emit out state taken
 else
-	qb_emit out state expired
-	qb_emit out holder "$run of $was"
+	sr_emit out state expired
+	sr_emit out holder "$run of $was"
 fi

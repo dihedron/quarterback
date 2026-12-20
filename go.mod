@@ -1,4 +1,4 @@
-module github.com/dihedron/quarterback
+module github.com/dihedron/sidereal
 
 go 1.27.5
 

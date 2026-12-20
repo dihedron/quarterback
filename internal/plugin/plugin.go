@@ -1,5 +1,5 @@
 // Package plugin runs the plugins of a project (spec §9): the one embedded in
-// the binary, over memory, and those quarterback.lock pins, as child
+// the binary, over memory, and those sidereal.lock pins, as child
 // processes whose binary must match its hash. It serves the Executor and
 // Events callbacks, through which alone a plugin reaches a host.
 package plugin
@@ -24,13 +24,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/secret"
-	"github.com/dihedron/quarterback/internal/std"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidereal/internal/std"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 const (
@@ -311,12 +311,12 @@ func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 	}
 	want, ok := pin.SHA256[Platform]
 	if !ok {
-		return fail(fmt.Errorf("not pinned for %s: install it, then run \"quarterback plugin lock\"", Platform))
+		return fail(fmt.Errorf("not pinned for %s: install it, then run \"sidereal plugin lock\"", Platform))
 	}
 	path := Binary(o.DataDir, pin.Name, pin.Version)
 	have, err := Hash(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fail(errors.New("not installed: run \"quarterback plugin install\""))
+		return fail(errors.New("not installed: run \"sidereal plugin install\""))
 	}
 	if err != nil {
 		return fail(err)

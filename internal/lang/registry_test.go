@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // fake is a Provider with a manifest only.

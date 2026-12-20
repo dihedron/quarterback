@@ -38,7 +38,7 @@ func TestCompletion(t *testing.T) {
 				t.Errorf("%s: no %q", sh, w)
 			}
 		}
-		if !strings.Contains(out, "quarterback") {
+		if !strings.Contains(out, "sidereal") {
 			t.Errorf("%s: the script does not name the program", sh)
 		}
 	}
@@ -63,21 +63,21 @@ func TestCompletionBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := filepath.Join(t.TempDir(), "quarterback.bash")
+	f := filepath.Join(t.TempDir(), "sidereal.bash")
 	if err := os.WriteFile(f, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for line, want := range map[string]string{
-		"quarterback ver":                "version",
-		"quarterback comp":               "completion",
-		"quarterback version --ver":      "--verbose",
-		"quarterback version --chec":     "--check-for-updates",
-		"quarterback rec":                "record",
-		"quarterback record sh":          "show",
-		"quarterback record diff --exit": "--exit-code",
+		"sidereal ver":                "version",
+		"sidereal comp":               "completion",
+		"sidereal version --ver":      "--verbose",
+		"sidereal version --chec":     "--check-for-updates",
+		"sidereal rec":                "record",
+		"sidereal record sh":          "show",
+		"sidereal record diff --exit": "--exit-code",
 	} {
 		words := strings.Fields(line)
-		cmd := `source "$1"; COMP_WORDS=(` + strings.Join(words, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _quarterback; printf '%s\n' "${COMPREPLY[@]}"`
+		cmd := `source "$1"; COMP_WORDS=(` + strings.Join(words, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _sidereal; printf '%s\n' "${COMPREPLY[@]}"`
 		out, err := exec.Command(bash, "-c", cmd, "x", f).CombinedOutput() //nolint:gosec // a test running its own script
 		if err != nil || !strings.Contains("\n"+string(out), "\n"+want+"\n") {
 			t.Errorf("%q: %v\n%s", line, err, out)

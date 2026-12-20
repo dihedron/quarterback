@@ -2,12 +2,12 @@
 name=$1 state=$2 gid=$3 system=$4
 
 add() {
-	if qb_have groupadd; then
+	if sr_have groupadd; then
 		set --
 		[ -z "$gid" ] || set -- "$@" -g "$gid"
 		[ "$system" = 0 ] || set -- "$@" -r
 		groupadd "$@" -- "$name"
-	elif qb_have addgroup; then
+	elif sr_have addgroup; then
 		set --
 		[ -z "$gid" ] || set -- "$@" -g "$gid"
 		[ "$system" = 0 ] || set -- "$@" -S
@@ -17,7 +17,7 @@ add() {
 		return 1
 	fi
 }
-remove() { if qb_have groupdel; then groupdel -- "$name"; else delgroup "$name"; fi; }
+remove() { if sr_have groupdel; then groupdel -- "$name"; else delgroup "$name"; fi; }
 
 plan() {
 	entry=$(in_file /etc/group "$name")
@@ -38,4 +38,4 @@ plan() {
 	fi
 }
 converge plan
-[ "$state" = absent ] || qb_emit out gid "$(gid_of "$name")"
+[ "$state" = absent ] || sr_emit out gid "$(gid_of "$name")"

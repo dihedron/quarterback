@@ -10,9 +10,9 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 
 ```bash
 cd showcases/cis-rocky-9
-quarterback play run -p level=1 site.star                    # level 1
-quarterback play run -p level=2 -p reboot=true site.star     # both levels, restarting if needed
-quarterback play run -p level=2 audit.star                   # score, with OpenSCAP
+sidereal play run -p level=1 site.star                    # level 1
+sidereal play run -p level=2 -p reboot=true site.star     # both levels, restarting if needed
+sidereal play run -p level=2 audit.star                   # score, with OpenSCAP
 ```
 
 For every rule of level 2:
@@ -21,7 +21,7 @@ For every rule of level 2:
 export SUDO_PASSWORD=...                                     # at least 14 characters of 4 classes
 export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
 export ROOT_HASH="$(openssl passwd -6)"                      # it asks for the password of root
-quarterback play run -i inventory-password.star -p level=2 -p reboot=true \
+sidereal play run -i inventory-password.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p root_password_hash=env:ROOT_HASH \
@@ -61,7 +61,7 @@ The first column was measured before the lab turned SELinux on, which accounts f
 
 It leaves the same things to people as the Ubuntu play, and lists services that run without an SELinux policy of their own.
 
-## What it taught about quarterback
+## What it taught about sidereal
 
 Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new.
 

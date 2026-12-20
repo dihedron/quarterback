@@ -5,36 +5,36 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 type lineIn struct {
-	Path   sdk.Path `quarterback:"path,required"`
-	Line   string   `quarterback:"line,required" doc:"the line, without its end"`
-	State  string   `quarterback:"state,enum=present|absent,default=present"`
-	Match  string   `quarterback:"match" doc:"regular expression (RE2) of the line to replace, the last that matches; with state = \"absent\", of the lines to remove"`
-	After  string   `quarterback:"after" doc:"regular expression: a new line goes after the last line that matches (default: at the end)"`
-	Create bool     `quarterback:"create" doc:"make the file if there is none"`
-	Mode   string   `quarterback:"mode" doc:"octal"`
-	Owner  string   `quarterback:"owner"`
-	Group  string   `quarterback:"group"`
+	Path   sdk.Path `sidereal:"path,required"`
+	Line   string   `sidereal:"line,required" doc:"the line, without its end"`
+	State  string   `sidereal:"state,enum=present|absent,default=present"`
+	Match  string   `sidereal:"match" doc:"regular expression (RE2) of the line to replace, the last that matches; with state = \"absent\", of the lines to remove"`
+	After  string   `sidereal:"after" doc:"regular expression: a new line goes after the last line that matches (default: at the end)"`
+	Create bool     `sidereal:"create" doc:"make the file if there is none"`
+	Mode   string   `sidereal:"mode" doc:"octal"`
+	Owner  string   `sidereal:"owner"`
+	Group  string   `sidereal:"group"`
 }
 
 type blockIn struct {
-	Path   sdk.Path `quarterback:"path,required"`
-	Block  string   `quarterback:"block" doc:"the text between the markers; none removes the block"`
-	Marker string   `quarterback:"marker,default=# {mark} managed by quarterback" doc:"the lines around the block; {mark} becomes BEGIN and END"`
-	After  string   `quarterback:"after" doc:"regular expression: a new block goes after the last line that matches (default: at the end)"`
-	Create bool     `quarterback:"create" doc:"make the file if there is none"`
-	Mode   string   `quarterback:"mode" doc:"octal"`
-	Owner  string   `quarterback:"owner"`
-	Group  string   `quarterback:"group"`
+	Path   sdk.Path `sidereal:"path,required"`
+	Block  string   `sidereal:"block" doc:"the text between the markers; none removes the block"`
+	Marker string   `sidereal:"marker,default=# {mark} managed by sidereal" doc:"the lines around the block; {mark} becomes BEGIN and END"`
+	After  string   `sidereal:"after" doc:"regular expression: a new block goes after the last line that matches (default: at the end)"`
+	Create bool     `sidereal:"create" doc:"make the file if there is none"`
+	Mode   string   `sidereal:"mode" doc:"octal"`
+	Owner  string   `sidereal:"owner"`
+	Group  string   `sidereal:"group"`
 }
 
 type replaceIn struct {
-	Path  sdk.Path `quarterback:"path,required"`
-	Regex string   `quarterback:"regex,required" doc:"regular expression (RE2); ^ and $ match at every line"`
-	Repl  string   `quarterback:"repl" doc:"the replacement; $1 or ${name} is a group, $$ a dollar sign"`
+	Path  sdk.Path `sidereal:"path,required"`
+	Regex string   `sidereal:"regex,required" doc:"regular expression (RE2); ^ and $ match at every line"`
+	Repl  string   `sidereal:"repl" doc:"the replacement; $1 or ${name} is a group, $$ a dollar sign"`
 }
 
 func editOps() []sdk.Operation {

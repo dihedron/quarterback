@@ -1,6 +1,6 @@
 # pkg.package: NAME STATE VERSION UPDATE_CACHE
 name=$1 state=$2 version=$3 update=$4
-pm=$(qb_pkg_manager)
+pm=$(sr_pkg_manager)
 export DEBIAN_FRONTEND=noninteractive
 
 # installed prints the version installed, if any.
@@ -110,7 +110,7 @@ have=$(installed)
 wanted() {
 	need_root "changing packages"
 	if [ "$pm" = pacman ] && [ -n "$version" ]; then
-		qb_fail "pacman installs the version of its repositories only, not $name $version" precondition
+		sr_fail "pacman installs the version of its repositories only, not $name $version" precondition
 	fi
 	change "$@"
 }
@@ -129,7 +129,7 @@ latest)
 	else
 		if [ "$update" = 1 ] && [ "$mode" = apply ]; then
 			need_root "refreshing the lists of packages"
-			refresh </dev/null >&2 3>&- || qb_fail "cannot refresh the lists of packages"
+			refresh </dev/null >&2 3>&- || sr_fail "cannot refresh the lists of packages"
 		fi
 		if outdated; then
 			wanted "$name: $have -> latest" install
@@ -140,12 +140,12 @@ esac
 if [ "$mode" = apply ]; then
 	have=$(installed)
 	if [ "$state" = absent ]; then
-		[ -z "$have" ] || qb_fail "$name is still installed"
+		[ -z "$have" ] || sr_fail "$name is still installed"
 	elif [ -z "$have" ]; then
-		qb_fail "$name is not installed, although $pm reported no error"
+		sr_fail "$name is not installed, although $pm reported no error"
 	elif [ -n "$version" ] && ! matches "$have"; then
-		qb_fail "$name is at $have, not at $version"
+		sr_fail "$name is at $have, not at $version"
 	fi
 fi
-qb_emit out version "$have"
-qb_emit out manager "$pm"
+sr_emit out version "$have"
+sr_emit out manager "$pm"

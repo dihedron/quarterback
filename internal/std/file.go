@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 // maxContent caps the content the file operations hold in memory.
@@ -164,8 +164,8 @@ func checksum(b []byte) string {
 }
 
 type fileOut struct {
-	Path   string `quarterback:"path"`
-	SHA256 string `quarterback:"sha256" doc:"of the content"`
+	Path   string `sidereal:"path"`
+	SHA256 string `sidereal:"sha256" doc:"of the content"`
 }
 
 // write plans and makes the replacement of a file by data. old is its content
@@ -216,103 +216,103 @@ func content(ctx sdk.Ctx, h sdk.Host, p sdk.Path, s state) ([]byte, error) {
 }
 
 type contentIn struct {
-	Path     sdk.Path   `quarterback:"path,required" doc:"the file; its directory must exist"`
-	Data     *string    `quarterback:"data" doc:"its content, as text"`
-	Secret   sdk.Secret `quarterback:"secret_data" doc:"its content, as a secret: it is not shown in the diff"`
-	Mode     string     `quarterback:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner    string     `quarterback:"owner"`
-	Group    string     `quarterback:"group"`
-	IfSHA256 string     `quarterback:"if_sha256" doc:"replace it only if its content has this checksum"`
+	Path     sdk.Path   `sidereal:"path,required" doc:"the file; its directory must exist"`
+	Data     *string    `sidereal:"data" doc:"its content, as text"`
+	Secret   sdk.Secret `sidereal:"secret_data" doc:"its content, as a secret: it is not shown in the diff"`
+	Mode     string     `sidereal:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
+	Owner    string     `sidereal:"owner"`
+	Group    string     `sidereal:"group"`
+	IfSHA256 string     `sidereal:"if_sha256" doc:"replace it only if its content has this checksum"`
 }
 
 type copyIn struct {
-	Src   string   `quarterback:"src,required" doc:"a file of the project"`
-	Dest  sdk.Path `quarterback:"dest,required" doc:"the file on the host; its directory must exist"`
-	Mode  string   `quarterback:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner string   `quarterback:"owner"`
-	Group string   `quarterback:"group"`
+	Src   string   `sidereal:"src,required" doc:"a file of the project"`
+	Dest  sdk.Path `sidereal:"dest,required" doc:"the file on the host; its directory must exist"`
+	Mode  string   `sidereal:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
+	Owner string   `sidereal:"owner"`
+	Group string   `sidereal:"group"`
 }
 
 type directoryIn struct {
-	Path    sdk.Path `quarterback:"path,required"`
-	Mode    string   `quarterback:"mode" doc:"octal (default: as it is; 0755 for a new directory)"`
-	Owner   string   `quarterback:"owner"`
-	Group   string   `quarterback:"group"`
-	Parents bool     `quarterback:"parents" doc:"make the directories above it too"`
+	Path    sdk.Path `sidereal:"path,required"`
+	Mode    string   `sidereal:"mode" doc:"octal (default: as it is; 0755 for a new directory)"`
+	Owner   string   `sidereal:"owner"`
+	Group   string   `sidereal:"group"`
+	Parents bool     `sidereal:"parents" doc:"make the directories above it too"`
 }
 
 type attrsIn struct {
-	Path  sdk.Path `quarterback:"path,required"`
-	Mode  string   `quarterback:"mode" doc:"octal, such as \"0600\""`
-	Owner string   `quarterback:"owner"`
-	Group string   `quarterback:"group"`
+	Path  sdk.Path `sidereal:"path,required"`
+	Mode  string   `sidereal:"mode" doc:"octal, such as \"0600\""`
+	Owner string   `sidereal:"owner"`
+	Group string   `sidereal:"group"`
 }
 
 type linkIn struct {
-	Path   sdk.Path `quarterback:"path,required" doc:"the symbolic link"`
-	Target string   `quarterback:"target,required" doc:"what it points to"`
-	Force  bool     `quarterback:"force" doc:"replace a file that is in its place"`
+	Path   sdk.Path `sidereal:"path,required" doc:"the symbolic link"`
+	Target string   `sidereal:"target,required" doc:"what it points to"`
+	Force  bool     `sidereal:"force" doc:"replace a file that is in its place"`
 }
 
 type absentIn struct {
-	Path    sdk.Path `quarterback:"path,required"`
-	Recurse bool     `quarterback:"recurse" doc:"remove a directory with everything in it"`
+	Path    sdk.Path `sidereal:"path,required"`
+	Recurse bool     `sidereal:"recurse" doc:"remove a directory with everything in it"`
 }
 
 type pathOut struct {
-	Path string `quarterback:"path"`
+	Path string `sidereal:"path"`
 }
 
 type statIn struct {
-	Path     sdk.Path `quarterback:"path,required"`
-	Checksum bool     `quarterback:"checksum" doc:"compute the SHA-256 of a file"`
+	Path     sdk.Path `sidereal:"path,required"`
+	Checksum bool     `sidereal:"checksum" doc:"compute the SHA-256 of a file"`
 }
 
 type statOut struct {
-	Exists bool   `quarterback:"exists"`
-	Type   string `quarterback:"type" doc:"file, directory, link, other or absent"`
-	Mode   string `quarterback:"mode" doc:"octal, four digits"`
-	Owner  string `quarterback:"owner"`
-	Group  string `quarterback:"group"`
-	UID    int    `quarterback:"uid"`
-	GID    int    `quarterback:"gid"`
-	Size   int64  `quarterback:"size"`
-	MTime  string `quarterback:"mtime" doc:"RFC 3339, in UTC; empty if the host cannot tell"`
-	Target string `quarterback:"target" doc:"of a symbolic link"`
-	SHA256 string `quarterback:"sha256"`
+	Exists bool   `sidereal:"exists"`
+	Type   string `sidereal:"type" doc:"file, directory, link, other or absent"`
+	Mode   string `sidereal:"mode" doc:"octal, four digits"`
+	Owner  string `sidereal:"owner"`
+	Group  string `sidereal:"group"`
+	UID    int    `sidereal:"uid"`
+	GID    int    `sidereal:"gid"`
+	Size   int64  `sidereal:"size"`
+	MTime  string `sidereal:"mtime" doc:"RFC 3339, in UTC; empty if the host cannot tell"`
+	Target string `sidereal:"target" doc:"of a symbolic link"`
+	SHA256 string `sidereal:"sha256"`
 }
 
 type readIn struct {
-	Path    sdk.Path `quarterback:"path,required"`
-	MaxSize int      `quarterback:"max_size,default=1048576" doc:"fail if it is larger, in bytes"`
+	Path    sdk.Path `sidereal:"path,required"`
+	MaxSize int      `sidereal:"max_size,default=1048576" doc:"fail if it is larger, in bytes"`
 }
 
 type readOut struct {
-	Data []byte `quarterback:"data"`
-	Text string `quarterback:"text" doc:"the content as text; bytes that are not UTF-8 are replaced"`
-	Size int    `quarterback:"size"`
+	Data []byte `sidereal:"data"`
+	Text string `sidereal:"text" doc:"the content as text; bytes that are not UTF-8 are replaced"`
+	Size int    `sidereal:"size"`
 }
 
 type fetchIn struct {
-	Path    sdk.Path `quarterback:"path,required"`
-	Dest    string   `quarterback:"dest" doc:"where to write it on the controller (default: under the record of the run)"`
-	MaxSize int      `quarterback:"max_size,default=67108864" doc:"fail if it is larger, in bytes"`
+	Path    sdk.Path `sidereal:"path,required"`
+	Dest    string   `sidereal:"dest" doc:"where to write it on the controller (default: under the record of the run)"`
+	MaxSize int      `sidereal:"max_size,default=67108864" doc:"fail if it is larger, in bytes"`
 }
 
 type findIn struct {
-	Root    sdk.Path `quarterback:"root,required"`
-	Glob    string   `quarterback:"glob" doc:"pattern the names match, such as \"*.log\""`
-	Type    string   `quarterback:"type,enum=any|file|directory|link,default=file"`
-	Days    int      `quarterback:"older_than_days" doc:"last changed at least so many days ago"`
-	MinSize int      `quarterback:"min_size" doc:"at least so many bytes"`
+	Root    sdk.Path `sidereal:"root,required"`
+	Glob    string   `sidereal:"glob" doc:"pattern the names match, such as \"*.log\""`
+	Type    string   `sidereal:"type,enum=any|file|directory|link,default=file"`
+	Days    int      `sidereal:"older_than_days" doc:"last changed at least so many days ago"`
+	MinSize int      `sidereal:"min_size" doc:"at least so many bytes"`
 }
 
 type findOut struct {
-	Paths []string `quarterback:"paths" doc:"sorted"`
+	Paths []string `sidereal:"paths" doc:"sorted"`
 }
 
 type tempdirIn struct {
-	Keep bool `quarterback:"keep" doc:"leave it there when the run ends"`
+	Keep bool `sidereal:"keep" doc:"leave it there when the run ends"`
 }
 
 func fileOps(e Env) []sdk.Operation {
@@ -614,7 +614,7 @@ func fileTempdir(ctx sdk.Ctx, h sdk.Host, in tempdirIn, _ sdk.Plan[pathOut]) (pa
 		return pathOut{}, err
 	}
 	dir := o.Get("path")
-	if !strings.HasPrefix(dir, "/tmp/.qb.") {
+	if !strings.HasPrefix(dir, "/tmp/.sr.") {
 		return pathOut{}, fmt.Errorf("cannot make a directory in /tmp: %q", dir)
 	}
 	if !in.Keep {
@@ -624,10 +624,10 @@ func fileTempdir(ctx sdk.Ctx, h sdk.Host, in tempdirIn, _ sdk.Plan[pathOut]) (pa
 }
 
 type unpackIn struct {
-	Src     string   `quarterback:"src,required" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
-	Dest    sdk.Path `quarterback:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
-	Creates sdk.Path `quarterback:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
-	Strip   int      `quarterback:"strip" doc:"leading directories to drop from the names (tar only)"`
+	Src     string   `sidereal:"src,required" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
+	Dest    sdk.Path `sidereal:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
+	Creates sdk.Path `sidereal:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
+	Strip   int      `sidereal:"strip" doc:"leading directories to drop from the names (tar only)"`
 }
 
 // formats are the endings of archives, and the tools of the host they need.
@@ -671,7 +671,7 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		if err := set(ctx, h, "directory", in.Dest, "", "", "1"); err != nil {
 			return err
 		}
-		archive := path.Join(string(in.Dest), ".qb."+rand.Text())
+		archive := path.Join(string(in.Dest), ".sr."+rand.Text())
 		if err := put(ctx, h, e.local(in.Src), archive, attributes{mode: "600"}); err != nil {
 			return err
 		}

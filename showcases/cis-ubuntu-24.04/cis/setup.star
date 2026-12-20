@@ -12,7 +12,7 @@ MODULES_L2 = ["udf", "firewire-core"]
 
 BANNER = "Authorized users only. All activity may be monitored and reported.\n"
 
-TMP_MOUNT = """# CIS Ubuntu 24.04: /tmp on its own file system. Managed by quarterback.
+TMP_MOUNT = """# CIS Ubuntu 24.04: /tmp on its own file system. Managed by sidereal.
 [Unit]
 Description=Temporary Directory /tmp
 ConditionPathIsSymbolicLink=!/tmp

@@ -1,7 +1,7 @@
 # reboot: after a moment, so that this scriptlet can end.
 tool=
 for t in systemctl shutdown reboot; do
-	if qb_have "$t"; then
+	if sr_have "$t"; then
 		tool=$t
 		break
 	fi
@@ -10,9 +10,9 @@ case $tool in
 systemctl) if [ -d /run/systemd/system ]; then set -- systemctl reboot; else set -- reboot; fi ;;
 shutdown) set -- shutdown -r now ;;
 reboot) set -- reboot ;;
-*) qb_missing systemctl shutdown reboot ;;
+*) sr_missing systemctl shutdown reboot ;;
 esac
-qb_have "$1" || qb_missing "$1"
+sr_have "$1" || sr_missing "$1"
 (
 	trap '' HUP
 	sleep 1

@@ -19,14 +19,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/internal/secret"
-	"github.com/dihedron/quarterback/internal/std"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
-	"github.com/dihedron/quarterback/pkg/sdk/sdktest"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidereal/internal/std"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
 )
 
 // bench runs plays against this machine.
@@ -135,7 +135,7 @@ func (b *bench) twice(call string) {
 
 func TestCmd(t *testing.T) {
 	b := newBench(t)
-	if err := os.WriteFile(filepath.Join(b.env.Root, "job.sh"), []byte("echo \"$1 $X\"\nqb_have sh\nexit 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.env.Root, "job.sh"), []byte("echo \"$1 $X\"\nsr_have sh\nexit 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out := func(call string) string {
@@ -206,7 +206,7 @@ func TestFileContent(t *testing.T) {
 	b.write("big", strings.Repeat("x\n", 200<<10))
 	b.want(fmt.Sprintf(`["%[1]s: 409600 bytes -> 2 bytes\n", "%[1]s: 2 bytes -> 1 bytes\n"]`, b.work+"/big"),
 		`file.content(h, path = W + "/big", data = "y\n").diff`, `file.content(h, path = W + "/big", data = "\x00").diff`)
-	if left, _ := filepath.Glob(b.work + "/.qb*"); len(left) > 0 {
+	if left, _ := filepath.Glob(b.work + "/.sr*"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -339,7 +339,7 @@ func TestUnpack(t *testing.T) {
 		`kind(file.unpack, h, src = "a.rar", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.zip", dest = W + "/opt", creates = W + "/opt/x", strip = 1)`,
 		`kind(file.unpack, h, src = "none.tar", dest = W + "/opt", creates = W + "/opt/x")`)
-	if left, _ := filepath.Glob(b.work + "/opt/.qb*"); len(left) > 0 {
+	if left, _ := filepath.Glob(b.work + "/opt/.sr*"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -350,7 +350,7 @@ func TestEdit(t *testing.T) {
 	b.twice(`file.line(h, path = "W/c", line = "PermitRootLogin no", match = "^#?PermitRootLogin ")`)
 	b.twice(`file.block(h, path = "W/c", block = "Match all\n  X yes", after = "^Port")`)
 	b.twice(`file.replace(h, path = "W/c", regex = "^Port (\\d\\d)$", repl = "Port 2$1")`)
-	b.has("c", "Port 222\n# BEGIN managed by quarterback\nMatch all\n  X yes\n# END managed by quarterback\nPermitRootLogin no\nEnd\n")
+	b.has("c", "Port 222\n# BEGIN managed by sidereal\nMatch all\n  X yes\n# END managed by sidereal\nPermitRootLogin no\nEnd\n")
 	b.twice(`file.line(h, path = "W/new", line = "x", create = True, mode = "0600")`)
 	b.has("new", "x\n")
 	b.want(`["precondition", False, "invalid_argument", False]`,
@@ -474,11 +474,11 @@ func TestPreflight(t *testing.T) {
 		return `(lambda e: (e.kind, "_become = True" in e.message))(attempt(` + call + `).error)`
 	}
 	for _, call := range []string{
-		`user.user, h, name = "qb-nobody"`, `user.group, h, name = "qb-nobody"`, `user.user, h, name = "root", shell = "/bin/none"`,
-		`system.hostname, h, name = "qb-nobody"`, `file.content, h, path = "/etc/qb-nobody", data = "x"`,
-		`file.directory, h, path = "/etc/qb-nobody"`, `file.link, h, path = "/etc/qb-nobody", target = "x"`,
-		`file.absent, h, path = "/etc/passwd"`, `file.copy, h, src = "site.star", dest = "/etc/qb-nobody"`,
-		`file.download, h, url = "http://127.0.0.1:1/", insecure = True, dest = "/etc/qb-nobody"`, `file.read, h, path = "/etc/shadow"`,
+		`user.user, h, name = "sr-nobody"`, `user.group, h, name = "sr-nobody"`, `user.user, h, name = "root", shell = "/bin/none"`,
+		`system.hostname, h, name = "sr-nobody"`, `file.content, h, path = "/etc/sr-nobody", data = "x"`,
+		`file.directory, h, path = "/etc/sr-nobody"`, `file.link, h, path = "/etc/sr-nobody", target = "x"`,
+		`file.absent, h, path = "/etc/passwd"`, `file.copy, h, src = "site.star", dest = "/etc/sr-nobody"`,
+		`file.download, h, url = "http://127.0.0.1:1/", insecure = True, dest = "/etc/sr-nobody"`, `file.read, h, path = "/etc/shadow"`,
 	} {
 		want := `[("permission", True)]`
 		if strings.HasPrefix(call, "file.read") {
@@ -486,7 +486,7 @@ func TestPreflight(t *testing.T) {
 		}
 		b.want(want, said(call))
 	}
-	b.want(`["precondition"]`, `kind(service.restart, h, name = "qb-nobody")`)
+	b.want(`["precondition"]`, `kind(service.restart, h, name = "sr-nobody")`)
 	c := &canned{args: map[string][]string{}, stdin: map[string]string{}, answers: map[string][]string{"file_stat": {"type=absent"}}}
 	got, err := b.play(noTools{c}, `(lambda e: (e.kind, e.message))(attempt(file.unpack, h, src = "a.tar.xz", dest = "/x", creates = "/x/y").error)`)
 	if err != nil || got != `[("missing_tool", "unpacking a.tar.xz needs tar, which is not installed")]` {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// The exit statuses of quarterback.
+// The exit statuses of sidereal.
 const (
 	// OK is success; with --detailed-exitcode, success without changes.
 	OK = 0

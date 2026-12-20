@@ -8,32 +8,32 @@ import (
 	"testing"
 	"time"
 
-	showconfig "github.com/dihedron/quarterback/internal/command/config"
-	"github.com/dihedron/quarterback/internal/command/inventory"
-	"github.com/dihedron/quarterback/internal/command/operation"
-	"github.com/dihedron/quarterback/internal/command/play"
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/plugin"
-	"github.com/dihedron/quarterback/pkg/sdk"
+	showconfig "github.com/dihedron/sidereal/internal/command/config"
+	"github.com/dihedron/sidereal/internal/command/inventory"
+	"github.com/dihedron/sidereal/internal/command/operation"
+	"github.com/dihedron/sidereal/internal/command/play"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 type in struct {
-	Text  string     `quarterback:"text,default=hi" doc:"what to\nsay"`
-	Token sdk.Secret `quarterback:"token,required"`
+	Text  string     `sidereal:"text,default=hi" doc:"what to\nsay"`
+	Token sdk.Secret `sidereal:"token,required"`
 }
 
 type out struct {
-	Text string `quarterback:"text"`
+	Text string `sidereal:"text"`
 }
 
 type settings struct {
-	Prefix string     `quarterback:"prefix,required"`
-	Key    sdk.Secret `quarterback:"key"`
+	Prefix string     `sidereal:"prefix,required"`
+	Key    sdk.Secret `sidereal:"key"`
 }
 
 type source struct {
-	Host string `quarterback:"host,default=listed"`
+	Host string `sidereal:"host,default=listed"`
 }
 
 // The test binary is the plugin too (see internal/plugin).
@@ -77,7 +77,7 @@ load("@op//cmd", "cmd")
 PARAMS = params(text = param.string(default = "hello"))
 
 def main(ctx):
-    r = say.say(text = ctx.params.text, token = secret("env:QB_TEST_TOKEN"))
+    r = say.say(text = ctx.params.text, token = secret("env:SR_TEST_TOKEN"))
     return {"hosts": [h.name for h in ctx.inventory.all()], "text": r.out.text}
 
 def reach(ctx):
@@ -92,7 +92,7 @@ func TestCommands(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("QB_TEST_TOKEN", "t0k3n-value")
+	t.Setenv("SR_TEST_TOKEN", "t0k3n-value")
 	var b bytes.Buffer
 	Stdout, operation.Stdout, play.Stdout, inventory.Stdout, showconfig.Stdout = &b, &b, &b, &b, &b
 	t.Cleanup(func() {
@@ -160,13 +160,13 @@ func TestCommands(t *testing.T) {
 	}
 	// the plugin needs a setting: installing it did not, running it does
 	fails(&inventory.Show{Inventory: []string{"plugin:say"}}, exitcode.Usage, "plugins.say: missing field prefix")
-	yaml := "inventory: [plugin:say]\nop_timeout: 30s\nplugins:\n  say:\n    prefix: no\n    key: env:QB_TEST_KEY\n"
+	yaml := "inventory: [plugin:say]\nop_timeout: 30s\nplugins:\n  say:\n    prefix: no\n    key: env:SR_TEST_KEY\n"
 	if err := os.WriteFile(config.File, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("QB_TEST_KEY", "k3y-value")
-	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "quarterback.yaml:2", "plugins.say.prefix", "no ", "env:QB_TEST_KEY", "sources.say.host", "listed")
-	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "quarterback.yaml:6"`)
+	t.Setenv("SR_TEST_KEY", "k3y-value")
+	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "sidereal.yaml:2", "plugins.say.prefix", "no ", "env:SR_TEST_KEY", "sources.say.host", "listed")
+	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "sidereal.yaml:6"`)
 	ok(&inventory.Show{}, "listed 127.0.0.1 port 1")
 	run := func(target string, params ...string) *play.Run {
 		c := &play.Run{Params: params, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}

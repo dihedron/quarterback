@@ -8,17 +8,17 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/dihedron/quarterback/pkg/metadata"
+	"github.com/dihedron/sidereal/pkg/metadata"
 )
 
 func TestEnvPrefix(t *testing.T) {
 	cases := map[string]string{
-		"/usr/bin/quarterback": "QUARTERBACK",
-		"quarterback.exe":      "QUARTERBACK",
-		"my-app":               "MY_APP",
+		"/usr/bin/sidereal": "SIDEREAL",
+		"sidereal.exe":      "SIDEREAL",
+		"my-app":            "MY_APP",
 	}
 	if runtime.GOOS == "windows" {
-		cases[`C:\bin\quarterback.exe`] = "QUARTERBACK"
+		cases[`C:\bin\sidereal.exe`] = "SIDEREAL"
 	}
 	for in, want := range cases {
 		if got := envPrefix(in); got != want {
@@ -33,18 +33,18 @@ func TestSetup(t *testing.T) {
 	t.Chdir(t.TempDir())
 	was, prev := os.Args, slog.Default()
 	t.Cleanup(func() { os.Args = was; slog.SetDefault(prev); cpuprof, memprof = nil, nil })
-	os.Args = []string{"quarterback"}
+	os.Args = []string{"sidereal"}
 
 	env := filepath.Join(t.TempDir(), "test.env")
-	if err := os.WriteFile(env, []byte("QUARTERBACK_FROM_DOTENV=yes\n"), 0o600); err != nil {
+	if err := os.WriteFile(env, []byte("SIDEREAL_FROM_DOTENV=yes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dotenv := metadata.DotEnvVarName
 	t.Cleanup(func() { metadata.DotEnvVarName = dotenv })
-	metadata.DotEnvVarName = "QUARTERBACK_DOTENV"
-	t.Setenv("QUARTERBACK_DOTENV", env)
-	t.Setenv("QUARTERBACK_FROM_DOTENV", "")
-	if err := os.Unsetenv("QUARTERBACK_FROM_DOTENV"); err != nil {
+	metadata.DotEnvVarName = "SIDEREAL_DOTENV"
+	t.Setenv("SIDEREAL_DOTENV", env)
+	t.Setenv("SIDEREAL_FROM_DOTENV", "")
+	if err := os.Unsetenv("SIDEREAL_FROM_DOTENV"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,24 +62,24 @@ func TestSetup(t *testing.T) {
 		if c.stream == "file" && runtime.GOOS == "windows" {
 			continue // the log file stays open, and Windows would not remove the test's directory
 		}
-		t.Setenv("QUARTERBACK_LOG_LEVEL", c.level)
-		t.Setenv("QUARTERBACK_LOG_STREAM", c.stream)
+		t.Setenv("SIDEREAL_LOG_LEVEL", c.level)
+		t.Setenv("SIDEREAL_LOG_STREAM", c.stream)
 		setup()
 		ctx := context.Background()
 		if !slog.Default().Enabled(ctx, c.want) || c.want > slog.LevelDebug && slog.Default().Enabled(ctx, c.want-1) {
 			t.Errorf("%s: the logger is not at %v", c.level, c.want)
 		}
 	}
-	if os.Getenv("QUARTERBACK_FROM_DOTENV") != "yes" {
+	if os.Getenv("SIDEREAL_FROM_DOTENV") != "yes" {
 		t.Error("the .env file was not loaded")
 	}
-	if logs, _ := filepath.Glob("quarterback-*.log"); runtime.GOOS != "windows" && len(logs) != 1 {
+	if logs, _ := filepath.Glob("sidereal-*.log"); runtime.GOOS != "windows" && len(logs) != 1 {
 		t.Errorf("the log file: %v", logs)
 	}
 
 	// profiles: written by cleanup; a path that cannot be created is logged, not fatal
-	t.Setenv("QUARTERBACK_CPU_PROFILE", "cpu.prof")
-	t.Setenv("QUARTERBACK_MEM_PROFILE", "mem.prof")
+	t.Setenv("SIDEREAL_CPU_PROFILE", "cpu.prof")
+	t.Setenv("SIDEREAL_MEM_PROFILE", "mem.prof")
 	setup()
 	cleanup()
 	for _, f := range []string{"cpu.prof", "mem.prof"} {
@@ -88,8 +88,8 @@ func TestSetup(t *testing.T) {
 		}
 	}
 	cpuprof, memprof = nil, nil
-	t.Setenv("QUARTERBACK_CPU_PROFILE", filepath.Join("no", "such", "dir", "cpu.prof"))
-	t.Setenv("QUARTERBACK_MEM_PROFILE", filepath.Join("no", "such", "dir", "mem.prof"))
+	t.Setenv("SIDEREAL_CPU_PROFILE", filepath.Join("no", "such", "dir", "cpu.prof"))
+	t.Setenv("SIDEREAL_MEM_PROFILE", filepath.Join("no", "such", "dir", "mem.prof"))
 	setup()
 	if cpuprof != nil || memprof != nil {
 		t.Error("a profile was opened at a path that cannot exist")

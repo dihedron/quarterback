@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/quarterback/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/exitcode"
 )
 
 const src = `
 group("web", vars = {"env": "prod", "port": 80})
-host("web-01", address = "10.0.0.1", user = "qb", become = "sudo", groups = ["web"], vars = {"port": 8080})
+host("web-01", address = "10.0.0.1", user = "sr", become = "sudo", groups = ["web"], vars = {"port": 8080})
 host("db-01", port = 2222, vars = {"pw": secret("env:PW")})
 `
 
@@ -38,7 +38,7 @@ func TestShow(t *testing.T) {
 	}
 	want := `2 hosts, groups: web
 
-web-01 10.0.0.1 port 22 user qb become sudo groups web
+web-01 10.0.0.1 port 22 user sr become sudo groups web
   env  = "prod"  (group web)
   port = 8080  (host web-01)
 

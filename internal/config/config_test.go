@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 func load(t *testing.T, src string) (*Config, error) {
@@ -121,9 +121,9 @@ func TestLoad(t *testing.T) {
 	}
 	got := strings.Join(lines, "\n")
 	for _, want := range []string{
-		"forks=8 quarterback.yaml:4", "op_timeout=10m0s default", "ssh.user=no quarterback.yaml:7", "ssh.known_hosts=- default",
-		"plugins.cloud.token=env:TOKEN quarterback.yaml:12", "plugins.cloud.verify=true default", `plugins.cloud.labels={"a b": "1:30"} quarterback.yaml:13`,
-		"plugins.cloud.proxy.password=file:pw quarterback.yaml:15", "plugins.cloud.proxy.ports=[80, 443] quarterback.yaml:16", "sources.cloud.url=https://x quarterback.yaml:18",
+		"forks=8 sidereal.yaml:4", "op_timeout=10m0s default", "ssh.user=no sidereal.yaml:7", "ssh.known_hosts=- default",
+		"plugins.cloud.token=env:TOKEN sidereal.yaml:12", "plugins.cloud.verify=true default", `plugins.cloud.labels={"a b": "1:30"} sidereal.yaml:13`,
+		"plugins.cloud.proxy.password=file:pw sidereal.yaml:15", "plugins.cloud.proxy.ports=[80, 443] sidereal.yaml:16", "sources.cloud.url=https://x sidereal.yaml:18",
 	} {
 		if !strings.Contains(got+"\n", want+"\n") {
 			t.Errorf("no %q in\n%s", want, got)

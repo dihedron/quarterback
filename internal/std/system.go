@@ -10,42 +10,42 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/quarterback/pkg/sdk"
+	"github.com/dihedron/sidereal/pkg/sdk"
 )
 
 // ---- user ----
 
 type userIn struct {
-	Name       string     `quarterback:"name,required"`
-	State      string     `quarterback:"state,enum=present|absent,default=present"`
-	UID        *int       `quarterback:"uid"`
-	Group      string     `quarterback:"group" doc:"primary group, by name or number (default: the one the host chooses)"`
-	Groups     *[]string  `quarterback:"groups" doc:"supplementary groups, which must exist"`
-	Append     bool       `quarterback:"append" doc:"keep the other supplementary groups of the user"`
-	Shell      string     `quarterback:"shell"`
-	Home       sdk.Path   `quarterback:"home"`
-	Comment    string     `quarterback:"comment"`
-	Password   sdk.Secret `quarterback:"password_hash" doc:"the password as /etc/shadow has it, never in clear"`
-	System     bool       `quarterback:"system" doc:"make a system user"`
-	CreateHome bool       `quarterback:"create_home,default=true" doc:"make the home directory of a new user"`
-	RemoveHome bool       `quarterback:"remove_home" doc:"with state = \"absent\", remove the home directory too"`
+	Name       string     `sidereal:"name,required"`
+	State      string     `sidereal:"state,enum=present|absent,default=present"`
+	UID        *int       `sidereal:"uid"`
+	Group      string     `sidereal:"group" doc:"primary group, by name or number (default: the one the host chooses)"`
+	Groups     *[]string  `sidereal:"groups" doc:"supplementary groups, which must exist"`
+	Append     bool       `sidereal:"append" doc:"keep the other supplementary groups of the user"`
+	Shell      string     `sidereal:"shell"`
+	Home       sdk.Path   `sidereal:"home"`
+	Comment    string     `sidereal:"comment"`
+	Password   sdk.Secret `sidereal:"password_hash" doc:"the password as /etc/shadow has it, never in clear"`
+	System     bool       `sidereal:"system" doc:"make a system user"`
+	CreateHome bool       `sidereal:"create_home,default=true" doc:"make the home directory of a new user"`
+	RemoveHome bool       `sidereal:"remove_home" doc:"with state = \"absent\", remove the home directory too"`
 }
 
 type userOut struct {
-	UID  int    `quarterback:"uid,known_after_apply" doc:"-1 for a user that does not exist"`
-	GID  int    `quarterback:"gid,known_after_apply"`
-	Home string `quarterback:"home,known_after_apply"`
+	UID  int    `sidereal:"uid,known_after_apply" doc:"-1 for a user that does not exist"`
+	GID  int    `sidereal:"gid,known_after_apply"`
+	Home string `sidereal:"home,known_after_apply"`
 }
 
 type groupIn struct {
-	Name   string `quarterback:"name,required"`
-	State  string `quarterback:"state,enum=present|absent,default=present"`
-	GID    *int   `quarterback:"gid"`
-	System bool   `quarterback:"system" doc:"make a system group"`
+	Name   string `sidereal:"name,required"`
+	State  string `sidereal:"state,enum=present|absent,default=present"`
+	GID    *int   `sidereal:"gid"`
+	System bool   `sidereal:"system" doc:"make a system group"`
 }
 
 type groupOut struct {
-	GID int `quarterback:"gid,known_after_apply" doc:"-1 for a group that does not exist"`
+	GID int `sidereal:"gid,known_after_apply" doc:"-1 for a group that does not exist"`
 }
 
 var accountPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\$?$`)
@@ -139,15 +139,15 @@ func userScript(in userIn) (s sdk.Script, err error) {
 // ---- pkg ----
 
 type packageIn struct {
-	Name    string `quarterback:"name,required"`
-	State   string `quarterback:"state,enum=present|absent|latest,default=present"`
-	Version string `quarterback:"version" doc:"the version to have; \"1.2\" accepts any build of it, such as 1.2-3"`
-	Update  bool   `quarterback:"update_cache" doc:"refresh the lists of packages before a change"`
+	Name    string `sidereal:"name,required"`
+	State   string `sidereal:"state,enum=present|absent|latest,default=present"`
+	Version string `sidereal:"version" doc:"the version to have; \"1.2\" accepts any build of it, such as 1.2-3"`
+	Update  bool   `sidereal:"update_cache" doc:"refresh the lists of packages before a change"`
 }
 
 type packageOut struct {
-	Version string `quarterback:"version,known_after_apply" doc:"the version installed; empty if it is not"`
-	Manager string `quarterback:"manager"`
+	Version string `sidereal:"version,known_after_apply" doc:"the version installed; empty if it is not"`
+	Manager string `sidereal:"manager"`
 }
 
 var packagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~@-]*$`)
@@ -173,24 +173,24 @@ func pkgOps() []sdk.Operation {
 // ---- service ----
 
 type serviceIn struct {
-	Name    string `quarterback:"name,required"`
-	State   string `quarterback:"state,enum=unchanged|started|stopped,default=unchanged"`
-	Enabled *bool  `quarterback:"enabled" doc:"start it at boot (default: as it is)"`
-	Reload  bool   `quarterback:"daemon_reload" doc:"read the unit again if its file changed (systemd only)"`
+	Name    string `sidereal:"name,required"`
+	State   string `sidereal:"state,enum=unchanged|started|stopped,default=unchanged"`
+	Enabled *bool  `sidereal:"enabled" doc:"start it at boot (default: as it is)"`
+	Reload  bool   `sidereal:"daemon_reload" doc:"read the unit again if its file changed (systemd only)"`
 }
 
 type serviceOut struct {
-	Backend string `quarterback:"backend" doc:"systemd, openrc, sysv or runit"`
-	Active  bool   `quarterback:"active,known_after_apply"`
-	Enabled bool   `quarterback:"enabled,known_after_apply"`
+	Backend string `sidereal:"backend" doc:"systemd, openrc, sysv or runit"`
+	Active  bool   `sidereal:"active,known_after_apply"`
+	Enabled bool   `sidereal:"enabled,known_after_apply"`
 }
 
 type serviceDoIn struct {
-	Name string `quarterback:"name,required"`
+	Name string `sidereal:"name,required"`
 }
 
 type serviceDoOut struct {
-	Backend string `quarterback:"backend"`
+	Backend string `sidereal:"backend"`
 }
 
 var servicePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*$`)
@@ -241,15 +241,15 @@ func serviceOps() []sdk.Operation {
 type none struct{}
 
 type pingOut struct {
-	User      string `quarterback:"user" doc:"who the operations run as"`
-	LatencyMS int64  `quarterback:"latency_ms"`
+	User      string `sidereal:"user" doc:"who the operations run as"`
+	LatencyMS int64  `sidereal:"latency_ms"`
 }
 
 func connOps() []sdk.Operation {
 	return []sdk.Operation{
 		query("ping", "Prove that the host can be reached and runs scriptlets", func(ctx sdk.Ctx, h sdk.Host, _ none) (pingOut, error) {
 			start := time.Now()
-			o, err := do(ctx, h, sdk.Script{Name: "ping", Text: "qb_emit out user \"$(id -un)\"\n"})
+			o, err := do(ctx, h, sdk.Script{Name: "ping", Text: "sr_emit out user \"$(id -un)\"\n"})
 			if err != nil {
 				return pingOut{}, err
 			}
@@ -259,15 +259,15 @@ func connOps() []sdk.Operation {
 }
 
 type hostnameIn struct {
-	Name string `quarterback:"name,required"`
+	Name string `sidereal:"name,required"`
 }
 
 type rebootIn struct {
-	Timeout time.Duration `quarterback:"timeout,default=10m" doc:"how long the host may take to come back"`
+	Timeout time.Duration `sidereal:"timeout,default=10m" doc:"how long the host may take to come back"`
 }
 
 type rebootOut struct {
-	Seconds int `quarterback:"seconds" doc:"how long it took"`
+	Seconds int `sidereal:"seconds" doc:"how long it took"`
 }
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
@@ -332,62 +332,62 @@ func reboot(ctx sdk.Ctx, h sdk.Host, in rebootIn, _ sdk.Plan[rebootOut]) (reboot
 // ---- facts ----
 
 type gatherIn struct {
-	Subsets []string `quarterback:"subsets,required" doc:"os, hardware, net, mounts, packages, services"`
+	Subsets []string `sidereal:"subsets,required" doc:"os, hardware, net, mounts, packages, services"`
 }
 
 type factsOut struct {
-	OS       *osFacts          `quarterback:"os"`
-	Hardware *hardwareFacts    `quarterback:"hardware"`
-	Net      *netFacts         `quarterback:"net"`
-	Mounts   []mountFacts      `quarterback:"mounts"`
-	Packages map[string]string `quarterback:"packages" doc:"versions, by name"`
-	Services map[string]string `quarterback:"services" doc:"started or stopped, by name"`
+	OS       *osFacts          `sidereal:"os"`
+	Hardware *hardwareFacts    `sidereal:"hardware"`
+	Net      *netFacts         `sidereal:"net"`
+	Mounts   []mountFacts      `sidereal:"mounts"`
+	Packages map[string]string `sidereal:"packages" doc:"versions, by name"`
+	Services map[string]string `sidereal:"services" doc:"started or stopped, by name"`
 }
 
 type osFacts struct {
-	Family   string `quarterback:"family" doc:"debian, redhat, alpine, suse, arch, or the name of the kernel"`
-	ID       string `quarterback:"id" doc:"such as ubuntu"`
-	Version  string `quarterback:"version" doc:"such as 24.04"`
-	Name     string `quarterback:"name"`
-	Kernel   string `quarterback:"kernel"`
-	Release  string `quarterback:"release" doc:"of the kernel"`
-	Arch     string `quarterback:"arch"`
-	Hostname string `quarterback:"hostname"`
+	Family   string `sidereal:"family" doc:"debian, redhat, alpine, suse, arch, or the name of the kernel"`
+	ID       string `sidereal:"id" doc:"such as ubuntu"`
+	Version  string `sidereal:"version" doc:"such as 24.04"`
+	Name     string `sidereal:"name"`
+	Kernel   string `sidereal:"kernel"`
+	Release  string `sidereal:"release" doc:"of the kernel"`
+	Arch     string `sidereal:"arch"`
+	Hostname string `sidereal:"hostname"`
 }
 
 type hardwareFacts struct {
-	CPUs     int `quarterback:"cpus"`
-	MemoryMB int `quarterback:"memory_mb"`
+	CPUs     int `sidereal:"cpus"`
+	MemoryMB int `sidereal:"memory_mb"`
 }
 
 type netFacts struct {
-	FQDN      string         `quarterback:"fqdn"`
-	Addresses []addressFacts `quarterback:"addresses" doc:"without the loopback ones"`
+	FQDN      string         `sidereal:"fqdn"`
+	Addresses []addressFacts `sidereal:"addresses" doc:"without the loopback ones"`
 }
 
 type addressFacts struct {
-	Interface string `quarterback:"interface"`
-	Address   string `quarterback:"address"`
-	Prefix    int    `quarterback:"prefix" doc:"0 if the host does not say"`
-	Family    string `quarterback:"family" doc:"ipv4 or ipv6"`
+	Interface string `sidereal:"interface"`
+	Address   string `sidereal:"address"`
+	Prefix    int    `sidereal:"prefix" doc:"0 if the host does not say"`
+	Family    string `sidereal:"family" doc:"ipv4 or ipv6"`
 }
 
 type mountFacts struct {
-	Path        string `quarterback:"path"`
-	Device      string `quarterback:"device"`
-	Type        string `quarterback:"type"`
-	SizeKB      int64  `quarterback:"size_kb"`
-	AvailableKB int64  `quarterback:"available_kb"`
+	Path        string `sidereal:"path"`
+	Device      string `sidereal:"device"`
+	Type        string `sidereal:"type"`
+	SizeKB      int64  `sidereal:"size_kb"`
+	AvailableKB int64  `sidereal:"available_kb"`
 }
 
 type getentIn struct {
-	DB  string `quarterback:"db,required,enum=passwd|group|hosts|services|protocols"`
-	Key string `quarterback:"key,required"`
+	DB  string `sidereal:"db,required,enum=passwd|group|hosts|services|protocols"`
+	Key string `sidereal:"key,required"`
 }
 
 type getentOut struct {
-	Found  bool     `quarterback:"found"`
-	Fields []string `quarterback:"fields"`
+	Found  bool     `sidereal:"found"`
+	Fields []string `sidereal:"fields"`
 }
 
 var subsets = []string{"os", "hardware", "net", "mounts", "packages", "services"}

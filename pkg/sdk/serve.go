@@ -15,20 +15,20 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // Handshake is how the engine and a plugin recognise each other. The cookie
 // is not a secret: it keeps people from running a plugin by hand.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
-	MagicCookieKey:   "QUARTERBACK_PLUGIN",
+	MagicCookieKey:   "SIDEREAL_PLUGIN",
 	MagicCookieValue: "agentless",
 }
 
 const (
 	// PluginKey names the one go-plugin plugin a binary serves.
-	PluginKey = "quarterback"
+	PluginKey = "sidereal"
 	// MaxMessage caps one message of the protocol, such as a call with its
 	// arguments.
 	MaxMessage = 64 << 20

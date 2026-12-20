@@ -1,11 +1,11 @@
-// Package sdk is the Go SDK for quarterback plugins (spec §9). A plugin
+// Package sdk is the Go SDK for sidereal plugins (spec §9). A plugin
 // declares its operations as values whose inputs and outputs are structs; the
 // SDK derives the schemas from the struct tags, converts values and secrets,
 // and serves the protocol.
 //
 //	type PackageIn struct {
-//		Name  string `quarterback:"name,required" doc:"package to manage"`
-//		State string `quarterback:"state,enum=present|absent,default=present"`
+//		Name  string `sidereal:"name,required" doc:"package to manage"`
+//		State string `sidereal:"state,enum=present|absent,default=present"`
 //	}
 //
 //	func main() {
@@ -28,7 +28,7 @@ import (
 
 	"google.golang.org/grpc/status"
 
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // Plugin is what a plugin exports.

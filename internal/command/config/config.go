@@ -1,5 +1,5 @@
 // Package config is the config object of the command line (spec §13):
-// quarterback config show, the settings in force and where each comes from.
+// sidereal config show, the settings in force and where each comes from.
 package config
 
 import (
@@ -10,9 +10,9 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"github.com/dihedron/quarterback/internal/config"
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/plugin"
+	"github.com/dihedron/sidereal/internal/config"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/plugin"
 )
 
 // Stdout is where the commands print; tests replace it.

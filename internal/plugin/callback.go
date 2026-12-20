@@ -17,11 +17,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/inventory"
-	"github.com/dihedron/quarterback/internal/lang"
-	"github.com/dihedron/quarterback/internal/remote"
-	pluginv1 "github.com/dihedron/quarterback/pkg/plugin/v1"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/remote"
+	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
 // Transport acts on hosts for the plugins; remote.Pool is the one over SSH. become is the user to act as, empty for the login user.
@@ -209,7 +209,7 @@ func (c *callbacks) exec(ctx context.Context, g *grant, r *pluginv1.ExecRequest)
 	if interpreter == "" {
 		interpreter = "sh"
 	}
-	attrs := map[string]any{"script": r.GetName(), "script_sha256": hex.EncodeToString(sum[:]), "interpreter": interpreter, "qblib_sha256": remote.LibHash}
+	attrs := map[string]any{"script": r.GetName(), "script_sha256": hex.EncodeToString(sum[:]), "interpreter": interpreter, "srlib_sha256": remote.LibHash}
 	if err == nil {
 		attrs["exit_code"], attrs["truncated"] = resp.GetExitCode(), resp.GetTruncated()
 		attrs["stdout"], attrs["stderr"] = string(resp.GetStdout()), string(resp.GetStderr())

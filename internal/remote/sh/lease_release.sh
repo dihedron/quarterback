@@ -5,10 +5,10 @@ if [ -f "$dir/holder" ]; then
 	IFS=' ' read -r expires run _ <"$dir/holder" || :
 	if [ "$run" = "$1" ] && [ "$expires" -gt "$(date +%s)" ]; then
 		# in one step, so that nobody sees half of it
-		mv -- "$dir" "$dir.$QB_NONCE"
+		mv -- "$dir" "$dir.$SR_NONCE"
 		# somebody who still wants it may be writing in there
 		for _ in 1 2 3 4 5; do
-			! rm -rf -- "$dir.$QB_NONCE" 2>/dev/null || break
+			! rm -rf -- "$dir.$SR_NONCE" 2>/dev/null || break
 		done
 	fi
 fi

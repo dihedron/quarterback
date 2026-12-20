@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/quarterback/internal/event"
-	"github.com/dihedron/quarterback/internal/exitcode"
-	"github.com/dihedron/quarterback/internal/output"
-	rec "github.com/dihedron/quarterback/internal/record"
-	"github.com/dihedron/quarterback/internal/redact"
+	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidereal/internal/output"
+	rec "github.com/dihedron/sidereal/internal/record"
+	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/jessevdk/go-flags"
 )
 
