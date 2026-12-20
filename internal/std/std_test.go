@@ -442,6 +442,49 @@ func (r racing) Exec(ctx context.Context, h *inventory.Host, user string, q *plu
 	return r.Shell.Exec(ctx, h, user, q)
 }
 
+// swapToSymlink replaces path with a symlink to target right before file_set
+// runs, simulating a local user racing between file_stat and file_set.
+type swapToSymlink struct {
+	sdktest.Shell
+	path, target string
+}
+
+func (s swapToSymlink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_set" {
+		_ = os.RemoveAll(s.path)
+		if err := os.Symlink(s.target, s.path); err != nil {
+			return nil, err
+		}
+	}
+	return s.Shell.Exec(ctx, h, user, q)
+}
+
+func TestFileSetRefusesSymlinkRace(t *testing.T) {
+	b := newBench(t)
+	victim := b.work + "/victim"
+	b.write("victim", "secret")
+	if err := os.Chmod(victim, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.write("managed", "hello")
+	if _, err := b.play(swapToSymlink{path: b.work + "/managed", target: victim}, fmt.Sprintf(`file.attrs(h, path = %q, mode = "0644")`, b.work+"/managed")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("file.attrs on raced symlink: %v", err)
+	}
+	if fi, err := os.Stat(victim); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("victim mode changed: %v, %v", fi, err)
+	}
+	victimDir := b.work + "/vdir"
+	if err := os.Mkdir(victimDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.play(swapToSymlink{path: b.work + "/newdir", target: victimDir}, fmt.Sprintf(`file.directory(h, path = %q, mode = "0755")`, b.work+"/newdir")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("file.directory on raced symlink: %v", err)
+	}
+	if fi, err := os.Stat(victimDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("victimDir mode changed: %v, %v", fi, err)
+	}
+}
+
 func TestConcurrentModification(t *testing.T) {
 	b := newBench(t)
 	for _, call := range []string{

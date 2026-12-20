@@ -5,16 +5,25 @@ shift 2
 
 # own MODE OWNER: the mode comes last, because chown clears setuid bits.
 own() {
+	if [ -L "$path" ]; then
+		sr_fail "$path is a symbolic link" precondition
+	fi
 	if [ -n "$2" ]; then
-		chown -- "$2" "$path" || sr_fail "cannot give $path to $2"
+		chown -h -- "$2" "$path" || sr_fail "cannot give $path to $2"
 	fi
 	if [ -n "$1" ]; then
+		if [ -L "$path" ]; then
+			sr_fail "$path is a symbolic link" precondition
+		fi
 		chmod -- "$1" "$path" || sr_fail "cannot change the mode of $path"
 	fi
 }
 
 case $action in
 directory) # MODE OWNER PARENTS
+	if [ -L "$path" ]; then
+		sr_fail "$path is a symbolic link" precondition
+	fi
 	if [ ! -d "$path" ]; then
 		if [ "$3" = 1 ]; then
 			mkdir -p -- "$path" || sr_fail "cannot make $path"
