@@ -63,6 +63,6 @@ It leaves the same things to people as the Ubuntu play, and lists services that 
 
 ## What it taught about sidereal
 
-Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new.
+Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new. Long scripts in Starlark strings were easy to escape wrongly; they are files now.
 
-Missing, as on Ubuntu: `service.service` cannot mask a unit (B-21), and long scripts in Starlark strings are easy to escape wrongly (B-22).
+Missing, as on Ubuntu: `service.service` cannot mask a unit (B-21).

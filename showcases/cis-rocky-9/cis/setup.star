@@ -39,11 +39,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        check = """
-for m; do
-	if grep -q "^$(printf %s "$m" | tr - _) .* 0 - " /proc/modules; then exit 1; fi
-done""",
-        script = 'for m; do modprobe -r "$m" || :; done',
+        src = "cis/setup_modules.sh",
         args = names,
         _become = True,
         _name = "unload " + title + " modules",
@@ -105,20 +101,7 @@ def bootloader(h, p):
         return []
     changed = cmd.ensure(
         h,
-        check = r"""
-for k in $(grubby --info=ALL | sed -n 's/^kernel="\(.*\)"/\1/p'); do
-	for arg; do
-		grubby --info="$k" | grep '^args=' | grep -qF -- "$arg"
-	done
-done
-for arg; do grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub | grep -qF -- "$arg"; done""",
-        script = r"""
-grubby --update-kernel=ALL --args="$*"
-grep -q '^GRUB_CMDLINE_LINUX=' /etc/default/grub || echo 'GRUB_CMDLINE_LINUX=""' >>/etc/default/grub
-for arg; do
-	grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub | grep -qF -- "$arg" ||
-		sed -i "s/^\(GRUB_CMDLINE_LINUX=\"[^\"]*\)\"/\1 $arg\"/" /etc/default/grub
-done""",
+        src = "cis/setup_bootloader.sh",
         args = ["audit=1", "audit_backlog_limit=8192"],
         _become = True,
         _name = "kernel command line",

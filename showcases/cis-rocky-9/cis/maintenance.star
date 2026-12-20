@@ -18,23 +18,6 @@ FILES = {
 
 PARTITIONS = ["/home", "/var", "/var/tmp", "/var/log", "/var/log/audit"]
 
-# Prints one line for each finding. It only looks: a wrong guess about an owner
-# or a UID does more harm than the finding.
-FINDINGS = """
-findmnt -rno TARGET -t ext4,xfs,btrfs | while read -r fs; do
-	find "$fs" -xdev -type f -perm -0002 -printf 'world-writable file: %p\\n'
-	find "$fs" -xdev -type d -perm -0002 ! -perm -1000 -printf 'world-writable directory without sticky bit: %p\\n'
-	find "$fs" -xdev \\( -nouser -o -nogroup \\) -printf 'no owner or group: %p\\n'
-done
-awk -F: '$3 == 0 && $1 != "root" { print "UID 0: " $1 }' /etc/passwd
-awk -F: '$2 == "" { print "no password needed: " $1 }' /etc/shadow
-cut -d : -f 3 /etc/passwd | sort | uniq -d | sed 's/^/UID used twice: /'
-cut -d : -f 1 /etc/passwd | sort | uniq -d | sed 's/^/user name used twice: /'
-cut -d : -f 3 /etc/group | sort | uniq -d | sed 's/^/GID used twice: /'
-grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d | sed 's/^/sudo without a password (5.2.4): /'
-ps -eZ | awk '$1 ~ /:unconfined_service_t:/ { print "service without a policy of its own (1.3.1.6): " $NF }'
-"""
-
 def maintenance(h):
     for path, (mode, group) in FILES.items():
         if file.stat(h, path = path, _become = True).out.exists:
@@ -43,11 +26,7 @@ def maintenance(h):
     # 7.2.10: nobody else writes or reads the dot files of a user
     cmd.ensure(
         h,
-        check = '[ -z "$(awk -F: \'$3 >= 1000 && $3 < 65534 { print $6 }\' /etc/passwd | while read -r d; do find "$d" -maxdepth 1 -type f -name ".*" -perm /0137; done)" ]',
-        script = """
-awk -F: '$3 >= 1000 && $3 < 65534 { print $6 }' /etc/passwd | while read -r d; do
-	find "$d" -maxdepth 1 -type f -name '.*' -exec chmod u-x,g-wx,o-rwx {} +
-done""",
+        src = "cis/maintenance_dotfiles.sh",
         _become = True,
         _name = "modes of the dot files",
     )
@@ -59,4 +38,4 @@ def findings(h, p, mounted):
         left.append("no boot loader password (1.4.1): set grub_password_hash")
     if not p.root_password_hash:
         left.append("no password for root (5.4.2.4), if it has none yet: set root_password_hash")
-    return left + cmd.query(h, script = FINDINGS, _become = True, _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()
+    return left + cmd.query(h, src = "cis/maintenance_findings.sh", _become = True, _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()

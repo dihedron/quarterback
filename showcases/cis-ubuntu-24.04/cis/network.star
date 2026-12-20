@@ -58,17 +58,6 @@ table inet filter {
 }
 """
 
-# others FILE: the files that set a parameter of FILE too. ufw writes net/ipv4.
-OTHERS = """
-keys() { sed -n 's/ = .*//p' "$1" | sed 's/[.]/[.\\/]/g'; }
-others() {
-	for f in /etc/sysctl.conf /etc/sysctl.d/*.conf /etc/ufw/sysctl.conf; do
-		[ -f "$f" ] && [ ! -L "$f" ] && [ "$f" != "$1" ] || continue
-		if keys "$1" | sed 's/.*/^[[:space:]]*&[[:space:]]*=/' | grep -qEf - "$f"; then echo "$f"; fi
-	done
-}
-"""
-
 def sysctl(h, p):
     values = dict(SYSCTL)
     for scope in ["all", "default"]:
@@ -85,24 +74,14 @@ def sysctl(h, p):
     put(h, path, conf("kernel parameters", settings(values, " = ")))
     cmd.ensure(
         h,
-        check = OTHERS + 'if others "$@" | grep -q .; then exit 1; fi',
-        script = OTHERS + """
-others "$@" | while read -r f; do
-	for key in $(keys "$1"); do
-		sed -i -E "s|^([[:space:]]*$key[[:space:]]*=)|# cis: \\1|" "$f"
-	done
-done""",
+        src = "cis/network_sysctl.sh",
         args = [path],
         _become = True,
         _name = "kernel parameters set elsewhere",
     )
     cmd.ensure(
         h,
-        check = """
-grep -v '^#' "$1" | while read -r key _ value; do
-	[ "$(sysctl -n "$key")" = "$value" ] || exit 1
-done""",
-        script = 'sysctl -q -p "$1"',
+        src = "cis/network_sysctl_load.sh",
         args = [path],
         _become = True,
         _name = "load kernel parameters",

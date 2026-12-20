@@ -31,7 +31,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 | `command` | `cmd.run(h, argv=)` | argv list, no shell parsing; `idempotent: false` |
 | `shell` | `cmd.sh(h, script=)` | Runs under `sh`; `interpreter="bash"` when needed |
 | `raw` | `cmd.raw(h, line=)` | Skips srlib entirely; for hosts whose `/bin/sh` is broken or missing |
-| `script` | `cmd.script(h, src=)` | Local file streamed on stdin, never copied to disk |
+| `script` | `cmd.sh(h, src=)` | Local file streamed on stdin, never copied to disk |
 | `copy` | `file.copy(h, src=, dest=)` / `file.content(h, path=, data=)` | Checksum compare before transfer |
 | `file` | `file.directory`, `file.link`, `file.absent`, `file.attrs` | One op per state instead of a `state=` switch |
 | `fetch` | `file.fetch(h, path=, dest=)` | Writes on the controller under the run directory by default |

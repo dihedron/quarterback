@@ -317,7 +317,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 | Namespace | Operations | Needs on the target, beyond the required tools |
 | --- | --- | --- |
-| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `script` (a script file of the project, never copied to disk), `raw` (a command line for the login shell, without `srlib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent) | none |
+| `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `raw` (a command line for the login shell, without `srlib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent); `sh`, `query` and `ensure` take the script as text or as a file of the project | none |
 | `file` | `content`, `copy`, `directory`, `link`, `absent`, `attrs`, `stat`, `read`, `fetch`, `find`, `line`, `block`, `replace`, `tempdir`, `download`, `unpack` | a checksum tool; `tar` or `unzip`, and the decompressor, for `unpack` |
 | `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
 | `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
@@ -332,6 +332,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidereal operation show file.content` prints the arguments of one. What holds for all of them:
 
 - **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself.
+- **Scripts.** `cmd.sh`, `cmd.query` and `cmd.ensure` take a script as text, or with `src` as a file of the project, which is streamed and never copied to the disk of the host. A script of more than one line, or with a backslash, belongs in a file: it gets syntax highlighting and `shellcheck`, and no second level of escapes. Its name starts with the one of the program that uses it: `cis/setup_apparmor.sh` for `cis/setup.star`. A file for `cmd.ensure` defines two functions, `check` and `apply`, and whatever they share; both get the same arguments. The engine calls `check`, then `apply` if it fails, then `check` again; a file without both is refused with `invalid_argument` before anything runs. Values reach a script as arguments only: a script is not a template. Events and errors name the file, and `play lint` reports a file that is not there.
 - **Attributes.** `mode` is a string of octal digits. A mode, an owner or a group that is not given stays as it is; new files get 0644 and new directories 0755.
 - **Edits happen on the controller.** `file.line`, `file.block` and `file.replace` read the file, change its text here and write it back with the checksum of what they read. If the file is another one by then, they fail with `kind = "concurrent_modification"` and write nothing. `file.content` does the same, and takes an `if_sha256=` of the program’s own. Expressions are RE2. An expression of `file.replace` that matches its own replacement is refused, because every run would change the file again.
 - **Downloads are checked.** `file.download` needs `sha256=`, or an explicit `insecure = True`. With `via = "controller"`, the default, the controller downloads and sends on, so the host needs no network access; with `via = "target"` the host downloads by itself.
@@ -869,7 +870,7 @@ Commands follow `sidereal <object> <verb>`. The object that runs a program is a 
 | --- | --- |
 | `sidereal play run site.star[:entry] -p key=val --limit expr [--check]` | Run a play |
 | `sidereal play check site.star ...` | Same as `play run --check`: predict changes, make none |
-| `sidereal play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined |
+| `sidereal play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
 | `sidereal play test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
 | `sidereal play resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
 | `sidereal inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
