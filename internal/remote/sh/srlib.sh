@@ -116,6 +116,46 @@ sr_mktemp() {
 	return 1
 }
 
+# Check parents from the root down, before creating anything below them.
+# A sticky /tmp protects a root-owned child, but is not itself a private parent.
+sr_trusted_parent() {
+	sr__uid=$(id -u) || sr_fail "cannot determine user"
+	[ "$sr__uid" = 0 ] || return 0
+	case $1 in
+	/*) sr__rest=${1#/} ;;
+	*) sr_fail "expected an absolute path" precondition ;;
+	esac
+	sr__dir=
+	while [ "${sr__rest#*/}" != "$sr__rest" ]; do
+		sr__part=${sr__rest%%/*}
+		sr__rest=${sr__rest#*/}
+		case $sr__part in
+		'' | .) continue ;;
+		..) sr_fail "untrusted directory in $1" precondition ;;
+		esac
+		sr__dir=$sr__dir/$sr__part
+		[ ! -L "$sr__dir" ] || sr_fail "untrusted directory $sr__dir" precondition
+		[ -e "$sr__dir" ] || continue
+		sr__info=$(sr_stat "$sr__dir") || sr_fail "cannot inspect $sr__dir"
+		sr__mode=${sr__info%% *}
+		sr__owner=${sr__info#* }
+		[ "${sr__owner%% *}" = 0 ] || sr_fail "untrusted directory $sr__dir" precondition
+		case $sr__mode in
+		'' | *[!0-7]*) sr_fail "cannot inspect $sr__dir" ;;
+		esac
+		if [ "$((0$sr__mode & 022))" != 0 ]; then
+			case "$sr__dir:$sr__mode:$sr__rest" in
+			/tmp:1???:?*/*)
+				sr__child=${sr__rest%%/*}
+				[ -n "$sr__child" ] && [ "$sr__child" != . ] && [ -d "/tmp/$sr__child" ] ||
+					sr_fail "untrusted directory $sr__dir" precondition
+				;;
+			*) sr_fail "untrusted directory $sr__dir" precondition ;;
+			esac
+		fi
+	done
+}
+
 # sr_dirname PATH prints the directory a file is in.
 sr_dirname() {
 	case $1 in
@@ -151,6 +191,7 @@ sr_replace() {
 # input; readers see the old content or the new one. With a checksum, what
 # arrived must match it.
 sr_write_atomic() {
+	sr_trusted_parent "$1"
 	if [ -d "$1" ]; then
 		sr_fail "$1 is a directory" precondition
 	fi

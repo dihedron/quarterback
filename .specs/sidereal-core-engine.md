@@ -671,6 +671,7 @@ Before its first operation on a host, a run takes a lease there, so that two con
 
 | Threat | Mitigation | Residual risk |
 | --- | --- | --- |
+| Another account controls a directory used by a root file operation | For content, uploads and attribute changes, require root-owned parents without group or other write access. Reject symlink parents. Allow root-owned sticky /tmp only above a private directory. Use the directory owner's identity for shared trees. | POSIX path checks assume trusted root, mount namespace and filesystem. Extraction requires a trusted archive and trusted destination tree, including existing children. |
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |

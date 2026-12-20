@@ -5,6 +5,7 @@ shift 2
 
 # own MODE OWNER: the mode comes last, because chown clears setuid bits.
 own() {
+	sr_trusted_parent "$path"
 	if [ -L "$path" ]; then
 		sr_fail "$path is a symbolic link" precondition
 	fi
@@ -21,6 +22,7 @@ own() {
 
 case $action in
 directory) # MODE OWNER PARENTS
+	sr_trusted_parent "$path"
 	if [ -L "$path" ]; then
 		sr_fail "$path is a symbolic link" precondition
 	fi

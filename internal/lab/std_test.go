@@ -87,6 +87,20 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 	t.Helper()
 	const sum = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7" // of "data"
 	in("mkdir /w")
+	in("mkdir /w/shared && touch /w/shared/item && chmod 600 /w/shared/item && chown nobody /w/shared && ln -s /w/shared /w/alias")
+	for _, expr := range []string{
+		`file.attrs(h, path = "/w/shared/item", mode = "0644")`,
+		`file.content(h, path = "/w/alias/new", data = "hello")`,
+		`file.copy(h, src = "hash", dest = "/w/shared/copy")`,
+		`file.unpack(h, src = "a.tar.gz", dest = "/w/shared", creates = "/w/shared/bin/app", strip = 1)`,
+	} {
+		if _, err := evaluate(t, f.std, target, f.root, expr); err == nil || !strings.Contains(err.Error(), "untrusted directory") {
+			t.Errorf("%s: expected untrusted directory, got %v", expr, err)
+		}
+	}
+	if in(`[ "$(stat -c %a /w/shared/item)" = 600 ] && [ "$(ls -A /w/shared)" = item ] && echo ok`) != "ok" {
+		t.Error("unexpected change in shared directory")
+	}
 	// some images have it
 	if _, err := evaluate(t, f.std, target, f.root, `pkg.package(h, name = "rsync", state = "absent")`); err != nil {
 		t.Fatal(err)

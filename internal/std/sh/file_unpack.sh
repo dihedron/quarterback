@@ -1,5 +1,6 @@
 # file_unpack: ARCHIVE DEST FORMAT STRIP. The archive is a copy: it is removed.
 archive=$1 dest=$2 format=$3 strip=$4
+sr_trusted_parent "$dest/."
 work=
 trap 'rm -rf -- "$archive" "$work"' EXIT
 need() { sr_have "$1" || sr_missing "$1"; }
