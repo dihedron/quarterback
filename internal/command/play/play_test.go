@@ -115,6 +115,50 @@ func TestRunOK(t *testing.T) {
 	}
 }
 
+func TestSnapshotRedactsSecrets(t *testing.T) {
+	fs := files()
+	fs["inventory.star"] = `
+host("web-01", vars = {
+    "db_password": "plain-password-123",
+    "ref_password": secret("env:PW"),
+    "nested": {"api_token": "tok-secret-456", "ok": "visible"},
+})
+`
+	fs["site.star"] = `
+PARAMS = params(api_token = param.string(), env = param.string())
+def main(ctx):
+    return ctx.params.env
+`
+	dir := project(t, fs)
+	capture(t)
+	c := newRun(dir, filepath.Join(dir, "site.star"), "api_token=ghp_supersecret", "env=prod")
+	if err := c.Execute(nil); err != nil {
+		t.Fatal(err)
+	}
+	s := onlyRun(t, dir)
+	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "inventory.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invText := string(invBytes)
+	for _, leaked := range []string{"plain-password-123", "tok-secret-456"} {
+		if strings.Contains(invText, leaked) {
+			t.Errorf("inventory.json leaked %q:\n%s", leaked, invText)
+		}
+	}
+	if !strings.Contains(invText, `"env:PW"`) || !strings.Contains(invText, `"visible"`) {
+		t.Errorf("inventory.json lost non-secret fields:\n%s", invText)
+	}
+	paramBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paramText := string(paramBytes)
+	if strings.Contains(paramText, "ghp_supersecret") || !strings.Contains(paramText, `"api_token": "***"`) {
+		t.Errorf("params.json not redacted:\n%s", paramText)
+	}
+}
+
 func TestRunExitCodes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		target string

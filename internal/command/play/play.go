@@ -236,7 +236,7 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 		return exitcode.Usage, nil, err
 	}
 	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
-	if err := snapshot(rec, inv, params, plugins.Info()); err != nil {
+	if err := snapshot(rec, red, inv, params, plugins.Info()); err != nil {
 		return exitcode.Usage, nil, err
 	}
 	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
@@ -276,9 +276,20 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 	}
 }
 
-// snapshot keeps the inventory, the parameters and the plugins in the run record.
-func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
-	for name, v := range map[string]any{"inventory.json": inv.Describe(), "params.json": params, "plugins.json": plugins} {
+// snapshot keeps the redacted inventory, parameters and plugins in the run record.
+func snapshot(rec *record.Writer, red *redact.Redactor, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
+	cleanParams := make(map[string]string, len(params))
+	for k, v := range params {
+		cleanParams[k] = red.Field(k, v)
+	}
+	hosts := inv.Describe()
+	for i := range hosts {
+		for k, v := range hosts[i].Vars {
+			v.Value = redactValue(red, k, v.Value)
+			hosts[i].Vars[k] = v
+		}
+	}
+	for name, v := range map[string]any{"inventory.json": hosts, "params.json": cleanParams, "plugins.json": plugins} {
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
@@ -288,6 +299,33 @@ func snapshot(rec *record.Writer, inv *inventory.Inventory, params map[string]st
 		}
 	}
 	return nil
+}
+
+func redactValue(red *redact.Redactor, key string, v any) any {
+	if _, isRef := v.(secret.Ref); isRef {
+		return v
+	}
+	if red.Sensitive(key) {
+		return redact.Mask
+	}
+	switch x := v.(type) {
+	case string:
+		return red.String(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = redactValue(red, key, e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = redactValue(red, k, e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func version() string {
