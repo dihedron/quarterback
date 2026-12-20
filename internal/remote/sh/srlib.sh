@@ -9,8 +9,13 @@
 
 sr_have() { command -v "$1" >/dev/null 2>&1; }
 
-# sr__rec TYPE KEY VALUE: the length is in bytes, because LC_ALL is C.
-sr__rec() { printf '@@SR:%s %s %s %d\n%s\n' "$SR_NONCE" "$1" "$2" "${#3}" "$3" >&3; }
+# sr__rec TYPE KEY VALUE: the length is in bytes, even if the scriptlet changed LC_ALL.
+sr__rec() {
+	sr__lc=${LC_ALL-}
+	LC_ALL=C
+	printf '@@SR:%s %s %s %d\n%s\n' "$SR_NONCE" "$1" "$2" "${#3}" "$3" >&3
+	if [ -n "$sr__lc" ]; then LC_ALL=$sr__lc; else unset LC_ALL; fi
+}
 
 # sr_emit out KEY VALUE reports a result.
 sr_emit() { sr__rec "$1" "$2" "$3"; }

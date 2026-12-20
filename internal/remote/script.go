@@ -91,13 +91,13 @@ func assemble(r request) (*assembled, error) {
 	nonce := strings.ToLower(rand.Text())
 	var b strings.Builder
 	fmt.Fprintf(&b, "set -eu\numask 022\nLC_ALL=C PATH=%s\nexport LC_ALL PATH\nSR_NONCE=%s\n", path, nonce)
+	b.WriteString(script("srlib"))
 	for _, k := range slices.Sorted(maps.Keys(r.env)) {
-		if !envPattern.MatchString(k) || k == "SR_NONCE" {
+		if !envPattern.MatchString(k) || k == "SR_NONCE" || k == "IFS" {
 			return nil, fmt.Errorf("invalid environment variable name %q", k)
 		}
 		fmt.Fprintf(&b, "export %s=%s\n", k, quote(r.env[k]))
 	}
-	b.WriteString(script("srlib"))
 	b.WriteString("set --")
 	for _, a := range r.args {
 		b.WriteString(" " + quote(a))

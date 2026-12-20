@@ -325,6 +325,7 @@ func TestAssembleRefuses(t *testing.T) {
 	for want, r := range map[string]request{
 		"interpreter \"perl\"":     {interpreter: "perl"},
 		"variable name":            {env: map[string]string{"A-B": ""}},
+		"IFS":                      {env: map[string]string{"IFS": "/"}},
 		"NUL":                      {args: []string{"\x00"}},
 		"doas cannot take":         {become: become{Method: "doas", User: "a", Password: []byte("x")}},
 		"password cannot be typed": {become: become{Method: "sudo", User: "a", Password: []byte("x\ny")}},
@@ -359,6 +360,14 @@ func TestFeaturesAndBash(t *testing.T) {
 		r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Interpreter: "bash", Script: `a=(1 2); echo "${a[1]}"`})
 		if err != nil || string(r.GetStdout()) != "2\n" {
 			t.Errorf("%v, %v", r, err)
+		}
+		// UTF-8 LC_ALL from caller env must not break byte-length record framing
+		r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{
+			Interpreter: "bash", Env: map[string]string{"LC_ALL": "C.UTF-8"},
+			Script: `sr_emit out word "café"; printf '%s' "$LC_ALL"`,
+		})
+		if err != nil || len(r.GetRecords()) != 1 || string(r.GetRecords()[0].GetValue()) != "café" || string(r.GetStdout()) != "C.UTF-8" {
+			t.Errorf("bash UTF-8 LC_ALL: %v, %v", r, err)
 		}
 	}
 	// no noise is dropped from a raw command, and it has no library
