@@ -376,6 +376,41 @@ func TestUnpack(t *testing.T) {
 	}
 }
 
+// plantTarLink creates a symlink at <archive>.tar -> victim right before
+// file_unpack runs, simulating a local user racing the decompression step.
+type plantTarLink struct {
+	sdktest.Shell
+	victim string
+}
+
+func (p plantTarLink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_unpack" && len(q.GetArgs()) > 0 {
+		if err := os.Symlink(p.victim, q.GetArgs()[0]+".tar"); err != nil {
+			return nil, err
+		}
+	}
+	return p.Shell.Exec(ctx, h, user, q)
+}
+
+func TestUnpackIgnoresArchiveTarSymlink(t *testing.T) {
+	b := newBench(t)
+	var tarball bytes.Buffer
+	gz := gzip.NewWriter(&tarball)
+	w := tar.NewWriter(gz)
+	_ = w.WriteHeader(&tar.Header{Name: "app/ok", Mode: 0o644, Size: 2})
+	_, _ = io.WriteString(w, "hi")
+	_, _ = w.Close(), gz.Close()
+	if err := os.WriteFile(filepath.Join(b.env.Root, "a.tar.gz"), tarball.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.write("victim", "keep")
+	if _, err := b.play(plantTarLink{victim: b.work + "/victim"}, fmt.Sprintf(`file.unpack(h, src = "a.tar.gz", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app/ok")); err != nil {
+		t.Fatal(err)
+	}
+	b.has("victim", "keep")
+	b.has("out/app/ok", "hi")
+}
+
 func TestEdit(t *testing.T) {
 	b := newBench(t)
 	b.write("c", "Port 22\n#PermitRootLogin yes\nEnd")
