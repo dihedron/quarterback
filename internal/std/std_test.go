@@ -382,11 +382,12 @@ func TestUnpack(t *testing.T) {
 		b.twice(`file.unpack(h, src = "a.zip", dest = "W/z", creates = "W/z/z/app")`)
 		b.has("z/z/app", "zip")
 	}
-	b.want(`["error", "precondition", "invalid_argument", "invalid_argument", "local_file"]`,
+	b.want(`["error", "precondition", "invalid_argument", "invalid_argument", "invalid_argument", "local_file"]`,
 		`kind(file.unpack, h, src = "bad.tgz", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.tar.gz", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.rar", dest = W + "/opt", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "a.zip", dest = W + "/opt", creates = W + "/opt/x", strip = 1)`,
+		`kind(file.unpack, h, src = "a.zip", dest = "-x", creates = W + "/opt/x")`,
 		`kind(file.unpack, h, src = "none.tar", dest = W + "/opt", creates = W + "/opt/x")`)
 	if left, _ := filepath.Glob(b.work + "/opt/.sr*"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)

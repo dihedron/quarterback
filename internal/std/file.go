@@ -646,6 +646,9 @@ var formats = []struct {
 }
 
 func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOut], _ func(*pathOut) error, err error) {
+	if err := absolute(in.Dest); err != nil {
+		return p, nil, err
+	}
 	p.Out.Path = string(in.Dest)
 	format, tools := "", []string(nil)
 	for _, f := range formats {
