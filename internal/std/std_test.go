@@ -339,6 +339,23 @@ func TestTempdir(t *testing.T) {
 		t.Errorf("%s: %v", dirs[3], err)
 	}
 	_ = os.Remove(dirs[3])
+	for _, bad := range []string{"/tmp/.sr.x/../../etc", "/tmp/.sr.x/sub", "/tmp/.sr.", "/etc/.sr.abc"} {
+		if _, err := b.play(fakeTempdir{path: bad}, `file.tempdir(h)`); err == nil || !strings.Contains(err.Error(), "cannot make a directory") {
+			t.Errorf("tempdir %q: got %v, want rejection", bad, err)
+		}
+	}
+}
+
+type fakeTempdir struct {
+	sdktest.Shell
+	path string
+}
+
+func (f fakeTempdir) Exec(_ context.Context, _ *inventory.Host, _ string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if q.GetName() == "file_tempdir" {
+		return &pluginv1.ExecResponse{Records: []*pluginv1.Record{{Type: "out", Key: "path", Value: []byte(f.path)}}}, nil
+	}
+	return nil, fmt.Errorf("unexpected exec %s", q.GetName())
 }
 
 func TestUnpack(t *testing.T) {

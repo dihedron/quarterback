@@ -614,13 +614,18 @@ func fileTempdir(ctx sdk.Ctx, h sdk.Host, in tempdirIn, _ sdk.Plan[pathOut]) (pa
 		return pathOut{}, err
 	}
 	dir := o.Get("path")
-	if !strings.HasPrefix(dir, "/tmp/.sr.") {
+	if !safeTempDir(dir) {
 		return pathOut{}, fmt.Errorf("cannot make a directory in /tmp: %q", dir)
 	}
 	if !in.Keep {
 		err = h.AtEnd(ctx, sdk.Script{Name: "file_set", Text: text("file_set"), Args: []string{"absent", dir, "1"}})
 	}
 	return pathOut{Path: dir}, err
+}
+
+func safeTempDir(dir string) bool {
+	base := path.Base(dir)
+	return path.Clean(dir) == dir && path.Dir(dir) == "/tmp" && strings.HasPrefix(base, ".sr.") && len(base) > len(".sr.")
 }
 
 type unpackIn struct {
