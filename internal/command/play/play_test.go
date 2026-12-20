@@ -220,7 +220,7 @@ def main(ctx):
         cmd.sh(h, src = "there.sh")
         cmd.ensure(h, src = "lost.sh")
         file.copy(h, src = "gone", dest = "/tmp/x")
-        cmd.sh(h, src = "/not/of/the/project")
+        cmd.sh(h, src = "` + filepath.ToSlash(filepath.Join(t.TempDir(), "outside.sh")) + `")
         cmd.sh(h, src = h.name + ".sh")
 `
 	fs["there.sh"] = "true\n"
