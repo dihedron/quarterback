@@ -74,7 +74,7 @@ address() { printf '%s.%s' "${LAB_SUBNET%.*}" "$(spec "$1" | sed 's/.*@//')"; }
 # lxc: the snap's command, or the program inside the snap where snaps cannot
 # start (a session without capabilities). Never reads standard input unless
 # LAB_STDIN is set: some commands take YAML from it.
-LXC=(lxc)
+LXC=(command lxc) # not the function below
 find_lxc() {
 	command lxc query /1.0 >/dev/null 2>&1 </dev/null && return
 	[[ -x /snap/lxd/current/bin/lxc ]] || return 0
