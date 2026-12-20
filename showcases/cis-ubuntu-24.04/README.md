@@ -79,7 +79,7 @@ It sets up nftables and removes ufw: CIS wants one of them, and the profile that
 
 ## What it taught about sidereal
 
-Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes.
+Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes. Both, and `cmd.sh`, also take a file of the project: the longer scripts of this play are next to the program that uses them (`cis/setup_apparmor.sh` for `cis/setup.star`).
 
 Still missing, in the backlog:
 
@@ -87,4 +87,3 @@ Still missing, in the backlog:
 - A file that can lock people out (sudoers, sshd, nftables) is checked after it is written. It should be checked before it takes the place of the old one (B-19).
 - A secret cannot be part of a text, so the hash for GRUB is a plain parameter (B-20).
 - `service.service` cannot mask a unit, `pkg.package` takes one package at a time, and `facts.gather` gives no mount options (B-21).
-- `cmd.query` and `cmd.ensure` take a script as text only. Longer ones belong in a file of the project, as for `cmd.script` (B-22).

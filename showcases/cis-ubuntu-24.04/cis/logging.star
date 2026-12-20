@@ -54,10 +54,7 @@ def audit(h):
     # every program that runs as somebody else
     found = cmd.query(
         h,
-        script = """
-findmnt -rno TARGET,OPTIONS -t ext4,xfs,btrfs | grep -v nosuid | cut -d ' ' -f 1 | while read -r fs; do
-	find "$fs" -xdev -perm /6000 -type f
-done | sort""",
+        src = "cis/logging_setuid.sh",
         _become = True,
         _timeout = "20m",
         _name = "find setuid programs",
@@ -91,8 +88,7 @@ def integrity(h, level):
 
     cmd.ensure(
         h,
-        check = """
-[ -z "$(find /var/log -type f -perm /u+x,g+wx,o+rwx ! -name '[bw]tmp*' ! -name 'lastlog*' -print -quit)" ]""",
+        check = """[ -z "$(find /var/log -type f -perm /u+x,g+wx,o+rwx ! -name '[bw]tmp*' ! -name 'lastlog*' -print -quit)" ]""",
         script = "find /var/log -type f ! -name '[bw]tmp*' ! -name 'lastlog*' -exec chmod u-x,g-wx,o-rwx {} +",
         _become = True,
         _name = "modes of the logs",

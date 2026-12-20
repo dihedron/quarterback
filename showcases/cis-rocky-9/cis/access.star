@@ -78,15 +78,7 @@ def sudo_password(h, ref):
     user.user(h, name = h.user, password_hash = secret(ref), _become = True)
     if cmd.ensure(
         h,
-        check = "if grep -rqE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d; then exit 1; fi",
-        script = """
-umask 077
-tar -C / -cf /root/cis-sudoers.tar etc/sudoers etc/sudoers.d
-systemd-run -q --on-active=2min --unit=cis-sudo-undo tar -C / -xpf /root/cis-sudoers.tar
-grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d | while read -r f; do
-	sed -i -E '/^[^#]/s/NOPASSWD[[:space:]]*:[[:space:]]*//g' "$f"
-done
-visudo -cq""",
+        src = "cis/access_sudo_password.sh",
         _become = True,
         _name = "sudo with a password",
     ).changed:
@@ -116,29 +108,9 @@ def pam(h, level):
     )))
     put(h, "/etc/security/pwhistory.conf", conf("no password used before", ["remember = 24", "enforce_for_root"]))
 
-    # A profile of this host's own, as CIS asks: a copy of the one in use, with
-    # its features, or of the smallest, which knows local accounts only.
     cmd.ensure(
         h,
-        check = """
-authselect check
-now=$(authselect current --raw)
-case $now in custom/*) ;; *) exit 1 ;; esac
-for feature; do case " $now " in *" $feature "*) ;; *) exit 1 ;; esac; done""",
-        script = """
-now=$(authselect current --raw 2>/dev/null) || now=minimal
-case $now in
-custom/*) ;;
-*)
-	rm -rf /etc/authselect/custom/cis
-	authselect create-profile cis --base-on "${now%% *}"
-	features=${now#"${now%% *}"}
-	# shellcheck disable=SC2086 # a list of words
-	authselect select custom/cis $features --force
-	;;
-esac
-for feature; do authselect enable-feature "$feature"; done
-authselect apply-changes""",
+        src = "cis/access_authselect.sh",
         args = ["with-faillock", "with-pwhistory", "without-nullok"],
         _become = True,
         _name = "authselect",
@@ -156,12 +128,7 @@ def accounts(h, level):
     # login.defs is for new users only; an account without a password has no age
     cmd.ensure(
         h,
-        check = """
-awk -F: -v min="$1" '$2 ~ /^\\$/ && ($5 == "" || $5 > 365 || $4 < min || $7 == "" || $7 > 45) { exit 1 }' /etc/shadow""",
-        script = """
-awk -F: '$2 ~ /^\\$/ { print $1 }' /etc/shadow | while read -r u; do
-	chage --maxdays 365 --mindays "$1" --warndays 7 --inactive 45 "$u"
-done""",
+        src = "cis/access_ages.sh",
         args = [str(1 if level > 1 else 0)],
         _become = True,
         _name = "ages of the passwords there are",

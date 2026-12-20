@@ -14,24 +14,6 @@ VOLUMES = {
     "/var/log/audit": ("audit", 10, "nodev,nosuid,noexec"),
 }
 
-# Copies /home and /var as one tree, with the new volumes mounted inside it.
-COPY = """
-for s in rsyslog crond chronyd dnf-makecache.timer; do systemctl stop "$s" 2>/dev/null || :; done
-journalctl --relinquish-var
-root=$(mktemp -d /run/cis.XXXXXX)
-for arg; do
-	mkdir -p "$root${arg#*=}"
-	mount "/dev/cis/${arg%%=*}" "$root${arg#*=}"
-done
-code=0
-tar -C / --one-file-system --acls --selinux --xattrs -cf - home var | tar -C "$root" --acls --selinux --xattrs --numeric-owner -xpf - || code=$?
-chmod 0700 "$root/var/log/audit"
-sync
-umount -R "$root/var" "$root/home"
-rmdir "$root/var" "$root/home" "$root"
-[ "$code" = 0 ]
-"""
-
 def storage(h, disk, mounted):
     """Moves /home and /var to volumes of disk, and restarts; true if it did."""
     missing = [path for path in VOLUMES if path not in mounted]
@@ -42,13 +24,7 @@ def storage(h, disk, mounted):
     pkg.package(h, name = "lvm2", _become = True)
     cmd.ensure(
         h,
-        check = "vgs cis",
-        script = """
-if [ -n "$(wipefs -n "$1")" ] || [ -n "$(lsblk -nro MOUNTPOINTS "$1" | tr -d '[:space:]')" ]; then
-	sr_fail "$1 is not empty: this play does not erase disks" precondition
-fi
-pvcreate -q "$1"
-vgcreate -q cis "$1" """,
+        src = "cis/storage_group.sh",
         args = [disk],
         _become = True,
         _name = "volume group",
@@ -64,7 +40,7 @@ vgcreate -q cis "$1" """,
         )
     cmd.sh(
         h,
-        script = COPY,
+        src = "cis/storage_copy.sh",
         args = ["%s=%s" % (name, path) for path, (name, _, _) in VOLUMES.items()],
         _become = True,
         _timeout = "1h",

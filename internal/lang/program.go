@@ -13,9 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 
 	"github.com/dihedron/sidereal/internal/durability"
 	"github.com/dihedron/sidereal/internal/event"
@@ -237,8 +241,70 @@ func contains(xs []string, x string) bool {
 }
 
 // Lint loads the program and reports what is wrong without running it. In
-// this version: the load graph, the entry function and PARAMS.
-func Lint(l *Loader, file, entry string) (*Program, error) { return Load(l, file, entry) }
+// this version: the load graph, the entry function, PARAMS, and the files that
+// operations take from the project.
+func Lint(l *Loader, file, entry string) (*Program, error) {
+	p, err := Load(l, file, entry)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, m := range l.Modules() {
+		if rel, ok := strings.CutPrefix(m, "//"); ok {
+			errs = append(errs, l.sources(rel))
+		}
+	}
+	return p, errors.Join(errs...)
+}
+
+// sources reports the src arguments of cmd and file operations in a module
+// that name no file of the project.
+// shortcut: literals, and namespaces loaded under their own name, only; an
+// operation reports the others when it runs.
+func (l *Loader) sources(rel string) error {
+	text, err := l.read(rel)
+	if err != nil {
+		return fmt.Errorf("//%s: %w", rel, err)
+	}
+	f, err := fileOptions.Parse(rel, text, 0)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok {
+			return true
+		}
+		fn, ok := call.Fn.(*syntax.DotExpr)
+		if !ok {
+			return true
+		}
+		if ns, ok := fn.X.(*syntax.Ident); !ok || ns.Name != "cmd" && ns.Name != "file" {
+			return true
+		}
+		for _, a := range call.Args {
+			kw, ok := a.(*syntax.BinaryExpr)
+			if !ok || kw.Op != syntax.EQ {
+				continue
+			}
+			name, _ := kw.X.(*syntax.Ident)
+			value, _ := kw.Y.(*syntax.Literal)
+			if name == nil || name.Name != "src" || value == nil {
+				continue
+			}
+			src, ok := value.Value.(string)
+			if !ok || filepath.IsAbs(src) {
+				continue
+			}
+			if fi, err := os.Stat(filepath.Join(l.dir, src)); err != nil || !fi.Mode().IsRegular() {
+				errs = append(errs, fmt.Errorf("%s: src %q: no such file in the project", value.TokenPos, src))
+			}
+		}
+		return true
+	})
+	return errors.Join(errs...)
+}
 
 // Plain converts a value main returned for the run.end event: plain data
 // when it has a plain form, its string otherwise; secrets are masked.

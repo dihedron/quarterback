@@ -2,6 +2,7 @@ package std
 
 import (
 	"os"
+	"regexp"
 	"slices"
 
 	"github.com/dihedron/sidereal/pkg/sdk"
@@ -20,18 +21,8 @@ type runIn struct {
 }
 
 type shIn struct {
-	Script      string                `sidereal:"script,required" doc:"the script; it stops at the first error, and has srlib"`
-	Args        []string              `sidereal:"args" doc:"its arguments"`
-	Interpreter string                `sidereal:"interpreter,enum=sh|bash,default=sh"`
-	Dir         sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
-	Stdin       []byte                `sidereal:"stdin" doc:"what the script reads on its standard input"`
-	Env         map[string]string     `sidereal:"env" doc:"environment variables"`
-	SecretEnv   map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
-	OK          []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
-}
-
-type scriptIn struct {
-	Src         string                `sidereal:"src,required" doc:"the script, a file of the project; it is not copied to the host"`
+	Script      string                `sidereal:"script" doc:"the script, if it is one line; it stops at the first error, and has srlib"`
+	Src         string                `sidereal:"src" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
 	Args        []string              `sidereal:"args" doc:"its arguments"`
 	Interpreter string                `sidereal:"interpreter,enum=sh|bash,default=sh"`
 	Dir         sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
@@ -42,14 +33,16 @@ type scriptIn struct {
 }
 
 type queryIn struct {
-	Script string   `sidereal:"script,required" doc:"a script that only looks: it runs in check mode too"`
+	Script string   `sidereal:"script" doc:"a script that only looks: it runs in check mode too"`
+	Src    string   `sidereal:"src" doc:"the script, a file of the project, instead of script"`
 	Args   []string `sidereal:"args" doc:"its arguments"`
 	OK     []int    `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type ensureIn struct {
-	Check  string   `sidereal:"check,required" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
-	Script string   `sidereal:"script,required" doc:"the script that makes the change; check must succeed after it"`
+	Check  string   `sidereal:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
+	Script string   `sidereal:"script" doc:"the script that makes the change; check must succeed after it"`
+	Src    string   `sidereal:"src" doc:"a file of the project that defines both, as the functions check and apply"`
 	Args   []string `sidereal:"args" doc:"the arguments of both"`
 }
 
@@ -81,24 +74,13 @@ func cmdOps(e Env) []sdk.Operation {
 		sdk.TargetOp[shIn, runOut]{
 			Name: "sh", Doc: "Run a shell script; it always counts as a change",
 			Apply: func(ctx sdk.Ctx, h sdk.Host, in shIn, _ sdk.Plan[runOut]) (runOut, error) {
-				return shell(ctx, h, "script", in)
-			},
-		},
-		sdk.TargetOp[scriptIn, runOut]{
-			Name: "script", Doc: "Run a shell script of the project; it always counts as a change",
-			Apply: func(ctx sdk.Ctx, h sdk.Host, in scriptIn, _ sdk.Plan[runOut]) (runOut, error) {
-				b, err := readLocal(e.local(in.Src))
-				if err != nil {
-					return runOut{}, err
-				}
-				return shell(ctx, h, in.Src, shIn{Script: string(b), Args: in.Args, Interpreter: in.Interpreter, Dir: in.Dir,
-					Stdin: in.Stdin, Env: in.Env, SecretEnv: in.SecretEnv, OK: in.OK})
+				return e.shell(ctx, h, in)
 			},
 		},
 		query("query", "Run a shell script that only looks; it never counts as a change", func(ctx sdk.Ctx, h sdk.Host, in queryIn) (runOut, error) {
-			return shell(ctx, h, "script", shIn{Script: in.Script, Args: in.Args, OK: in.OK})
+			return e.shell(ctx, h, shIn{Script: in.Script, Src: in.Src, Args: in.Args, OK: in.OK})
 		}),
-		planned("ensure", "Run a shell script if another one says it is needed, and check again after it", ensure),
+		planned("ensure", "Run a shell script if another one says it is needed, and check again after it", e.ensure),
 		sdk.TargetOp[rawIn, runOut]{
 			Name: "raw", Doc: "Run a command line as it is, for a host without a working sh; it always counts as a change",
 			Apply: func(ctx sdk.Ctx, h sdk.Host, in rawIn, _ sdk.Plan[runOut]) (runOut, error) {
@@ -108,23 +90,48 @@ func cmdOps(e Env) []sdk.Operation {
 	}
 }
 
+// The functions that a file for cmd.ensure defines.
+var (
+	checkFunc = regexp.MustCompile(`(?m)^[ \t]*check[ \t]*\(\)`)
+	applyFunc = regexp.MustCompile(`(?m)^[ \t]*apply[ \t]*\(\)`)
+)
+
 // ensure makes a script idempotent: check decides, before and after.
-func ensure(ctx sdk.Ctx, h sdk.Host, in ensureIn) (p sdk.Plan[none], _ func(*none) error, err error) {
-	check := func() (*sdk.Output, error) {
-		return h.Exec(ctx, sdk.Script{Name: "cmd_check", Text: text("cmd_sh") + in.Check, Args: append([]string{""}, in.Args...)})
+func (e Env) ensure(ctx sdk.Ctx, h sdk.Host, in ensureIn) (p sdk.Plan[none], _ func(*none) error, err error) {
+	look, change := sdk.Script{Name: "cmd_check", Text: in.Check}, sdk.Script{Name: "cmd_sh", Text: in.Script}
+	what, after := "script", "check, after the script"
+	switch {
+	case in.Src == "" && in.Check != "" && in.Script != "":
+	case in.Src != "" && in.Check == "" && in.Script == "":
+		b, err := readLocal(e.local(in.Src))
+		if err != nil {
+			return p, nil, err
+		}
+		if !checkFunc.Match(b) || !applyFunc.Match(b) {
+			return p, nil, invalid("%s: want a script that defines the functions check and apply", in.Src)
+		}
+		what, after = in.Src, in.Src+": check, after apply"
+		look = sdk.Script{Name: in.Src + ":check", Text: string(b) + "\ncheck \"$@\"\n"}
+		change = sdk.Script{Name: in.Src + ":apply", Text: string(b) + "\napply \"$@\"\n"}
+	default:
+		return p, nil, invalid("want check and script, or src")
 	}
-	o, err := check()
+	for _, s := range []*sdk.Script{&look, &change} {
+		s.Text, s.Args = text("cmd_sh")+s.Text, append([]string{""}, in.Args...)
+	}
+
+	o, err := h.Exec(ctx, look)
 	if err != nil {
 		return p, nil, err
 	}
 	p.Changed = o.ExitCode != 0
 	return p, func(*none) error {
-		if _, err := shell(ctx, h, "script", shIn{Script: in.Script, Args: in.Args}); err != nil {
+		if _, err := command(ctx, h, what, nil, change); err != nil {
 			return err
 		}
-		o, err := check()
+		o, err := h.Exec(ctx, look)
 		if err == nil && o.Err() != nil {
-			err = prefixed("check, after the script", o.Err())
+			err = prefixed(after, o.Err())
 		}
 		return err
 	}, nil
@@ -145,9 +152,22 @@ func readLocal(path string) ([]byte, error) {
 	return b, nil
 }
 
-func shell(ctx sdk.Ctx, h sdk.Host, what string, in shIn) (runOut, error) {
+// shell runs a script given as text or as a file, which then names it in
+// events and errors.
+func (e Env) shell(ctx sdk.Ctx, h sdk.Host, in shIn) (runOut, error) {
+	if (in.Script == "") == (in.Src == "") {
+		return runOut{}, invalid("want either script or src")
+	}
+	what, name := "script", "cmd_sh"
+	if in.Src != "" {
+		b, err := readLocal(e.local(in.Src))
+		if err != nil {
+			return runOut{}, err
+		}
+		what, name, in.Script = in.Src, in.Src, string(b)
+	}
 	return command(ctx, h, what, in.OK, sdk.Script{
-		Name: "cmd_sh", Text: text("cmd_sh") + in.Script, Args: append([]string{string(in.Dir)}, in.Args...),
+		Name: name, Text: text("cmd_sh") + in.Script, Args: append([]string{string(in.Dir)}, in.Args...),
 		Interpreter: in.Interpreter, Stdin: in.Stdin, Env: environment(in.Env, in.SecretEnv),
 	})
 }

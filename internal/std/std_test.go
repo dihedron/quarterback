@@ -161,8 +161,8 @@ func TestCmd(t *testing.T) {
 		out(`cmd.sh(h, script = "echo $1\npwd\necho e >&2", args = ["x y"], dir = "/")`),
 		out(`cmd.sh(h, script = "cat", stdin = b"in")`),
 		failed(`cmd.sh, h, script = "false\necho not reached"`),
-		out(`cmd.script(h, src = "job.sh", args = ["a"], env = {"X": "v"}, ok_codes = [3])`),
-		`kind(cmd.script, h, src = "none.sh")`,
+		out(`cmd.sh(h, src = "job.sh", args = ["a"], env = {"X": "v"}, ok_codes = [3])`),
+		`kind(cmd.sh, h, src = "none.sh")`,
 		out(`cmd.raw(h, line = "echo hi")`),
 		failed(`cmd.raw, h, line = "exit 2"`))
 }
@@ -175,6 +175,38 @@ func TestCmdEnsure(t *testing.T) {
 		`kind(cmd.query, h, script = "false")`,
 		`(lambda e: (e.kind, e.message))(attempt(cmd.ensure, h, check = "false", script = "true").error)`,
 		`kind(cmd.ensure, h, check = "false", script = "false")`)
+}
+
+func TestCmdSource(t *testing.T) {
+	b := newBench(t)
+	for name, text := range map[string]string{
+		"made.sh":  "there() { test -e \"$1\"; }\ncheck() {\n\tthere \"$1\"\n}\napply() {\n\ttouch \"$1\"\n}", // no newline at the end
+		"never.sh": "check() { echo no >&2; false; }\napply() { :; }\n",
+		"bad.sh":   "check() { false; }\napply() { exit 3; }\n",
+		"half.sh":  "check() { false; }\n",
+		"look.sh":  "echo \"$1\"\nexit 3\n",
+	} {
+		if err := os.WriteFile(filepath.Join(b.env.Root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.twice(`cmd.ensure(h, src = "made.sh", args = ["W/a b"])`)
+	failed := func(call string) string {
+		return `(lambda e: (e.kind, e.message))(attempt(` + call + `).error)`
+	}
+	b.want(`[("exit_code", "never.sh: check, after apply: exit code 1: no"), ("exit_code", "bad.sh: exit code 3"), ("invalid_argument", "half.sh: want a script that defines the functions check and apply"), "local_file", (False, "x\n"), ("exit_code", "look.sh: exit code 3")]`,
+		failed(`cmd.ensure, h, src = "never.sh"`),
+		failed(`cmd.ensure, h, src = "bad.sh"`),
+		failed(`cmd.ensure, h, src = "half.sh"`),
+		`kind(cmd.ensure, h, src = "none.sh")`,
+		`(lambda r: (r.changed, r.out.stdout))(cmd.query(h, src = "look.sh", args = ["x"], ok_codes = [3]))`,
+		failed(`cmd.query, h, src = "look.sh", args = [""]`))
+	b.want(`["invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument", "invalid_argument"]`,
+		`kind(cmd.sh, h)`,
+		`kind(cmd.query, h, script = "true", src = "look.sh")`,
+		`kind(cmd.ensure, h)`,
+		`kind(cmd.ensure, h, check = "true")`,
+		`kind(cmd.ensure, h, check = "true", src = "made.sh")`)
 }
 
 func TestFileContent(t *testing.T) {

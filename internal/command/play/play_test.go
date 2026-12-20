@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -205,6 +206,64 @@ func TestLint(t *testing.T) {
 	c.Args.Play = filepath.Join(dir, "site.star:PARAMS")
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage || !strings.Contains(err.Error(), "one parameter") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// Lint finds the files that operations name.
+func TestLintSources(t *testing.T) {
+	fs := files()
+	fs["site.star"] = `load("@op//cmd", "cmd")
+load("@op//file", "file")
+
+def main(ctx):
+    for h in ctx.inventory.select("host:*"):
+        cmd.sh(h, src = "there.sh")
+        cmd.ensure(h, src = "lost.sh")
+        file.copy(h, src = "gone", dest = "/tmp/x")
+        cmd.sh(h, src = "` + filepath.ToSlash(filepath.Join(t.TempDir(), "outside.sh")) + `")
+        cmd.sh(h, src = h.name + ".sh")
+`
+	fs["there.sh"] = "true\n"
+	dir := project(t, fs)
+	capture(t)
+	c := &Lint{}
+	c.Args.Play = filepath.Join(dir, "site.star")
+	err := c.Execute(nil)
+	want := "site.star:7:29: src \"lost.sh\": no such file in the project\nsite.star:8:28: src \"gone\": no such file in the project"
+	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The scripts of showcases/ pass shellcheck, as the engine runs them.
+func TestShowcaseScripts(t *testing.T) {
+	bin, err := exec.LookPath("shellcheck")
+	if err != nil {
+		t.Skip("no shellcheck here: CI has it")
+	}
+	var all []string
+	for _, depth := range []string{"*", "*/*"} {
+		found, err := filepath.Glob("../../../showcases/" + depth + "/*.sh")
+		if err != nil || len(found) == 0 {
+			t.Fatalf("no scripts: %v", err)
+		}
+		all = append(all, found...)
+	}
+	for _, f := range all {
+		text, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// what cmd.ensure adds, and srlib's set -e
+		src := "set -eu\n" + string(text)
+		if strings.Contains(src, "\napply() {") {
+			src += "\ncheck \"$@\"\napply \"$@\"\n"
+		}
+		c := exec.Command(bin, "-s", "sh", "-")
+		c.Stdin = strings.NewReader(src)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Errorf("%s: %s", f, out)
+		}
 	}
 }
 

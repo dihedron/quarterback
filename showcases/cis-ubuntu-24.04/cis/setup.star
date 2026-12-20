@@ -39,11 +39,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        check = """
-for m; do
-	if grep -q "^$(printf %s "$m" | tr - _) .* 0 - " /proc/modules; then exit 1; fi
-done""",
-        script = 'for m; do modprobe -r "$m" || :; done',
+        src = "cis/setup_modules.sh",
         args = names,
         _become = True,
         _name = "unload " + title + " modules",
@@ -78,58 +74,24 @@ def filesystems(h, p, mounted):
     service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True, _become = True)
     return ["/tmp on tmpfs"]
 
-# unused, used: the files of unconfined profiles to take out and to put back.
-# A path that is not plain (a name, a variable unknown here) counts as used.
-PROFILES = r"""
-cd /etc/apparmor.d
-list() { bash -s <<'EOF'
-shopt -s nullglob
-bin='{/usr/bin,/usr/sbin,/bin,/sbin}' home='{/root,/home/*}'
-for f in *; do
-	[ -f "$f" ] && grep -qE 'flags=.*unconfined' "$f" || continue
-	state=unused
-	while IFS= read -r p; do
-		p=${p//'@{bin}'/$bin} p=${p//'@{HOME}'/$home} p=${p//'@{multiarch}'/*} p=${p// /?}
-		case $p in
-		*[!A-Za-z0-9/_{}*,.+?-]* | [!/{]*) state=used ;;
-		*)
-			eval "set -- $p"
-			for x; do [ ! -x "$x" ] || [ -d "$x" ] || state=used; done
-			;;
-		esac
-	done < <(sed -nE 's/^(profile +("[^"]*"|[^ ]+) +)?("[^"]*"|[^ ]+) +flags=.*/\3/p' "$f" | tr -d '"')
-	echo "$state $f"
-done
-EOF
-}
-unused() { list | sed -n 's/^unused //p' | while read -r f; do [ -e "disable/$f" ] || echo "$f"; done; }
-used() { list | sed -n 's/^used //p' | while read -r f; do [ ! -L "disable/$f" ] || echo "$f"; done; }
-disable() { ln -s "/etc/apparmor.d/$1" disable/; apparmor_parser -R "$1" 2>/dev/null || :; }
-enable() { rm "disable/$1"; apparmor_parser -r "$1"; }
-"""
-
 def apparmor(h, level):
     """1.3. Ubuntu ships profiles marked unconfined, to allow user namespaces to
     single programs. Enforcing them breaks these, so the play takes out those
     whose program is not there, and puts them back once it is."""
     for name in ["apparmor", "apparmor-utils"]:
         pkg.package(h, name = name, _become = True)
-    for what, files in {"disable": "unused", "enable": "used"}.items():
+    for what in ["disable", "enable"]:
         cmd.ensure(
             h,
-            check = PROFILES + '[ -z "$(%s)" ]' % files,
-            script = PROFILES + '%s | while read -r f; do %s "$f"; done' % (files, what),
+            src = "cis/setup_apparmor.sh",
+            args = [what],
             _become = True,
             _name = "apparmor: %s unconfined profiles" % what,
         )
     if level > 1:
         cmd.ensure(
             h,
-            check = 'if aa-status --json | grep -q \'"complain"\'; then exit 1; fi',
-            script = """
-grep -lE 'flags=\\([^)]*complain' /etc/apparmor.d/* 2>/dev/null | while read -r f; do
-	[ -e "/etc/apparmor.d/disable/${f##*/}" ] || aa-enforce "$f"
-done""",
+            src = "cis/setup_apparmor_enforce.sh",
             _become = True,
             _name = "apparmor: enforce",
         )
