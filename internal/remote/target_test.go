@@ -378,6 +378,31 @@ func TestFeaturesAndBash(t *testing.T) {
 	if _, err := tg.Exec(t.Context(), "root", &pluginv1.ExecRequest{Interpreter: "raw", Script: "id"}); err == nil {
 		t.Error("a raw command as another user")
 	}
+	// lease_release ignores symlinks and non-numeric expiry without crashing
+	leaseRoot := t.TempDir()
+	realDir := filepath.Join(leaseRoot, "real")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "holder"), []byte("9999999999 run1 me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(leaseRoot, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", linkDir); err != nil {
+		t.Errorf("lease_release on symlink: %v", err)
+	}
+	if _, err := os.Stat(realDir); err != nil {
+		t.Errorf("symlink target removed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "holder"), []byte("notanumber run1 me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", realDir); err != nil {
+		t.Errorf("lease_release on non-numeric expiry: %v", err)
+	}
 	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; sr_changed"})
 	if err != nil || !r.GetTruncated() || len(r.GetStdout()) != MaxOutput || len(r.GetRecords()) != 1 {
 		t.Errorf("long output: %d bytes, %v", len(r.GetStdout()), err)
