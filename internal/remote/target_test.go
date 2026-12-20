@@ -286,10 +286,10 @@ func TestBecome(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "LOG=" + log}
+			env := []string{"LOG=" + log}
 			exec := func(tg *Target, env []string) (*pluginv1.ExecResponse, error) {
 				t.Helper()
-				tg.Run, tg.shell = local(env...), sh
+				tg.Run, tg.shell, tg.becomePath = local(env...), sh, dir
 				r, err := tg.Exec(t.Context(), "app", &pluginv1.ExecRequest{Script: `cat; sr_emit out n "$#"`, Args: []string{"a"}, Stdin: []byte("data")})
 				if err == nil && (string(r.GetStdout()) != "data" || len(r.GetRecords()) != 1) {
 					t.Errorf("%+v", r)
@@ -342,6 +342,9 @@ func TestAssembleRefuses(t *testing.T) {
 	}
 	if strings.Contains(a.command, a.nonce) {
 		t.Errorf("command leaks SR_NONCE: %s", a.command)
+	}
+	if strings.Contains(a.command, "$PATH") || !strings.Contains(a.command, "PATH="+path+";") {
+		t.Errorf("elevate should use fixed safe PATH: %s", a.command)
 	}
 }
 

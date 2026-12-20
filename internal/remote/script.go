@@ -50,6 +50,7 @@ type become struct {
 	Method   string // sudo or doas
 	User     string
 	Password []byte // sudo only; nil: no password is needed
+	path     string // tests prepend a directory for fake sudo/doas
 }
 
 // request is one scriptlet to run.
@@ -155,6 +156,11 @@ func elevate(inner string, b become) (string, error) {
 	default:
 		c = "sudo -k -S -p '' -u " + quote(b.User) + " -- " + inner
 	}
-	// the login shell may be any, and its PATH may lack sudo
-	return "exec /bin/sh -c " + quote("PATH=$PATH:"+path+"; export PATH; exec "+c), nil
+	// the login shell may be any, and its PATH may lack sudo; never search
+	// the login user's PATH before the safe system directories
+	search := path
+	if b.path != "" {
+		search = b.path + ":" + path
+	}
+	return "exec /bin/sh -c " + quote("PATH="+search+"; export PATH; exec "+c), nil
 }
