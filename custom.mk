@@ -29,10 +29,20 @@ test: ## run the tests with coverage and the race detector, as CI does (coverage
 	@go tool cover -func=coverage.txt | tail -1
 
 .PHONY: snapshot
-snapshot: lint go-snapshot ## build a snapshot version for the supported platforms
+snapshot: signing-check lint go-snapshot ## build a snapshot version for the supported platforms (signed if GPG_FINGERPRINT and GPG_KEY_FILE are set)
 
 .PHONY: release
-release: lint go-release ## build a release version (requires a valid tag)
+release: signing-check lint ## build a release version (requires a valid tag and the packaging key) and publish it
+	@test -n "$(GPG_FINGERPRINT)" || { echo "a release must be signed: set GPG_FINGERPRINT and GPG_KEY_FILE" >&2; exit 1; }
+	@$(MAKE) --no-print-directory go-release
+
+# signing-check: the packaging key signs the checksums file through gpg
+# (GPG_FINGERPRINT) and the packages through nfpm (GPG_KEY_FILE, its armored
+# private key): both or neither, so that no build is half signed
+.PHONY: signing-check
+signing-check:
+	@if [ -n "$(GPG_FINGERPRINT)" ] && [ ! -r "$(GPG_KEY_FILE)" ]; then echo "GPG_FINGERPRINT is set but GPG_KEY_FILE is not a readable key file" >&2; exit 1; fi
+	@if [ -z "$(GPG_FINGERPRINT)" ] && [ -n "$(GPG_KEY_FILE)" ]; then echo "GPG_KEY_FILE is set but GPG_FINGERPRINT is not" >&2; exit 1; fi
 
 .PHONY: clean
 clean: ## clean the binary directory
