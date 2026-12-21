@@ -12,6 +12,19 @@ Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/sidereal-
 
 Known limits: there is no check mode yet (plan M9); on Alpine, changing an existing user needs the `shadow` package (B-15); only `env:` and `file:` secrets resolve (backlog B-7); inventory plugins cannot set jump hosts or passwords (B-9); targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
 
+## Verify a release
+
+From 0.1.0 on, [releases](https://github.com/dihedron/sidereal/releases) come with `checksums.txt`, which covers every file, and its signature. Download both next to the file you want, then:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/dihedron/sidereal/main/packaging/signing-key.asc
+gpg --import signing-key.asc
+gpg --verify checksums.txt.asc checksums.txt      # "Good signature from sidereal packaging"
+sha256sum --check --ignore-missing checksums.txt  # "OK" for your file
+```
+
+The `.deb` and `.rpm` packages are also signed themselves, with the same key; `rpm --import signing-key.asc` lets `rpm` check them. The `.apk` packages are covered by the checksums only. [RELEASING.md](RELEASING.md) says how a release is made.
+
 ## Build
 
 ```bash
