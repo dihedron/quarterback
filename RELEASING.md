@@ -71,10 +71,10 @@ gh secret list --repo dihedron/sidereal   # GPG_PASSPHRASE, GPG_PRIVATE_KEY, SON
    git switch main && git pull --ff-only && git status
    ```
 
-4. Tag it. `make release-minor` raises the second number of the latest tag, and pushes the new tag at once. With no tag yet, it makes `v0.1.0`.
+4. Tag it. `make release-patch` raises the last number of the latest tag, and pushes the new tag at once; with no tag yet, it makes `v0.0.1`. `release-minor` and `release-major` raise the others. The binaries take their version from the tag.
 
    ```bash
-   make release-minor    # or release-patch, release-major
+   make release-patch    # or release-minor, release-major
    ```
 
 5. Follow the workflow, then check the result as in "Verify a release" in the [README](README.md#verify-a-release):
@@ -86,5 +86,5 @@ gh secret list --repo dihedron/sidereal   # GPG_PASSPHRASE, GPG_PRIVATE_KEY, SON
 If the workflow fails before it publishes, fix the cause on `main`, delete the tag and tag again. Never move the tag of a published release: make a new patch release.
 
 ```bash
-git push origin :refs/tags/v0.1.0 && git tag -d v0.1.0
+git push origin :refs/tags/v0.0.1 && git tag -d v0.0.1
 ```
