@@ -8,13 +8,32 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Pre-release (0.0.0), being built milestone by milestone ([plan](.specs/sidereal-plan.md)). Done so far: the command line skeleton (`version`, `completion`), secret redaction, the event stream with human, plain and JSON renderers, run records with the `record` commands, the inventory model with host sets and the selection language, the scheduler (parallel, serial, spawn/join, failure policies, limits, deadlines) behind the durability interface, and the language runtime: Starlark modules, `inventory.star`, parameters, the builtins, `play run`, `play lint` and `inventory show`; and the plugin protocol: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `sidereal.lock`, operations on hosts, APIs and the controller, and inventory plugins; and remote execution: SSH with strict host keys, keys, certificates, agent and jump hosts, `sudo` and `doas`, atomic file transfer, a lease that keeps two runs off one host, and `sidereal.yaml`; and the core operations (`cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system`, `http`), with a live view of the run on a terminal.
+Version 0.0.1, the first release: a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
 
-Known limits: there is no check mode yet (plan M9); on Alpine, changing an existing user needs the `shadow` package (B-15); only `env:` and `file:` secrets resolve (backlog B-7); inventory plugins cannot set jump hosts or passwords (B-9); targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
+New in 0.0.1:
+
+- **Plays in Starlark**: modules, `inventory.star`, parameters, `play run` and `play lint`; programs always end, and see no clock, randomness or environment except through `ctx`.
+- **Scheduling**: parallel, serial, spawn and join, failure policies, limits and deadlines.
+- **Inventory**: hosts, groups, host sets with a selection language, inventory plugins, and `inventory show`.
+- **Plugins**: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `sidereal.lock`, operations on hosts, on APIs and on the controller.
+- **SSH**: strict host keys, keys, certificates, agent and jump hosts, `sudo` and `doas`, atomic file transfer, and a lease that keeps two runs off one host. A target needs `sshd` and a POSIX `sh`, nothing else.
+- **Core operations**: `cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system` and `http`. A second run changes nothing.
+- **Output**: a live view on a terminal, plain and JSON events, run records with `record list`, `show` and `diff`; values marked secret are redacted in logs, events, errors and records.
+- **Showcases**: CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, which score 100% in OpenSCAP.
+- **Signed releases**: archives for Linux, macOS and Windows, and `.deb`, `.rpm` and `.apk` packages for Linux.
+
+Known limits:
+
+- There is no check mode, `play test` or modules from git yet (plan M9).
+- The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
+- Only `env:` and `file:` secrets resolve (B-7); inventory plugins cannot set jump hosts or passwords (B-9).
+- On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
+- Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
+- As root, file operations refuse directories that another account can change, such as a home directory: use `_become = "user"` there.
 
 ## Verify a release
 
-From 0.1.0 on, [releases](https://github.com/dihedron/sidereal/releases) come with `checksums.txt`, which covers every file, and its signature. Download both next to the file you want, then:
+From 0.0.1 on, [releases](https://github.com/dihedron/sidereal/releases) come with `checksums.txt`, which covers every file, and its signature. Download both next to the file you want, then:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/dihedron/sidereal/main/packaging/signing-key.asc
