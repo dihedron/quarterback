@@ -47,6 +47,42 @@ func TestStd(t *testing.T) {
 	}
 }
 
+// TestAbsentRace removes a directory of an account that keeps putting links to a
+// directory of root in it: what root has there must survive.
+func TestAbsentRace(t *testing.T) {
+	race := filepath.Join(t.TempDir(), "race")
+	build := exec.Command("go", "build", "-o", race, "./testdata/race")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	p := std.Plugin(std.Env{Version: "1.0.0", Root: t.TempDir(), RunDir: t.TempDir()})
+	for _, family := range []string{"debian", "alma", "alpine"} {
+		t.Run(family, func(t *testing.T) {
+			image := "sidereal-lab-init-" + family
+			docker(t, "build", "-q", "-t", image, "-f", "testdata/init-"+family+".Dockerfile", "testdata")
+			id := docker(t, "run", "-d", "--rm", "--label", "sidereal-lab", "--entrypoint", "sleep", image, "600")
+			defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
+			in := func(script string) string { return docker(t, "exec", id, "sh", "-c", script) }
+			docker(t, "cp", race, id+":/race")
+			in("chmod 755 /race; mkdir /victim; i=0; while [ $i -lt 200 ]; do : >/victim/$i; i=$((i+1)); done")
+			for round := range 10 {
+				in("mkdir /theirs /links && chown nobody /theirs /links")
+				docker(t, "exec", "-d", "-u", "nobody", id, "sh", "-c", "/race /theirs /links /victim >/links/out 2>&1")
+				in("for i in $(seq 100); do grep -q ready /links/out && exit 0; sleep 0.1; done; cat /links/out; exit 1")
+				_, err := evaluate(t, p, sdktest.Shell{Argv: []string{"docker", "exec", "-i", id}}, t.TempDir(), `file.absent(h, path = "/theirs", recurse = True)`)
+				if left := in("ls /victim | wc -l"); left != "200" {
+					t.Fatalf("round %d: %s of 200 files left, %v", round, left, err)
+				}
+				if err != nil && family == "alpine" { // GNU rm gives up instead
+					t.Fatalf("round %d: %v", round, err)
+				}
+				in("pkill race; rm -rf /theirs /links")
+			}
+		})
+	}
+}
+
 // fixture is what the suite needs on the controller.
 type fixture struct {
 	root, url string // the project, and a server of "data" that the targets reach

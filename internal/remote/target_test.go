@@ -159,6 +159,7 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				`sr_have() { [ "$1" = curl ]; }; curl() { sr_emit out x "$5"; }; sr_fetch HtTpS://x /y`:                                              "=https",
 				`sr_have() { [ "$1" = curl ]; }; curl() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
 				`sr_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; sr_fetch http://x /y; sr_emit out x ok`:                                  "ok",
+				`sr_have() { [ "$1" = wget ]; }; wget() { echo "$@" >&2; }; sr_fetch https://x /y sum; sr_emit out x ok`:                             "ok",
 			} {
 				got, err := run(script, file, dir)
 				if want == "" && err != nil { // sv cannot report: its descriptor 3 is closed
@@ -172,6 +173,7 @@ chcon() { did="chcon $1 $2"; case $2 in --) did="$did T" ;; *) did="$did T" ;; e
 				`sr_have() { return 1; }; x=$(sr_sha256 "$1")`:                                                         KindMissingTool,
 				`sr_have() { return 1; }; sr_pkg_manager`:                                                              KindMissingTool,
 				`sr_have() { [ "$1" = wget ]; }; wget() { return 0; }; sr_fetch https://x /y`:                          KindMissingTool,
+				`sr_have() { [ "$1" = wget ]; }; wget() { return 0; }; sr_fetch https://x /y ""`:                       KindMissingTool,
 				`sr_have() { return 1; }; sr_fetch a b`:                                                                KindMissingTool,
 				`id() { echo 0; }; sr_stat() { [ "$1" = /tmp ] && echo "1777 0 0 0"; }; sr_trusted_parent /tmp/./file`: "precondition",
 				`id() { echo 0; }; sr_stat() { echo "777 0 0 0"; }; sr_trusted_parent /etc/file`:                       "precondition",
