@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -414,6 +416,64 @@ func TestHostKeys(t *testing.T) {
 			t.Error("a changed key was accepted")
 		}
 	})
+}
+
+func TestPinnedHostKeys(t *testing.T) {
+	b := newBed(t)
+	other, _ := newSigner(t)
+	for name, c := range map[string]struct {
+		keys      []ssh.PublicKey
+		acceptNew bool
+		ok        bool
+	}{
+		"pinned":               {[]ssh.PublicKey{other.PublicKey(), b.signer.PublicKey()}, false, true},
+		"other":                {[]ssh.PublicKey{other.PublicKey()}, false, false},
+		"other, accepting new": {[]ssh.PublicKey{other.PublicKey()}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := *b
+			// known_hosts has the right key, which must not matter
+			b.known = filepath.Join(t.TempDir(), "known_hosts")
+			b.know(t, b.server)
+			before, _ := os.ReadFile(b.known)
+			p, _ := b.pool(t, func(o *Options) { o.AcceptNew = c.acceptNew })
+			h := b.host()
+			h.HostKeys = c.keys
+			_, err := run(p, h, "true")
+			if c.ok != (err == nil) || err != nil && (kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "is not one of its host_key")) {
+				t.Errorf("%v", err)
+			}
+			if after, _ := os.ReadFile(b.known); !bytes.Equal(before, after) {
+				t.Errorf("known_hosts changed:\n%s", after)
+			}
+		})
+	}
+	t.Run("not in known_hosts", func(t *testing.T) {
+		b := *b
+		b.known = filepath.Join(t.TempDir(), "known_hosts")
+		p, _ := b.pool(t, nil)
+		h := b.host()
+		h.HostKeys = []ssh.PublicKey{b.signer.PublicKey()}
+		if _, err := run(p, h, "true"); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Stat(b.known); err == nil {
+			t.Error("known_hosts written")
+		}
+	})
+}
+
+func TestPinnedAlgorithms(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := ssh.NewPublicKey(&rsaKey.PublicKey)
+	e, _ := newSigner(t)
+	got := pinnedAlgorithms([]ssh.PublicKey{r, e.PublicKey(), r})
+	if !slices.Equal(got, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoED25519}) {
+		t.Errorf("%v", got)
+	}
 }
 
 func certify(t *testing.T, ca, key ssh.Signer, typ uint32, principal string) ssh.Signer {

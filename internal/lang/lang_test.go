@@ -760,18 +760,21 @@ func TestInventoryAccess(t *testing.T) {
 	inv, err := load(`
 group("dmz", jump = "bastion", become_password = secret("env:SUDO"))
 host("bastion", groups = ["dmz"])
-host("web", groups = ["dmz"], password = secret("env:PW"))
+host("web", groups = ["dmz"], password = secret("env:PW"),
+     host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE5i3JjDUaFwYb/wsfX2e/7oPtvcZMzxoQ+NyO4Y53UT root@web\n")
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h := inv.Host("web"); h.Jump != inv.Host("bastion") || h.Password.String() != "env:PW" || h.BecomePassword.String() != "env:SUDO" {
+	if h := inv.Host("web"); h.Jump != inv.Host("bastion") || h.Password.String() != "env:PW" || h.BecomePassword.String() != "env:SUDO" || len(h.HostKeys) != 1 || inv.Host("bastion").HostKeys != nil {
 		t.Errorf("%+v", h)
 	}
 	for src, want := range map[string]string{
 		`host("a", password = "x")`:         "want secret",
 		`group("a", become_password = "x")`: "want secret",
 		`host("a", jump = "b")`:             "unknown jump host",
+		`host("a", host_key = 1)`:           "host a: host_key: want a string",
+		`host("a", host_key = "nope")`:      "host a: host_key line 1: not a public key",
 	} {
 		_, err := load(src)
 		wantErr(t, err, want)

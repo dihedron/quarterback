@@ -13,12 +13,13 @@ import (
 	"github.com/dihedron/sidereal/internal/exitcode"
 	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/dihedron/sidereal/internal/secret"
+	"golang.org/x/crypto/ssh"
 )
 
 const src = `
 group("web", vars = {"env": "prod", "port": 80})
 host("web-01", address = "10.0.0.1", user = "sr", become = "sudo", groups = ["web"], vars = {"port": 8080})
-host("db-01", port = 2222, vars = {"pw": secret("env:PW")})
+host("db-01", port = 2222, vars = {"pw": secret("env:PW")}, host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE5i3JjDUaFwYb/wsfX2e/7oPtvcZMzxoQ+NyO4Y53UT")
 `
 
 func setup(t *testing.T) (string, *bytes.Buffer) {
@@ -46,16 +47,21 @@ web-01 10.0.0.1 port 22 user sr become sudo groups web
   env  = "prod"  (group web)
   port = 8080  (host web-01)
 
-db-01 port 2222
+db-01 port 2222 host_key FINGERPRINT
   pw = {"secret":"env:PW"}  (host db-01)
 `
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(src[strings.Index(src, "ssh-ed25519"):strings.LastIndex(src, `"`)]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = strings.Replace(want, "FINGERPRINT", ssh.FingerprintSHA256(key), 1)
 	if out.String() != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 	}
 
 	out.Reset()
 	c.Args.Host = "db-01"
-	if err := c.Execute(nil); err != nil || !strings.HasPrefix(out.String(), "db-01 port 2222\n") {
+	if err := c.Execute(nil); err != nil || !strings.HasPrefix(out.String(), "db-01 port 2222 host_key") {
 		t.Fatalf("one host: %v\n%s", err, out)
 	}
 

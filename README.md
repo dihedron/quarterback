@@ -108,7 +108,7 @@ A second run changes nothing. `sidereal operation list` names every operation.
 
 ### Reaching hosts
 
-Sidereal logs in with the keys in `~/.ssh` or the ssh-agent, as the user named in the inventory, in `sidereal.yaml` or, failing both, the one who runs it. A host must be in `known_hosts`. Nothing is needed on it but `sshd`, a POSIX `sh` and, to become another user, `sudo` or `doas`.
+Sidereal logs in with the keys in `~/.ssh` or the ssh-agent, as the user named in the inventory, in `sidereal.yaml` or, failing both, the one who runs it. A host must be in `known_hosts`, unless `host_key` gives its keys: a play that makes a machine can read them through the hypervisor (with the LXD plugin, `lxd.file_get` of `/etc/ssh/ssh_host_ed25519_key.pub`) and pass them to `host()`; then only those keys are accepted. Nothing is needed on it but `sshd`, a POSIX `sh` and, to become another user, `sudo` or `doas`.
 
 ```python
 # inventory.star
