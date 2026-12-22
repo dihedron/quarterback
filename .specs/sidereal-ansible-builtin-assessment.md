@@ -43,7 +43,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 | `replace` | `file.replace(h, path=, regex=, repl=)` | Go RE2 on the controller, not target `sed` |
 | `tempfile` | `file.tempdir(h)` | Returns path; removed at run end unless `keep=True` |
 | `get_url` | `file.download(h, url=, dest=, sha256=, via=)` | Controller-side fetch by default |
-| `unarchive` | `file.unpack(h, src=, dest=)` | `tar` required; `unzip`, `xz`, `zstd` detected |
+| `unarchive` | `file.unpack(h, src= or host_src=, dest=)` | `tar` required; `unzip`, `xz`, `zstd` detected |
 | `user` | `user.user(h, name=, ...)` | `useradd`/`adduser` (busybox) detected |
 | `group` | `user.group(h, name=)` | Same |
 | `package` | `pkg.package(h, name=, state=, version=)` | Generic only; distro specifics move to plugins |
