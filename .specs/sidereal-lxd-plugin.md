@@ -159,7 +159,7 @@ def main(ctx):
     lxd.storage_pool(lx, name = "sidereal-lab", state = "absent")
 ```
 
-Provisioning, then configuring over SSH. `host_key` does not exist yet: it is step 5 of §8, a change of the core, since today a host's key must be in `known_hosts`.
+Provisioning, then configuring over SSH. `host_key` is the argument of `host()` that spec §5 and §10 describe; its code is step 5 of §8.
 
 ```python
 load("@op//lxd", "lxd")
@@ -206,11 +206,11 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 2 | Objects without a lifecycle: `project`, `network`, `storage_pool`, `storage_volume`, `profile`, with `owner` and diffs | Each passes the harness against the fake and against LXD |
 | 3 | `lxd.instance`: create from an image, config and devices, running, stopped and absent, `wait_agent` | A container and a VM go through every state twice |
 | 4 | `snapshot`, `restore`, `exec`, `file_put`, `file_get`, and `lxd.object` | The lab test covers them; secrets are absent from events |
-| 5 | Core: a host whose key a play supplies (spec §5 and §10 change first) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
+| 5 | Core: `host(..., host_key = ...)`, a host whose key a play supplies (spec §5 and §10) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
 | 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the play built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
 
-Step 5 needs a change of the core spec before its code; step 6 depends on it. Steps 1 to 4 do not.
+Step 6 depends on step 5. Steps 1 to 4 do not.
 
 ## 9. Open questions
 
