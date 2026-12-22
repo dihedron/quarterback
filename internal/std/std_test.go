@@ -636,6 +636,23 @@ func TestDownloadAndHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// basic authentication, dropped on a redirect to another host
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, other.URL, http.StatusFound)
+			return
+		}
+		u, pw, _ := r.BasicAuth()
+		_, _ = fmt.Fprintf(w, "%s:%s", u, pw)
+	}))
+	defer auth.Close()
+	b.want(`["app:T", "app:T", "leaked:", "invalid_argument", "invalid_argument"]`,
+		`http.get(url = "`+auth.URL+`", user = "app", password = secret("file:`+b.env.Root+`/tok")).out.body`,
+		`http.request(url = "`+auth.URL+`", method = "GET", user = "app", password = secret("file:`+b.env.Root+`/tok")).out.body`,
+		`http.get(url = "`+auth.URL+`/away", user = "app", password = secret("file:`+b.env.Root+`/tok")).out.body`,
+		`kind(http.get, url = "`+auth.URL+`", user = "app")`,
+		`kind(http.get, url = "`+auth.URL+`", password = secret("file:`+b.env.Root+`/tok"))`)
+
 	b.want(`["private", (True, "private"), "http", "invalid_argument", "local_file"]`,
 		`http.get(url = "`+tlsSrv.URL+`", ca = "ca.pem").out.body`,
 		`(lambda r: (r.changed, r.out.body))(http.request(url = "`+tlsSrv.URL+`", method = "GET", ca = "ca.pem"))`,

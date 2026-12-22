@@ -60,7 +60,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 | `reboot` | `system.reboot(h, timeout=)` | Engine-assisted: drops and re-establishes the connection |
 | `hostname` | `system.hostname(h, name=)` | `hostnamectl` or `/etc/hostname` fallback |
 | `wait_for` | `wait_for(h, condition="port" \| "path" \| "regex")` | Bounded builtin backed by a probe scriptlet |
-| `uri` | `http.request(url=, method=, ...)` | `local` op on the controller; `ca=` trusts a private CA (a file of the project); target-side requests use `cmd` |
+| `uri` | `http.request(url=, method=, ...)` | `local` op on the controller; `ca=` trusts a private CA (a file of the project), `user=` and `password=` (a secret) authenticate; target-side requests use `cmd` |
 
 ### Language builtins or plain Starlark (20 modules)
 
