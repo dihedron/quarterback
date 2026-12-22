@@ -1,4 +1,4 @@
-"""The machines of the lab, as lab.env and inventory.star have them: the
+"""The machines of the lab, as lab.env and fleet.star have them: the
 same names, and host parts of the addresses."""
 
 # packages: what cloud-init installs; mirror: Arch's own, as the one of the
@@ -16,7 +16,7 @@ MACHINES = [
 OWNER = "user.sidereal-lab"
 
 def lab_params(**more):
-    """The parameters of the lab's plays: lab.sh passes those of lab.env."""
+    """The parameters of the lab's courses: lab.sh passes those of lab.env."""
     return params(
         project = param.string(default = "sidereal-lab"),
         network = param.string(default = "sr-lab"),

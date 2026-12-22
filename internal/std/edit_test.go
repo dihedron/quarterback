@@ -102,7 +102,7 @@ func FuzzEdit(f *testing.F) {
 			}
 		}
 		for _, state := range []string{"present", "absent"} {
-			// a pattern that does not match the new line is the play's choice:
+			// a pattern that does not match the new line is the course's choice:
 			// each run then moves on to the next line that matches
 			if re, err := regexp.Compile("(?m)" + match); match != "" && (err != nil || !re.MatchString(line)) {
 				continue

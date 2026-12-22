@@ -12,7 +12,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/secret"
 )
 
@@ -57,15 +57,15 @@ func TestParams(t *testing.T) {
 	} {
 		k, val, _ := strings.Cut(kv, "=")
 		p := map[string]string{"name": "x", k: val}
-		_, _, err := play(t, runCase{files: siteFiles(paramsSrc), opts: RunOptions{Params: p}})
+		_, _, err := course(t, runCase{files: siteFiles(paramsSrc), opts: RunOptions{Params: p}})
 		if !errors.Is(err, ErrParams) {
 			t.Fatalf("%s: not a parameter error: %v", kv, err)
 		}
 		wantErr(t, err, want)
 	}
-	_, _, err := play(t, runCase{files: siteFiles(paramsSrc)})
+	_, _, err := course(t, runCase{files: siteFiles(paramsSrc)})
 	wantErr(t, err, `parameter name is required (string)`)
-	_, _, err = play(t, runCase{files: siteFiles("def main(ctx):\n    pass\n"), opts: RunOptions{Params: map[string]string{"x": "1"}}})
+	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    pass\n"), opts: RunOptions{Params: map[string]string{"x": "1"}}})
 	wantErr(t, err, "none are declared")
 
 	for src, want := range map[string]string{
@@ -80,9 +80,9 @@ func TestParams(t *testing.T) {
 		`param.secret(default = 1)`:       "want secret, got int",
 		`param.string(nope = 1)`:          "unexpected keyword",
 	} {
-		_, _, err := play(t, runCase{files: siteFiles("PARAMS = params(a = " + src + ")\ndef main(ctx):\n    pass\n")})
+		_, _, err := course(t, runCase{files: siteFiles("PARAMS = params(a = " + src + ")\ndef main(ctx):\n    pass\n")})
 		if strings.HasPrefix(src, "params(") {
-			_, _, err = play(t, runCase{files: siteFiles("PARAMS = " + src + "\ndef main(ctx):\n    pass\n")})
+			_, _, err = course(t, runCase{files: siteFiles("PARAMS = " + src + "\ndef main(ctx):\n    pass\n")})
 		}
 		wantErr(t, err, want)
 	}
@@ -152,7 +152,7 @@ def main(ctx):
 		`F(e = 1, g = G(a = 1))`:                            "F.e: want E, got int",
 	} {
 		prelude := "E = record(\"E\", host = \"string\", port = \"int\")\nG = record(\"G\", a = \"int\")\nF = record(\"F\", e = E, g = G)\n"
-		_, _, err := play(t, runCase{files: siteFiles(prelude + "def main(ctx):\n    return " + src + "\n")})
+		_, _, err := course(t, runCase{files: siteFiles(prelude + "def main(ctx):\n    return " + src + "\n")})
 		if want == "" {
 			if err != nil {
 				t.Fatalf("%s: %v", src, err)
@@ -246,7 +246,7 @@ func dict(k, v starlark.Value) *starlark.Dict {
 	return d
 }
 
-func TestInventoryStar(t *testing.T) {
+func TestFleetStar(t *testing.T) {
 	inv := testInv(t)
 	h := inv.Host("db-01")
 	if h == nil || h.Vars["env"] != "prod" || h.Vars["pw"] != (secret.Ref{Backend: "env", Location: "DB_PW"}) || h.Origin("env") != "group db" {
@@ -260,14 +260,14 @@ func TestInventoryStar(t *testing.T) {
 		"a.star": `group("web", vars = {"env": "prod"})` + "\n",
 		"b.star": "defaults = struct(user = \"sr\", become = \"sudo\")\nhost(\"w1\", groups = [\"web\"], user = defaults.user, become = defaults.become)\n",
 	})
-	inv, err := LoadInventory([]string{filepath.Join(dir, "a.star"), filepath.Join(dir, "b.star")}, 0)
+	inv, err := LoadFleet([]string{filepath.Join(dir, "a.star"), filepath.Join(dir, "b.star")}, 0)
 	if err != nil || inv.Host("w1").User != "sr" || inv.Host("w1").Vars["env"] != "prod" {
 		t.Fatalf("merged: %v %v", inv, err)
 	}
 	for src, want := range map[string]string{
 		`load("//x.star", "x")`:           "cannot load modules",
 		`host("a", groups = ["nope"])`:    "nope",
-		`group("g", vars = {"a": len})`:   "inventory.star:1: group: vars[\"a\"]: cannot use a value of type builtin_function_or_method",
+		`group("g", vars = {"a": len})`:   "fleet.star:1: group: vars[\"a\"]: cannot use a value of type builtin_function_or_method",
 		`group("g", vars = {"1a": 1})`:    "invalid variable name",
 		`host("a"); host("a")`:            "a",
 		`group("g"); group("g")`:          "g",
@@ -276,25 +276,25 @@ func TestInventoryStar(t *testing.T) {
 		`group()`:                         "missing argument",
 		`parallel`:                        "undefined: parallel",
 	} {
-		dir := project(t, map[string]string{"inventory.star": src + "\n"})
-		_, err := LoadInventory([]string{filepath.Join(dir, "inventory.star")}, 10_000)
+		dir := project(t, map[string]string{"fleet.star": src + "\n"})
+		_, err := LoadFleet([]string{filepath.Join(dir, "fleet.star")}, 10_000)
 		wantErr(t, err, want)
 	}
-	if _, err := LoadInventory([]string{filepath.Join(t.TempDir(), "missing.star")}, 0); err == nil {
+	if _, err := LoadFleet([]string{filepath.Join(t.TempDir(), "missing.star")}, 0); err == nil {
 		t.Fatal("missing file accepted")
 	}
 	big := filepath.Join(t.TempDir(), "big.star")
 	if err := os.WriteFile(big, make([]byte, MaxModuleSize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadInventory([]string{big}, 0); err == nil || !strings.Contains(err.Error(), "larger than") {
-		t.Fatalf("big inventory: %v", err)
+	if _, err := LoadFleet([]string{big}, 0); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("big fleet: %v", err)
 	}
-	if _, err := LoadInventory([]string{t.TempDir()}, 0); err == nil {
+	if _, err := LoadFleet([]string{t.TempDir()}, 0); err == nil {
 		t.Fatal("directory accepted")
 	}
-	if inv, err := LoadInventory(nil, 0); err != nil || inv.All().Len() != 0 {
-		t.Fatal("empty inventory")
+	if inv, err := LoadFleet(nil, 0); err != nil || inv.All().Len() != 0 {
+		t.Fatal("empty fleet")
 	}
 }
 
@@ -370,7 +370,7 @@ func TestConvert(t *testing.T) {
 func TestValueSurface(t *testing.T) {
 	inv := testInv(t)
 	h, _ := NewHost(inv.Host("db-01"))
-	if h.Inventory() != inv.Host("db-01") || h.Type() != "host" || !bool(h.Truth()) || h.String() != `host("db-01")` {
+	if h.Fleet() != inv.Host("db-01") || h.Type() != "host" || !bool(h.Truth()) || h.String() != `host("db-01")` {
 		t.Fatal("host")
 	}
 	if v, _ := h.Attr("nope"); v != nil || len(h.AttrNames()) != 9 {
@@ -396,10 +396,10 @@ func TestValueSurface(t *testing.T) {
 	if v, _ := set.Binary(syntaxMINUS, set, starlark.Right); v.(*HostSet).Len() != 0 {
 		t.Fatal("hostset right minus")
 	}
-	if _, err := NewHost(&inventory.Host{Name: "x", Vars: map[string]any{"a": struct{}{}}}); err == nil {
+	if _, err := NewHost(&fleet.Host{Name: "x", Vars: map[string]any{"a": struct{}{}}}); err == nil {
 		t.Fatal("bad vars")
 	}
-	if _, err := r.hostSet(inventory.NewHostSet(&inventory.Host{Name: "x", Vars: map[string]any{"a": struct{}{}}})); err == nil {
+	if _, err := r.hostSet(fleet.NewHostSet(&fleet.Host{Name: "x", Vars: map[string]any{"a": struct{}{}}})); err == nil {
 		t.Fatal("bad host in set")
 	}
 	o := attrs("x", map[string]starlark.Value{"b": starlark.MakeInt(1), "a": starlark.None})
@@ -411,7 +411,7 @@ func TestValueSurface(t *testing.T) {
 	}
 	f := &Future{}
 	_ = f
-	for _, v := range []starlark.Value{&Secret{}, set, &PerHost{}, &Future{}, &Param{typ: &Type{kind: "int"}}, &Params{}, &Inventory{}, &Record{typ: &RecordType{name: "R"}}} {
+	for _, v := range []starlark.Value{&Secret{}, set, &PerHost{}, &Future{}, &Param{typ: &Type{kind: "int"}}, &Params{}, &Fleet{}, &Record{typ: &RecordType{name: "R"}}} {
 		v.Freeze()
 		if _, err := v.Hash(); err == nil {
 			t.Fatalf("%s hashed", v.Type())
@@ -419,7 +419,7 @@ func TestValueSurface(t *testing.T) {
 		_ = v.Truth()
 		_ = v.Type()
 	}
-	if (&Param{typ: &Type{kind: "int"}}).String() != "param(int)" || (&Inventory{}).String() != "inventory()" {
+	if (&Param{typ: &Type{kind: "int"}}).String() != "param(int)" || (&Fleet{}).String() != "fleet()" {
 		t.Fatal("strings")
 	}
 	if v, _ := (&Secret{}).Attr("nope"); v != nil {
@@ -428,8 +428,8 @@ func TestValueSurface(t *testing.T) {
 	if (&Secret{ref: secret.Ref{Backend: "env", Location: "X"}}).Ref().String() != "env:X" {
 		t.Fatal("secret ref")
 	}
-	if v, _ := (&Inventory{r: r}).Attr("nope"); v != nil {
-		t.Fatal("inventory attr")
+	if v, _ := (&Fleet{r: r}).Attr("nope"); v != nil {
+		t.Fatal("fleet attr")
 	}
 	if v, _ := (&PerHost{}).Attr("nope"); v != nil {
 		t.Fatal("perhost attr")

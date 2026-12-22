@@ -1,5 +1,5 @@
 # Takes NOPASSWD out of the rules of sudo. The old rules come back after 2
-# minutes, unless the play stops the timer.
+# minutes, unless the course stops the timer.
 
 check() {
 	if grep -rqE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d; then exit 1; fi

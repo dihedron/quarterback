@@ -28,7 +28,7 @@ func (p *Param) Freeze()               {}
 func (p *Param) Truth() starlark.Bool  { return true }
 func (p *Param) Hash() (uint32, error) { return 0, errors.New("a param cannot be hashed") }
 
-// Params is the value of PARAMS: the parameters of a play, by name.
+// Params is the value of PARAMS: the parameters of a course, by name.
 type Params struct {
 	names  []string
 	params map[string]*Param

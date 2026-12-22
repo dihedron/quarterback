@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
 )
@@ -27,7 +27,7 @@ type canned struct {
 	stdin   map[string]string
 }
 
-func (c *canned) Exec(_ context.Context, _ *inventory.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (c *canned) Exec(_ context.Context, _ *fleet.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	name := r.GetName()
@@ -64,7 +64,7 @@ func TestScripted(t *testing.T) {
 		"user": {"changed uid=7 gid=8 home=/h", "x=1"}, "group": {"gid=9"}, "package": {"changed version=1.2-3 manager=apk"},
 		"service": {"backend=openrc active=true enabled=false"}, "service_restart": {"backend=runit"}, "service_reload": {"fail=precondition"},
 	}}
-	got, err := b.play(c,
+	got, err := b.course(c,
 		`(lambda r: (r.changed, r.out.uid, r.out.gid, r.out.home))(user.user(h, name = "u", uid = 7, groups = ["a", "b"], password_hash = secret("file:`+b.env.Root+`/h")))`,
 		`user.user(h, name = "u", state = "absent").out.uid`,
 		`user.group(h, name = "g", gid = 9, system = True).out.gid`,
@@ -95,15 +95,15 @@ func TestReboot(t *testing.T) {
 		"boot_id": {"id=one", "id=one", "fail=unreachable", "id=two"},
 	}}
 	call := func(args string) string { return `kind(system.reboot, h, _become = "root"` + args + `)` }
-	if got, err := b.play(c, `system.reboot(h, _become = "root").out.seconds >= 4`); err != nil || got != "[True]" {
+	if got, err := b.course(c, `system.reboot(h, _become = "root").out.seconds >= 4`); err != nil || got != "[True]" {
 		t.Errorf("%s, %v", got, err)
 	}
-	if got, err := b.play(c, call(`, timeout = "1s"`)); err != nil || got != `["timeout"]` {
+	if got, err := b.course(c, call(`, timeout = "1s"`)); err != nil || got != `["timeout"]` {
 		t.Errorf("it never comes back: %s, %v", got, err)
 	}
 	for answer, want := range map[string]string{"id=": "precondition", "fail=unreachable": "unreachable"} {
 		c.answers["boot_id"] = []string{answer}
-		if got, err := b.play(c, call("")); err != nil || got != `["`+want+`"]` {
+		if got, err := b.course(c, call("")); err != nil || got != `["`+want+`"]` {
 			t.Errorf("%s: %s, %v", answer, got, err)
 		}
 	}
@@ -128,7 +128,7 @@ func TestTempdirLeft(t *testing.T) {
 	c := &canned{args: map[string][]string{}, stdin: map[string]string{}, answers: map[string][]string{
 		"file_tempdir": {"path=/tmp/.sr.1", "path=/tmp/.sr.2", "path=/etc"}, "file_set": {"fail=error"},
 	}}
-	got, err := b.play(c, `file.tempdir(h).out.path`, `file.tempdir(h).out.path`, `kind(file.tempdir, h)`)
+	got, err := b.course(c, `file.tempdir(h).out.path`, `file.tempdir(h).out.path`, `kind(file.tempdir, h)`)
 	if err != nil || got != `["/tmp/.sr.1", "/tmp/.sr.2", "error"]` || len(w) != 2 || w[0] != "cleaning up failed: file_set: exit code 1a" {
 		t.Errorf("%s, %v, %q", got, err, w)
 	}

@@ -1,8 +1,8 @@
-// Package inventory is the engine's model of the hosts it acts on (spec §5):
+// Package fleet is the engine's model of the hosts it acts on (spec §5):
 // hosts, groups and their variables, merged by one explicit rule at build
 // time, then frozen. Programs select from it with an expression language and
 // combine selections as HostSets; a --limit narrows every selection.
-package inventory
+package fleet
 
 import (
 	"errors"
@@ -27,7 +27,7 @@ var (
 // Access is how the engine reaches a host and escalates there. A group may
 // set it for its hosts; it merges as variables do.
 type Access struct {
-	Jump           string     // the inventory host to connect through
+	Jump           string     // the fleet host to connect through
 	Password       secret.Ref // of the login user, for hosts without keys
 	BecomePassword secret.Ref // what sudo asks for
 }
@@ -64,11 +64,11 @@ type Host struct {
 	// HostKeys, when set, replace known_hosts for this host.
 	HostKeys []ssh.PublicKey
 	// Runtime is true for a host made by the program (spec §5), not loaded
-	// from the inventory.
+	// from the fleet.
 	Runtime bool
 
 	origins map[string]string
-	ord     uint64 // position: inventory hosts first, then runtime hosts
+	ord     uint64 // position: fleet hosts first, then runtime hosts
 }
 
 // Origin says where a variable of the host came from: "host <name>" or
@@ -81,7 +81,7 @@ type group struct {
 	access Access
 }
 
-// Builder assembles an inventory; it is not safe for concurrent use.
+// Builder assembles a fleet; it is not safe for concurrent use.
 type Builder struct {
 	groups map[string]*group
 	order  []string
@@ -102,14 +102,14 @@ func NewBuilder() *Builder {
 // AddGroup declares a group, its variables and how its hosts are reached.
 func (b *Builder) AddGroup(name string, vars map[string]any, access Access) error {
 	if !namePattern.MatchString(name) {
-		return fmt.Errorf("inventory: invalid group name %q", name)
+		return fmt.Errorf("fleet: invalid group name %q", name)
 	}
 	if b.groups[name] != nil {
-		return fmt.Errorf("inventory: group %q declared twice", name)
+		return fmt.Errorf("fleet: group %q declared twice", name)
 	}
 	v, err := normalizeVars(vars)
 	if err != nil {
-		return fmt.Errorf("inventory: group %s: %w", name, err)
+		return fmt.Errorf("fleet: group %s: %w", name, err)
 	}
 	b.groups[name] = &group{name: name, vars: v, access: access}
 	b.order = append(b.order, name)
@@ -123,11 +123,11 @@ func (b *Builder) AddHost(s Spec) error {
 		return err
 	}
 	if b.names[s.Name] {
-		return fmt.Errorf("inventory: host %q declared twice", s.Name)
+		return fmt.Errorf("fleet: host %q declared twice", s.Name)
 	}
 	v, err := normalizeVars(s.Vars)
 	if err != nil {
-		return fmt.Errorf("inventory: host %s: %w", s.Name, err)
+		return fmt.Errorf("fleet: host %s: %w", s.Name, err)
 	}
 	b.names[s.Name] = true
 	b.hosts = append(b.hosts, &hostSpec{Spec: s, vars: v})
@@ -136,23 +136,23 @@ func (b *Builder) AddHost(s Spec) error {
 
 func check(s Spec) error {
 	if !namePattern.MatchString(s.Name) {
-		return fmt.Errorf("inventory: invalid host name %q", s.Name)
+		return fmt.Errorf("fleet: invalid host name %q", s.Name)
 	}
 	if s.Port < 0 || s.Port > 65535 {
-		return fmt.Errorf("inventory: host %s: invalid port %d", s.Name, s.Port)
+		return fmt.Errorf("fleet: host %s: invalid port %d", s.Name, s.Port)
 	}
 	switch s.Become {
 	case "", "sudo", "doas":
 	default:
-		return fmt.Errorf("inventory: host %s: become must be sudo or doas, not %q", s.Name, s.Become)
+		return fmt.Errorf("fleet: host %s: become must be sudo or doas, not %q", s.Name, s.Become)
 	}
 	if s.Jump == s.Name {
-		return fmt.Errorf("inventory: host %s: it cannot be its own jump host", s.Name)
+		return fmt.Errorf("fleet: host %s: it cannot be its own jump host", s.Name)
 	}
 	seen := map[string]bool{}
 	for _, g := range s.Groups {
 		if seen[g] {
-			return fmt.Errorf("inventory: host %s is in group %q twice", s.Name, g)
+			return fmt.Errorf("fleet: host %s is in group %q twice", s.Name, g)
 		}
 		seen[g] = true
 	}
@@ -164,9 +164,9 @@ func check(s Spec) error {
 // that give a key different values are an error naming both, unless the
 // host sets the key itself: there is no precedence between groups. Every
 // problem is reported, not only the first.
-func (b *Builder) Build() (*Inventory, error) {
+func (b *Builder) Build() (*Fleet, error) {
 	var errs []error
-	inv := &Inventory{byName: map[string]*Host{}, groups: map[string][]*Host{}, order: slices.Clone(b.order), next: &atomic.Uint64{}}
+	inv := &Fleet{byName: map[string]*Host{}, groups: map[string][]*Host{}, order: slices.Clone(b.order), next: &atomic.Uint64{}}
 	jumps := map[*Host]string{}
 	var ord uint64
 	for _, s := range b.hosts {
@@ -183,7 +183,7 @@ func (b *Builder) Build() (*Inventory, error) {
 		for _, gname := range s.Groups {
 			g := b.groups[gname]
 			if g == nil {
-				errs = append(errs, fmt.Errorf("inventory: host %s: unknown group %q", s.Name, gname))
+				errs = append(errs, fmt.Errorf("fleet: host %s: unknown group %q", s.Name, gname))
 				continue
 			}
 			for _, k := range sortedKeys(g.vars) {
@@ -192,7 +192,7 @@ func (b *Builder) Build() (*Inventory, error) {
 					continue // the host sets it: no ambiguity between its groups
 				}
 				if prev, ok := h.Vars[k]; ok && !reflect.DeepEqual(prev, v) {
-					errs = append(errs, fmt.Errorf("inventory: host %s: %q is %s in %s and %s in group %s", s.Name, k, show(prev), h.origins[k], show(v), gname))
+					errs = append(errs, fmt.Errorf("fleet: host %s: %q is %s in %s and %s in group %s", s.Name, k, show(prev), h.origins[k], show(v), gname))
 					continue
 				}
 				if _, ok := h.Vars[k]; !ok {
@@ -217,18 +217,18 @@ func (b *Builder) Build() (*Inventory, error) {
 	for _, h := range inv.hosts {
 		if name := jumps[h]; name != "" {
 			if h.Jump = inv.byName[name]; h.Jump == nil {
-				errs = append(errs, fmt.Errorf("inventory: host %s: unknown jump host %q", h.Name, name))
+				errs = append(errs, fmt.Errorf("fleet: host %s: unknown jump host %q", h.Name, name))
 			}
 		}
 	}
 	for _, h := range inv.hosts {
-		// a chain longer than the inventory goes round
+		// a chain longer than the fleet goes round
 		n := 0
 		for j := h.Jump; j != nil && n <= len(inv.hosts); j = j.Jump {
 			n++
 		}
 		if n > len(inv.hosts) {
-			errs = append(errs, fmt.Errorf("inventory: host %s: its jump hosts form a loop", h.Name))
+			errs = append(errs, fmt.Errorf("fleet: host %s: its jump hosts form a loop", h.Name))
 		}
 	}
 	if len(errs) > 0 {
@@ -267,7 +267,7 @@ func mergeField[T comparable](s *hostSpec, field string, own, v T, dst *T, group
 		return nil
 	}
 	if *dst != zero {
-		return fmt.Errorf("inventory: host %s: %s is %v in group %s and %v in group %s", s.Name, field, *dst, from[field], v, group)
+		return fmt.Errorf("fleet: host %s: %s is %v in group %s and %v in group %s", s.Name, field, *dst, from[field], v, group)
 	}
 	*dst, from[field] = v, group
 	return nil
@@ -280,8 +280,8 @@ func show(v any) string {
 	return fmt.Sprintf("%v", v)
 }
 
-// Inventory is a frozen set of hosts and groups, possibly limited.
-type Inventory struct {
+// Fleet is a frozen set of hosts and groups, possibly limited.
+type Fleet struct {
 	hosts  []*Host
 	byName map[string]*Host
 	groups map[string][]*Host
@@ -294,19 +294,19 @@ type Inventory struct {
 }
 
 // Host finds a host by name, whatever the limit; nil if there is none.
-func (inv *Inventory) Host(name string) *Host { return inv.byName[name] }
+func (inv *Fleet) Host(name string) *Host { return inv.byName[name] }
 
 // Groups are the group names, in declaration order.
-func (inv *Inventory) Groups() []string { return slices.Clone(inv.order) }
+func (inv *Fleet) Groups() []string { return slices.Clone(inv.order) }
 
 // All is every host within the limit.
-func (inv *Inventory) All() HostSet { return inv.within(NewHostSet(inv.hosts...)) }
+func (inv *Fleet) All() HostSet { return inv.within(NewHostSet(inv.hosts...)) }
 
 // Group is the members of a group within the limit; empty if it does not exist.
-func (inv *Inventory) Group(name string) HostSet { return inv.within(NewHostSet(inv.groups[name]...)) }
+func (inv *Fleet) Group(name string) HostSet { return inv.within(NewHostSet(inv.groups[name]...)) }
 
 // Select evaluates a selection expression within the limit.
-func (inv *Inventory) Select(expr string) (HostSet, error) {
+func (inv *Fleet) Select(expr string) (HostSet, error) {
 	e, err := Parse(expr)
 	if err != nil {
 		return HostSet{}, err
@@ -314,9 +314,9 @@ func (inv *Inventory) Select(expr string) (HostSet, error) {
 	return inv.All().Filter(e.Match), nil
 }
 
-// Limit returns the inventory with every selection narrowed to expr (the
+// Limit returns the fleet with every selection narrowed to expr (the
 // CLI's --limit); limits compose.
-func (inv *Inventory) Limit(expr string) (*Inventory, error) {
+func (inv *Fleet) Limit(expr string) (*Fleet, error) {
 	sel, err := inv.Select(expr)
 	if err != nil {
 		return nil, fmt.Errorf("--limit: %w", err)
@@ -331,9 +331,9 @@ func (inv *Inventory) Limit(expr string) (*Inventory, error) {
 }
 
 // LimitExpr is the limit in force, for the run header; empty if none.
-func (inv *Inventory) LimitExpr() string { return inv.limitExpr }
+func (inv *Fleet) LimitExpr() string { return inv.limitExpr }
 
-func (inv *Inventory) within(s HostSet) HostSet {
+func (inv *Fleet) within(s HostSet) HostSet {
 	if !inv.limited {
 		return s
 	}
@@ -341,22 +341,22 @@ func (inv *Inventory) within(s HostSet) HostSet {
 }
 
 // NewHost makes a host at run time (spec §5): an ordinary value, not added
-// to the inventory, placed after every inventory host in HostSets. Its
+// to the fleet, placed after every fleet host in HostSets. Its
 // groups are labels only: no group variables are merged into it.
-func (inv *Inventory) NewHost(s Spec) (*Host, error) {
+func (inv *Fleet) NewHost(s Spec) (*Host, error) {
 	if err := check(s); err != nil {
 		return nil, err
 	}
 	if inv.byName[s.Name] != nil {
-		return nil, fmt.Errorf("inventory: host %q already exists in the inventory", s.Name)
+		return nil, fmt.Errorf("fleet: host %q already exists in the fleet", s.Name)
 	}
 	v, err := normalizeVars(s.Vars)
 	if err != nil {
-		return nil, fmt.Errorf("inventory: host %s: %w", s.Name, err)
+		return nil, fmt.Errorf("fleet: host %s: %w", s.Name, err)
 	}
 	jump := inv.byName[s.Jump]
 	if s.Jump != "" && jump == nil {
-		return nil, fmt.Errorf("inventory: host %s: unknown jump host %q", s.Name, s.Jump)
+		return nil, fmt.Errorf("fleet: host %s: unknown jump host %q", s.Name, s.Jump)
 	}
 	h := &Host{Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
 		Jump: jump, Password: s.Password, BecomePassword: s.BecomePassword, HostKeys: slices.Clone(s.HostKeys),
@@ -462,7 +462,7 @@ type Var struct {
 	Origin string `json:"origin"`
 }
 
-// HostView is a host as "inventory show" and the run record present it.
+// HostView is a host as "fleet show" and the run record present it.
 type HostView struct {
 	Name    string `json:"name"`
 	Address string `json:"address,omitempty"`
@@ -479,9 +479,9 @@ type HostView struct {
 	Vars     map[string]Var `json:"vars"`
 }
 
-// Describe returns the hosts within the limit, in inventory order, with
+// Describe returns the hosts within the limit, in fleet order, with
 // their merged variables and the origin of each.
-func (inv *Inventory) Describe() []HostView {
+func (inv *Fleet) Describe() []HostView {
 	var out []HostView
 	for _, h := range inv.All().Hosts() {
 		v := HostView{Name: h.Name, Address: h.Address, Port: h.Port, User: h.User, Become: h.Become,

@@ -7,7 +7,7 @@ Status: built (`test/lab`). It completes the container lab of `make lab`, which 
 - Run every core operation against whole machines: a real init, a real package manager, a real restart. Containers cannot show `system.reboot`, units that survive it, kernel parameters, mounts or a firewall.
 - Cover the families the operations claim to support.
 - Be prepared by sidereal itself, so that the lab is also its first user.
-- In the end, replace the lab scripts of ligo, veho and similar projects by plays (section 5).
+- In the end, replace the lab scripts of ligo, veho and similar projects by courses (section 5).
 
 Not goals: a BSD target (B-10), load and soak runs (plan M10).
 
@@ -33,7 +33,7 @@ The pool uses LXD's `dir` driver, which needs no privileges and no block device 
 
 ## 3. How it works
 
-`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then plays do the rest, run by the `sidereal` on the `PATH` (v0.0.3 or later) with the LXD plugin of `sidereal.lock`. `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), waits for cloud-init and `sshd`, and writes the host keys, read through LXD's agent, to `.state/known_hosts` with `local.write`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidereal-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
+`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then courses do the rest, run by the `sidereal` on the `PATH` (v0.0.3 or later) with the LXD plugin of `sidereal.lock`. `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), waits for cloud-init and `sshd`, and writes the host keys, read through LXD's agent, to `.state/known_hosts` with `local.write`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidereal-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
 
 The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a broken snap wrapper, the tag on LXD objects, the preflight, the snapshots.
 
@@ -46,6 +46,6 @@ The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a 
 | The private key of the lab leaks | Made by `up`, mode 0600, in the git-ignored `.state`; it opens the lab machines only |
 | The lab fills the disk of the host | The preflight counts every disk and snapshot; disks are trimmed |
 
-## 5. Towards labs written as plays
+## 5. Towards labs written as courses
 
-The LXD objects and the machines are plays since the LXD plugin (backlog B-17), `host_key` and `local.write`: the plugin checks the tag of section 4, the host keys are read through the agent, and the confirmation of `down` is a required parameter. `lab.sh` keeps what a play does not do: the preflight, the SSH key, `status`, `ssh`, `stop` and `test`. Next: the labs of ligo and veho.
+The LXD objects and the machines are courses since the LXD plugin (backlog B-17), `host_key` and `local.write`: the plugin checks the tag of section 4, the host keys are read through the agent, and the confirmation of `down` is a required parameter. `lab.sh` keeps what a course does not do: the preflight, the SSH key, `status`, `ssh`, `stop` and `test`. Next: the labs of ligo and veho.

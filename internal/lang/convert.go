@@ -15,7 +15,7 @@ import (
 // maxDepth bounds the nesting of converted values.
 const maxDepth = 64
 
-// ToStarlark converts plain Go data (inventory vars, decoded documents) into
+// ToStarlark converts plain Go data (fleet vars, decoded documents) into
 // frozen Starlark values. Maps become dicts with sorted keys, so the result
 // does not depend on Go's map order.
 func ToStarlark(v any) (starlark.Value, error) { return toStarlark(v, 0) }

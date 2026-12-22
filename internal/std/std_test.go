@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/internal/secret"
@@ -30,11 +30,11 @@ import (
 	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
 )
 
-// bench runs plays against this machine.
+// bench runs courses against this machine.
 type bench struct {
 	t    *testing.T
 	env  std.Env
-	work string // what the plays call W
+	work string // what the courses call W
 	bus  *event.Bus
 }
 
@@ -69,14 +69,14 @@ def main(ctx):
 // eval gives the values of the expressions, as Starlark prints them.
 func (b *bench) eval(exprs ...string) string {
 	b.t.Helper()
-	v, err := b.play(sdktest.Shell{}, exprs...)
+	v, err := b.course(sdktest.Shell{}, exprs...)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	return v
 }
 
-func (b *bench) play(target sdktest.Target, exprs ...string) (string, error) {
+func (b *bench) course(target sdktest.Target, exprs ...string) (string, error) {
 	b.t.Helper()
 	set, err := plugin.Embed(b.t.Context(), std.Plugin(b.env), plugin.Options{Transport: target, Events: b.bus})
 	if err != nil {
@@ -96,11 +96,11 @@ func (b *bench) play(target sdktest.Target, exprs ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	inv, err := inventory.NewBuilder().Build()
+	inv, err := fleet.NewBuilder().Build()
 	if err != nil {
 		return "", err
 	}
-	v, err := p.Run(b.t.Context(), lang.RunOptions{Inventory: inv, Now: time.Now(), Resolve: secret.Resolver{Root: b.env.Root}.Resolve})
+	v, err := p.Run(b.t.Context(), lang.RunOptions{Fleet: inv, Now: time.Now(), Resolve: secret.Resolver{Root: b.env.Root}.Resolve})
 	if err != nil {
 		return "", err
 	}
@@ -342,7 +342,7 @@ func TestTempdir(t *testing.T) {
 	}
 	_ = os.Remove(dirs[3])
 	for _, bad := range []string{"/tmp/.sr.x/../../etc", "/tmp/.sr.x/sub", "/tmp/.sr.", "/etc/.sr.abc"} {
-		if _, err := b.play(fakeTempdir{path: bad}, `file.tempdir(h)`); err == nil || !strings.Contains(err.Error(), "cannot make a directory") {
+		if _, err := b.course(fakeTempdir{path: bad}, `file.tempdir(h)`); err == nil || !strings.Contains(err.Error(), "cannot make a directory") {
 			t.Errorf("tempdir %q: got %v, want rejection", bad, err)
 		}
 	}
@@ -353,7 +353,7 @@ type fakeTempdir struct {
 	path string
 }
 
-func (f fakeTempdir) Exec(_ context.Context, _ *inventory.Host, _ string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (f fakeTempdir) Exec(_ context.Context, _ *fleet.Host, _ string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	if q.GetName() == "file_tempdir" {
 		return &pluginv1.ExecResponse{Records: []*pluginv1.Record{{Type: "out", Key: "path", Value: []byte(f.path)}}}, nil
 	}
@@ -403,7 +403,7 @@ type plantTarLink struct {
 	victim string
 }
 
-func (p plantTarLink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (p plantTarLink) Exec(ctx context.Context, h *fleet.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	if q.GetName() == "file_unpack" && len(q.GetArgs()) > 0 {
 		dir := filepath.Dir(q.GetArgs()[0])
 		if fi, err := os.Stat(dir); err != nil || filepath.Dir(dir) != "/tmp" || fi.Mode().Perm() != 0o700 {
@@ -428,7 +428,7 @@ func TestUnpackIgnoresArchiveTarSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.write("victim", "keep")
-	if _, err := b.play(plantTarLink{victim: b.work + "/victim"}, fmt.Sprintf(`file.unpack(h, src = "a.tar.gz", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app/ok")); err != nil {
+	if _, err := b.course(plantTarLink{victim: b.work + "/victim"}, fmt.Sprintf(`file.unpack(h, src = "a.tar.gz", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app/ok")); err != nil {
 		t.Fatal(err)
 	}
 	b.has("victim", "keep")
@@ -457,7 +457,7 @@ type racing struct {
 	file string
 }
 
-func (r racing) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (r racing) Exec(ctx context.Context, h *fleet.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	if q.GetName() == "file_write" {
 		if err := os.WriteFile(r.file, []byte("theirs"), 0o600); err != nil {
 			return nil, err
@@ -474,7 +474,7 @@ type swapToSymlink struct {
 	afterRm      bool // the link comes after the script removed the path
 }
 
-func (s swapToSymlink) Exec(ctx context.Context, h *inventory.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (s swapToSymlink) Exec(ctx context.Context, h *fleet.Host, user string, q *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	if q.GetName() == "file_set" {
 		_ = os.RemoveAll(s.path)
 		if err := os.Symlink(s.target, s.path); err != nil {
@@ -495,7 +495,7 @@ func TestFileSetRefusesSymlinkRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.write("managed", "hello")
-	if _, err := b.play(swapToSymlink{path: b.work + "/managed", target: victim}, fmt.Sprintf(`file.attrs(h, path = %q, mode = "0644")`, b.work+"/managed")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+	if _, err := b.course(swapToSymlink{path: b.work + "/managed", target: victim}, fmt.Sprintf(`file.attrs(h, path = %q, mode = "0644")`, b.work+"/managed")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
 		t.Fatalf("file.attrs on raced symlink: %v", err)
 	}
 	if fi, err := os.Stat(victim); err != nil || fi.Mode().Perm() != 0o600 {
@@ -505,13 +505,13 @@ func TestFileSetRefusesSymlinkRace(t *testing.T) {
 	if err := os.Mkdir(victimDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.play(swapToSymlink{path: b.work + "/newdir", target: victimDir}, fmt.Sprintf(`file.directory(h, path = %q, mode = "0755")`, b.work+"/newdir")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+	if _, err := b.course(swapToSymlink{path: b.work + "/newdir", target: victimDir}, fmt.Sprintf(`file.directory(h, path = %q, mode = "0755")`, b.work+"/newdir")); err == nil || !strings.Contains(err.Error(), "symbolic link") {
 		t.Fatalf("file.directory on raced symlink: %v", err)
 	}
 	if fi, err := os.Stat(victimDir); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("victimDir mode changed: %v, %v", fi, err)
 	}
-	if _, err := b.play(swapToSymlink{path: b.work + "/l", target: victimDir, afterRm: true}, fmt.Sprintf(`file.link(h, path = %q, target = "/x/planted")`, b.work+"/l")); err == nil || !strings.Contains(err.Error(), "cannot make the link") {
+	if _, err := b.course(swapToSymlink{path: b.work + "/l", target: victimDir, afterRm: true}, fmt.Sprintf(`file.link(h, path = %q, target = "/x/planted")`, b.work+"/l")); err == nil || !strings.Contains(err.Error(), "cannot make the link") {
 		t.Errorf("file.link on raced symlink: %v", err)
 	}
 	if left, err := os.ReadDir(victimDir); err != nil || len(left) != 0 {
@@ -526,7 +526,7 @@ func TestConcurrentModification(t *testing.T) {
 		`file.replace(h, path = %q, regex = "ours", repl = "x")`, `file.content(h, path = %q, data = "x")`,
 	} {
 		b.write("f", "ours")
-		v, err := b.play(racing{file: b.work + "/f"}, fmt.Sprintf(call, b.work+"/f"))
+		v, err := b.course(racing{file: b.work + "/f"}, fmt.Sprintf(call, b.work+"/f"))
 		if err == nil || !strings.Contains(err.Error(), "changed by someone else") {
 			t.Errorf("%s: %v, %v", call, v, err)
 		}
@@ -633,7 +633,7 @@ func TestPreflight(t *testing.T) {
 	}
 	b.want(`["precondition"]`, `kind(service.restart, h, name = "sr-nobody")`)
 	c := &canned{args: map[string][]string{}, stdin: map[string]string{}, answers: map[string][]string{"file_stat": {"type=absent"}}}
-	got, err := b.play(noTools{c}, `(lambda e: (e.kind, e.message))(attempt(file.unpack, h, src = "a.tar.xz", dest = "/x", creates = "/x/y").error)`)
+	got, err := b.course(noTools{c}, `(lambda e: (e.kind, e.message))(attempt(file.unpack, h, src = "a.tar.xz", dest = "/x", creates = "/x/y").error)`)
 	if err != nil || got != `[("missing_tool", "unpacking a.tar.xz needs tar, which is not installed")]` {
 		t.Errorf("%s, %v", got, err)
 	}
@@ -642,7 +642,7 @@ func TestPreflight(t *testing.T) {
 // noTools is a host with nothing installed.
 type noTools struct{ *canned }
 
-func (noTools) Features(context.Context, *inventory.Host, []string) (map[string]string, error) {
+func (noTools) Features(context.Context, *fleet.Host, []string) (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
@@ -717,7 +717,7 @@ type failedUpload struct {
 	dir string
 }
 
-func (u *failedUpload) Put(_ context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, _ io.Reader) error {
+func (u *failedUpload) Put(_ context.Context, _ *fleet.Host, _ string, f *pluginv1.PutHeader, _ io.Reader) error {
 	u.dir = filepath.Dir(f.GetPath())
 	return fmt.Errorf("upload interrupted")
 }
@@ -728,7 +728,7 @@ func TestUnpackCleansFailedUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := new(failedUpload)
-	_, err := b.play(u, fmt.Sprintf(`file.unpack(h, src = "upload.tar", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app"))
+	_, err := b.course(u, fmt.Sprintf(`file.unpack(h, src = "upload.tar", dest = %q, creates = %q)`, b.work+"/out", b.work+"/out/app"))
 	if err == nil || !strings.Contains(err.Error(), "upload interrupted") || u.dir == "" {
 		t.Fatalf("expected failed upload: %v", err)
 	}

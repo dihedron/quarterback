@@ -1,8 +1,8 @@
 # CIS hardening of Rocky Linux 9
 
-A play that hardens Rocky Linux 9 after the CIS Benchmark, server profile, level 1 or 2. It is the sister of [`cis-ubuntu-24.04`](../cis-ubuntu-24.04), with the same structure and parameters.
+A course that hardens Rocky Linux 9 after the CIS Benchmark, server profile, level 1 or 2. It is the sister of [`cis-ubuntu-24.04`](../cis-ubuntu-24.04), with the same structure and parameters.
 
-The checks that score it follow the CIS Red Hat Enterprise Linux 9 Benchmark v2.0.0, so the play does too. CIS also publishes a benchmark for Rocky Linux 9; its numbering was not compared.
+The checks that score it follow the CIS Red Hat Enterprise Linux 9 Benchmark v2.0.0, so the course does too. CIS also publishes a benchmark for Rocky Linux 9; its numbering was not compared.
 
 This is not a CIS product and has no certification. It cites the numbers of the recommendations; their text is in the documents that CIS publishes.
 
@@ -10,9 +10,9 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 
 ```bash
 cd showcases/cis-rocky-9
-sidereal play run -p level=1 site.star                    # level 1
-sidereal play run -p level=2 -p reboot=true site.star     # both levels, restarting if needed
-sidereal play run -p level=2 audit.star                   # score, with OpenSCAP
+sidereal course apply -p level=1 site.star                    # level 1
+sidereal course apply -p level=2 -p reboot=true site.star     # both levels, restarting if needed
+sidereal course apply -p level=2 audit.star                   # score, with OpenSCAP
 ```
 
 For every rule of level 2:
@@ -21,18 +21,18 @@ For every rule of level 2:
 export SUDO_PASSWORD=...                                     # at least 14 characters of 4 classes
 export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
 export ROOT_HASH="$(openssl passwd -6)"                      # it asks for the password of root
-sidereal play run -i inventory-password.star -p level=2 -p reboot=true \
+sidereal course apply -f fleet-password.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p root_password_hash=env:ROOT_HASH \
   -p grub_password_hash="$(cat grub.hash)" site.star
 ```
 
-The README of the Ubuntu play explains the parameters. What is different here:
+The README of the Ubuntu course explains the parameters. What is different here:
 
 - `root_password_hash`: CIS wants root to have a password, for the console. SSH stays closed to root.
 - `grub_password_hash`: the output of `grub2-mkpasswd-pbkdf2`. It is optional, as on Ubuntu, and protects the editing of boot entries, not a plain start.
-- SELinux must be on, enforcing or permissive. A host without it has files without labels, and the policy would lock everybody out, so the play stops before it changes anything.
+- SELinux must be on, enforcing or permissive. A host without it has files without labels, and the policy would lock everybody out, so the course stops before it changes anything.
 
 Try it on a copy of the host first. At level 2 a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off.
 
@@ -54,12 +54,12 @@ The first column was measured before the lab turned SELinux on, which accounts f
 
 ## Choices
 
-- **One logger.** CIS wants journald or rsyslog, not both. The play keeps journald, with its logs on disk, and turns rsyslog off.
+- **One logger.** CIS wants journald or rsyslog, not both. The course keeps journald, with its logs on disk, and turns rsyslog off.
 - **firewalld**, with the port of SSH and those of `tcp_ports`; the service of nftables is masked.
 - **Cryptography** comes from the system-wide policy, with five modules that take out weak algorithms, and not from the settings of `sshd`.
 - **PAM** goes through a profile of `authselect` made for the host, a copy of the one in use. A copy does not follow later changes of its original.
 
-It leaves the same things to people as the Ubuntu play, and lists services that run without an SELinux policy of their own.
+It leaves the same things to people as the Ubuntu course, and lists services that run without an SELinux policy of their own.
 
 ## What it taught about sidereal
 

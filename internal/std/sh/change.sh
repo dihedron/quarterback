@@ -31,7 +31,7 @@ change() {
 as_whom() { [ "$(id -u)" = 0 ] || printf ' as %s: it may need _become = True' "$(id -un)"; }
 
 # unmet KIND MESSAGE: something is missing. Only a warning in check mode: an
-# earlier operation of the play may bring it.
+# earlier operation of the course may bring it.
 unmet() {
 	if [ "$mode" = check ]; then
 		sr_warn "$2"

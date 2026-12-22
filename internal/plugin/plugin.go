@@ -25,7 +25,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/secret"
 	"github.com/dihedron/sidereal/internal/std"
@@ -174,17 +174,17 @@ func (s *Set) Info() []Info {
 	return out
 }
 
-// List adds the hosts that inventory plugin name finds to b.
-func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error {
+// List adds the hosts that fleet plugin name finds to b.
+func (s *Set) List(ctx context.Context, b *fleet.Builder, name string) error {
 	i := slices.IndexFunc(s.plugins, func(p *Plugin) bool { return p.manifest.GetName() == name })
 	if i < 0 {
 		return fmt.Errorf("no plugin %q in %s", name, Lockfile)
 	}
 	p := s.plugins[i]
-	if p.manifest.GetInventory() == nil {
-		return fmt.Errorf("plugin %s is not an inventory source", name)
+	if p.manifest.GetFleet() == nil {
+		return fmt.Errorf("plugin %s is not a fleet source", name)
 	}
-	settings, refs, err := s.o.Config.Source(name, p.manifest.GetInventory())
+	settings, refs, err := s.o.Config.Source(name, p.manifest.GetFleet())
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error
 	if err != nil {
 		return err
 	}
-	r, err := pluginv1.NewInventorySourceClient(p.conn).List(ctx, &pluginv1.ListRequest{Config: settings, Secrets: secrets})
+	r, err := pluginv1.NewFleetSourceClient(p.conn).List(ctx, &pluginv1.ListRequest{Config: settings, Secrets: secrets})
 	if err != nil {
 		return rpc(err)
 	}
@@ -201,7 +201,7 @@ func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error
 		if err != nil {
 			return fmt.Errorf("group %s: %w", g.GetName(), err)
 		}
-		if err := b.AddGroup(g.GetName(), vars, inventory.Access{}); err != nil {
+		if err := b.AddGroup(g.GetName(), vars, fleet.Access{}); err != nil {
 			return err
 		}
 	}
@@ -210,7 +210,7 @@ func (s *Set) List(ctx context.Context, b *inventory.Builder, name string) error
 		if err != nil {
 			return fmt.Errorf("host %s: %w", h.GetName(), err)
 		}
-		if err := b.AddHost(inventory.Spec{
+		if err := b.AddHost(fleet.Spec{
 			Name: h.GetName(), Address: h.GetAddress(), Port: int(h.GetPort()), User: h.GetUser(),
 			Become: h.GetBecome(), Groups: h.GetGroups(), Vars: vars,
 		}); err != nil {
@@ -441,7 +441,7 @@ func (s *Set) Describe() ([]config.Setting, error) {
 	var out []config.Setting
 	for _, p := range s.plugins {
 		m := p.manifest
-		ss, err := s.o.Config.Describe(m.GetName(), m.GetConfig(), m.GetInventory())
+		ss, err := s.o.Config.Describe(m.GetName(), m.GetConfig(), m.GetFleet())
 		if err != nil {
 			return nil, err
 		}

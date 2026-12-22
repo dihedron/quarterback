@@ -72,7 +72,7 @@ plan() {
 	fi
 	if ! known "$name"; then
 		unmet precondition "there is no service $name on this host ($backend)"
-		sr_changed # check mode: what brings it may come earlier in the play
+		sr_changed # check mode: what brings it may come earlier in the course
 		return 0
 	fi
 	case $enabled in

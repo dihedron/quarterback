@@ -4,7 +4,7 @@ Status: sketch, for review. Backlog B-17; [sidereal-lab.md](sidereal-lab.md) §5
 
 ## 1. Purpose
 
-A first-party plugin that manages LXD through its REST API: projects, networks, storage pools and volumes, profiles, instances, snapshots, and commands and files inside instances. With it, a play can build and reset a lab, so that `test/lab/lab.sh` and the lab scripts of ligo and veho become plays.
+A first-party plugin that manages LXD through its REST API: projects, networks, storage pools and volumes, profiles, instances, snapshots, and commands and files inside instances. With it, a course can build and reset a lab, so that `test/lab/lab.sh` and the lab scripts of ligo and veho become courses.
 
 Non-goals for the first version: clustering (members, groups, evacuation), images as objects of their own (publish, export, aliases), certificates and trust, network ACLs, forwards, peers and zones, storage buckets, metrics, migration between servers, and interactive consoles. The generic operation of §4.3 reaches most of them anyway.
 
@@ -18,7 +18,7 @@ Non-goals for the first version: clustering (members, groups, evacuation), image
 | Transports | The Unix socket of the controller, and HTTPS with a client certificate, both from the first version | The socket is how the lab works today; HTTPS reaches a remote LXD |
 | Shape | One idempotent operation per kind of object, with `state`, like `user.user`; actions (`exec`, `restore`) are not idempotent | As the core operations (spec §6) |
 | Ownership | An endpoint may name a tag; then the plugin sets it on what it creates, and refuses to change or delete what lacks it | The lab's safety rule (`sidereal-lab.md` §4), moved into the plugin |
-| Concurrency | Every change sends the `ETag` of what it read in `If-Match`; a mismatch is `concurrent_modification` | Two plays, or a play and a person, cannot overwrite each other silently |
+| Concurrency | Every change sends the `ETag` of what it read in `If-Match`; a mismatch is `concurrent_modification` | Two courses, or a course and a person, cannot overwrite each other silently |
 | Where the code lives | [dihedron/sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), a module of its own; the binary is `sidereal-lxd`, installed with `sidereal plugin install` | The license differs from sidereal's. It depends on a tagged release of sidereal's SDK, which proves the SDK from outside |
 | Incus | Not targeted; no LXD-only feature is used where Incus differs, so that a later `incus` endpoint is cheap | Open question 2 |
 
@@ -37,7 +37,7 @@ remote = lxd.connect(url = "https://lxd.example.org:8443",
 | `socket` | Path of the Unix socket. Default: the snap's, then `/var/lib/lxd/unix.socket` |
 | `url`, `client_cert`, `client_key`, `server_cert` | HTTPS. The server certificate is pinned: there is no trust on first use and no system CA. `client_key` is a secret |
 | `project` | The project of every operation, unless one overrides it. Default `default` |
-| `owner` | A config key that marks what the play owns, such as `user.sidereal-lab`. Set to `yes` on every object the plugin creates; an object without it is read, never changed or deleted |
+| `owner` | A config key that marks what the course owns, such as `user.sidereal-lab`. Set to `yes` on every object the plugin creates; an object without it is read, never changed or deleted |
 | `timeout` | Of one request, and of one wait on an operation |
 
 `Connect` checks the server (`GET /1.0`), its API extensions, and that the project exists.
@@ -46,7 +46,7 @@ remote = lxd.connect(url = "https://lxd.example.org:8443",
 
 ### 4.1 Objects
 
-Each takes the endpoint first, and `state = "present" | "absent"` (default `present`). `config` and `devices` are compared key by key: keys the play gives are set, others are left as they are unless `exact = True`. `Check` gives the difference as a diff, as file operations do.
+Each takes the endpoint first, and `state = "present" | "absent"` (default `present`). `config` and `devices` are compared key by key: keys the course gives are set, others are left as they are unless `exact = True`. `Check` gives the difference as a diff, as file operations do.
 
 | Operation | API | Arguments besides `name`, `description`, `config` |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Each takes the endpoint first, and `state = "present" | "absent"` (default `pres
 | `lxd.profile` | `/1.0/profiles` | `devices` |
 | `lxd.instance` | `/1.0/instances` | `type` (`container`, `virtual-machine`), `image` (alias or fingerprint, with `server` and `protocol`, for creation), `profiles`, `devices`, `state = "running" \| "stopped" \| "absent"`, `wait_agent` |
 
-What can only be set at creation (an instance's type or image, a pool's driver) is never changed in place: a different value fails with `precondition`, naming the argument. A play that wants a new instance deletes the old one first, in sight.
+What can only be set at creation (an instance's type or image, a pool's driver) is never changed in place: a different value fails with `precondition`, naming the argument. A course that wants a new instance deletes the old one first, in sight.
 
 `lxd.instance` with `state = "absent"` stops the instance first. `wait_agent = True` waits until `lxd-agent` answers inside a virtual machine, so that `exec` and `file` work. A running instance returns `ipv4`, its first global IPv4 address, and `addresses`, its global addresses by interface as the instance names them (`enp5s0` in a virtual machine); both are empty until it has an address, which a fixed `ipv4.address` on its `nic` device gives at once.
 
@@ -76,7 +76,7 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 
 `lxd.object(lx, path = "network-acls", name, body, state)` manages any collection whose objects are created with `POST`, changed with `PATCH` and deleted with `DELETE`, comparing only the fields of `body`. It covers the long tail (network ACLs, forwards, zones, buckets) without an operation for each, at the price of no schema. `lxd.query(lx, path)` is a `GET` of any path.
 
-## 5. Plays (target)
+## 5. Courses (target)
 
 `template.render`, `read` and `zip` stand for what the language offers; check their names when the code is written.
 
@@ -101,7 +101,7 @@ def main(ctx):
     })
 
     keys = join([spawn(machine, lx, m) for m in MACHINES])  # in parallel
-    # what the tests and later plays trust: written once, read through the agent
+    # what the tests and later courses trust: written once, read through the agent
     local.write(dest = ".state/known_hosts", mode = "0600", overwrite = True,  # new keys after a rebuild
                 content = "".join(["%s %s\n" % (m["address"], k) for m, k in zip(MACHINES, keys)]))
 
@@ -188,12 +188,12 @@ def main(ctx):
 | Threat | Mitigation | Residual risk |
 | --- | --- | --- |
 | The plugin holds root of the LXD host: access to the socket, or a trusted client certificate, is root there | Spec §9: pinned by hash, an empty environment, secrets for declared endpoints only | A faulty or malicious plugin does whatever LXD allows. `owner` guards against mistakes, not against the plugin |
-| A play deletes or changes what it does not own (another project, a production instance) | `owner`: objects without the key are never changed or deleted; `project` is explicit; no operation acts on all objects at once | Without `owner`, the play can touch every object of the project. A tag is only a config key: anyone with access to LXD can set it |
+| A course deletes or changes what it does not own (another project, a production instance) | `owner`: objects without the key are never changed or deleted; `project` is explicit; no operation acts on all objects at once | Without `owner`, the course can touch every object of the project. A tag is only a config key: anyone with access to LXD can set it |
 | Someone in the middle answers for a remote LXD | HTTPS only with a pinned `server_cert`; no plain HTTP, no trust on first use | Whoever holds the private key of the server |
 | The client key, or a secret given to `exec` or `file_put`, leaks | Secrets in `secret_env`, `secret_data` and `client_key` go to the redactor; they never appear in results or events; the key stays in the plugin's memory | `exec` output that transforms a secret is not recognised (spec §9) |
 | A hostile or broken server sends huge or malformed answers | LXD's client decodes the API; the plugin bounds what it reads itself (`exec` output, files) and has fuzz targets for it | The client's own limits |
 | A long operation hangs a run | Every wait has the operation's deadline; on cancel, the plugin cancels the LXD operation (`DELETE /1.0/operations/{id}`) when it can | Some LXD operations cannot be cancelled: they finish after the run |
-| A play's instance is built from an image someone replaced | `image` takes a fingerprint as well as an alias; images come from the server the play names, over HTTPS | An alias trusts that server |
+| A course's instance is built from an image someone replaced | `image` takes a fingerprint as well as an alias; images come from the server the course names, over HTTPS | An alias trusts that server |
 
 ## 7. Tests
 
@@ -213,9 +213,9 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 2 | Objects without a lifecycle: `project`, `network`, `storage_pool`, `storage_volume`, `profile`, with `owner` and diffs | Each passes the harness against the fake and against LXD |
 | 3 | `lxd.instance`: create from an image, config and devices, running, stopped and absent, `wait_agent` | A container and a VM go through every state twice |
 | 4 | `snapshot`, `restore`, `exec`, `file_put`, `file_get`, and `lxd.object` | The lab test covers them; secrets are absent from events |
-| 5 | Core: `host(..., host_key = ...)`, a host whose key a play supplies (spec §5 and §10) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
-| 5b | Core: `local.write`, a file of the project written by a play (spec §6 and §10); sidereal 0.0.3 | A play writes `.state/known_hosts`; `dest` outside the project is refused, and so is a different file already there without `overwrite = True` |
-| 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the play built |
+| 5 | Core: `host(..., host_key = ...)`, a host whose key a course supplies (spec §5 and §10) | A course makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
+| 5b | Core: `local.write`, a file of the project written by a course (spec §6 and §10); sidereal 0.0.3 | A course writes `.state/known_hosts`; `dest` outside the project is refused, and so is a different file already there without `overwrite = True` |
+| 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the course built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
 
 Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not.
@@ -229,9 +229,9 @@ Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 
 - Then `prepare.star`, a snapshot `baseline` of the stopped machines of `LAB_SNAPSHOTS`, and `fstrim` after each start. `reset` restores the snapshots, makes the data disks again, and makes the machines without a snapshot again.
 - The host keys, read through the agent, go to `.state/known_hosts` with `local.write`, where `TestMachines`, `sidereal.yaml` and `prepare.star` find them.
 
-`lab.sh` keeps what a play does not do: the preflight (`/dev/kvm`, memory, disk, the tag on existing objects), the lab's SSH key (`ssh-keygen`), `status`, `ssh`, `stop` and `test`; `up`, `reset`, `down` and `start` call the plays. `baseline.star` saves the snapshots once `prepare.star` has run. The plays of `test/lab` are the reference; the samples above are sketches of them. `down` passes `-p destroy=sidereal-lab` after the prompt.
+`lab.sh` keeps what a course does not do: the preflight (`/dev/kvm`, memory, disk, the tag on existing objects), the lab's SSH key (`ssh-keygen`), `status`, `ssh`, `stop` and `test`; `up`, `reset`, `down` and `start` call the courses. `baseline.star` saves the snapshots once `prepare.star` has run. The courses of `test/lab` are the reference; the samples above are sketches of them. `down` passes `-p destroy=sidereal-lab` after the prompt.
 
-The plays are developed against a project of their own, `sidereal-lab-dev` on `10.246.0.0/24`, with one machine with a snapshot and one without. The acceptance is a night run (AGENTS.md rules 14 and 15): `lab.sh down` of the lab `lab.sh` built, `lab.sh up` through the plays, `make lab-vms`.
+The courses are developed against a project of their own, `sidereal-lab-dev` on `10.246.0.0/24`, with one machine with a snapshot and one without. The acceptance is a night run (AGENTS.md rules 14 and 15): `lab.sh down` of the lab `lab.sh` built, `lab.sh up` through the courses, `make lab-vms`.
 
 ## 9. Open questions
 

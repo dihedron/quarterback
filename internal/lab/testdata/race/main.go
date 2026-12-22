@@ -1,4 +1,4 @@
-// Race plays an account that does not want a directory of its own removed
+// Race courses an account that does not want a directory of its own removed
 // safely: it makes directories in TREE, and keeps exchanging each one with a
 // link to VICTIM, so that whoever removes TREE may remove what VICTIM has. It
 // runs on a target of the lab.

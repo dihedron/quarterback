@@ -22,7 +22,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/remote"
 	"github.com/dihedron/sidereal/internal/secret"
@@ -107,7 +107,7 @@ func TestLab(t *testing.T) {
 	p := l.pool(t, "lab-1")
 	for family, become := range map[string]string{"debian": "sudo", "alma": "sudo", "alpine": "doas"} {
 		t.Run(family, func(t *testing.T) {
-			h := &inventory.Host{Name: family, Address: l.ip[family], Port: 22, User: "deploy", Become: become}
+			h := &fleet.Host{Name: family, Address: l.ip[family], Port: 22, User: "deploy", Become: become}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			if err := p.Wait(ctx, h, lang.Condition{Kind: "ssh"}); err != nil {
@@ -178,8 +178,8 @@ func TestLab(t *testing.T) {
 	}
 
 	t.Run("jump", func(t *testing.T) {
-		via := &inventory.Host{Name: "via", Address: l.ip["alpine"], Port: 22, User: "deploy"}
-		h := &inventory.Host{Name: "behind", Address: l.ip["debian"], Port: 22, User: "deploy", Jump: via}
+		via := &fleet.Host{Name: "via", Address: l.ip["alpine"], Port: 22, User: "deploy"}
+		h := &fleet.Host{Name: "behind", Address: l.ip["debian"], Port: 22, User: "deploy", Jump: via}
 		free := l.pool(t, "lab-1") // the run that has the lease
 		r, err := free.Exec(t.Context(), h, "", &pluginv1.ExecRequest{Script: `echo "${SSH_CONNECTION%% *}"`})
 		if err != nil || strings.TrimSpace(string(r.GetStdout())) != l.ip["alpine"] {
@@ -195,8 +195,8 @@ func TestLab(t *testing.T) {
 	}
 }
 
-// TestPlay runs the program itself, as an operator does.
-func TestPlay(t *testing.T) {
+// TestCourse runs the program itself, as an operator does.
+func TestCourse(t *testing.T) {
 	l := start(t)
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "sidereal")
@@ -208,11 +208,11 @@ func TestPlay(t *testing.T) {
 		fmt.Fprintf(&inv, "host(%q, address = %q, user = \"deploy\")\n", family, ip)
 	}
 	for name, src := range map[string]string{
-		"sidereal.yaml":  "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
-		"inventory.star": inv.String(),
+		"sidereal.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
+		"fleet.star":    inv.String(),
 		"site.star": `load("@op//cmd", "cmd")
 def main(ctx):
-    hosts = ctx.inventory.all()
+    hosts = ctx.fleet.all()
     for h in hosts:
         wait_for(h, timeout = "30s")
     return parallel(hosts, lambda h: cmd.run(h, argv = ["uname", "-s"]).out.stdout).values()
@@ -221,20 +221,20 @@ def main(ctx):
 			t.Fatal(err)
 		}
 	}
-	play := func(args ...string) (string, error) {
-		c := exec.Command(bin, append([]string{"play", "run", "site.star"}, args...)...)
+	course := func(args ...string) (string, error) {
+		c := exec.Command(bin, append([]string{"course", "apply", "site.star"}, args...)...)
 		c.Dir = dir
 		out, err := c.CombinedOutput()
 		return string(out), err
 	}
-	if out, err := play(); err == nil || !strings.Contains(out, "--accept-new-hostkeys") {
+	if out, err := course(); err == nil || !strings.Contains(out, "--accept-new-hostkeys") {
 		t.Errorf("unknown host keys: %v\n%s", err, out)
 	}
-	out, err := play("--accept-new-hostkeys")
+	out, err := course("--accept-new-hostkeys")
 	if err != nil || strings.Count(out, "accepted a new host key") != 3 {
 		t.Errorf("%v\n%s", err, out)
 	}
-	if out, err = play(); err != nil {
+	if out, err = course(); err != nil {
 		t.Errorf("the second run: %v\n%s", err, out)
 	}
 	_, _ = io.WriteString(os.Stdout, out)

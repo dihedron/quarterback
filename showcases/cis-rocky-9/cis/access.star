@@ -73,7 +73,7 @@ def sudo(h):
     )
 
 def sudo_password(h, ref):
-    """5.2.4: sudo asks for a password. If the one of the inventory is wrong, the
+    """5.2.4: sudo asks for a password. If the one of the fleet is wrong, the
     old rules come back by themselves, or nobody could undo this."""
     user.user(h, name = h.user, password_hash = secret(ref), _become = True)
     if cmd.ensure(

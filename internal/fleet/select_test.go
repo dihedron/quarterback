@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"strings"
@@ -112,7 +112,7 @@ func FuzzParse(f *testing.F) {
 	for _, s := range []string{"group:web", `var:env == "prod" and not host:x*`, "(a", `var:x in [1, 2.5, "s", false]`, `var:x exists or group:y`} {
 		f.Add(s)
 	}
-	inv := func() *Inventory {
+	inv := func() *Fleet {
 		b := NewBuilder()
 		_ = b.AddGroup("web", map[string]any{"env": "prod"}, Access{})
 		_ = b.AddHost(Spec{Name: "web-01", Groups: []string{"web"}, Vars: map[string]any{"x": 1}})

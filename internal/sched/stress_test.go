@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
 // node is one step of a generated program.
@@ -60,7 +60,7 @@ type checker struct {
 	badOrd  int
 }
 
-func (c *checker) op(h *inventory.Host, shared bool, jitter time.Duration) func(context.Context) (any, error) {
+func (c *checker) op(h *fleet.Host, shared bool, jitter time.Duration) func(context.Context) (any, error) {
 	return func(context.Context) (any, error) {
 		n := c.active.Add(1)
 		c.mu.Lock()
@@ -92,7 +92,7 @@ func fails(id string, pos int, rate uint32) bool {
 // interp runs nodes as task tk would: ops in order, an op that fails ends
 // the body, fan-outs and joins tolerate every failure unless strict.
 type interp struct {
-	all    []*inventory.Host
+	all    []*fleet.Host
 	c      *checker
 	rate   uint32
 	strict bool // use the nodes' fail_fast and max_fail 0
@@ -100,11 +100,11 @@ type interp struct {
 	trace  sync.Map // task ID -> outcome summary
 }
 
-func (in *interp) run(ctx context.Context, tk *Task, h *inventory.Host, nodes []*node) error {
+func (in *interp) run(ctx context.Context, tk *Task, h *fleet.Host, nodes []*node) error {
 	pos := 0
 	for _, n := range nodes {
 		set := in.set(n.hosts)
-		body := func(ctx context.Context, tk *Task, h *inventory.Host) (any, error) {
+		body := func(ctx context.Context, tk *Task, h *fleet.Host) (any, error) {
 			return nil, in.run(ctx, tk, h, n.children)
 		}
 		allow := Threshold{Percent: 100}
@@ -126,7 +126,7 @@ func (in *interp) run(ctx context.Context, tk *Task, h *inventory.Host, nodes []
 			if n.kind == 1 {
 				f, err = tk.Parallel(ctx, n.site, set, body, Policy{Limit: n.limit, MaxFail: allow, FailFast: in.strict && n.failFast})
 			} else {
-				f, err = tk.Serial(ctx, n.site, set, body, SerialPolicy{Batch: []inventory.Size{{Count: 1 + n.limit}}, MaxFail: allow})
+				f, err = tk.Serial(ctx, n.site, set, body, SerialPolicy{Batch: []fleet.Size{{Count: 1 + n.limit}}, MaxFail: allow})
 			}
 			in.check(set, f)
 			if err != nil {
@@ -149,15 +149,15 @@ func (in *interp) run(ctx context.Context, tk *Task, h *inventory.Host, nodes []
 	return nil
 }
 
-func (in *interp) set(idx []int) inventory.HostSet {
-	var hs []*inventory.Host
+func (in *interp) set(idx []int) fleet.HostSet {
+	var hs []*fleet.Host
 	for _, i := range idx {
 		hs = append(hs, in.all[i])
 	}
-	return inventory.NewHostSet(hs...)
+	return fleet.NewHostSet(hs...)
 }
 
-func (in *interp) check(set inventory.HostSet, f Fanout) {
+func (in *interp) check(set fleet.HostSet, f Fanout) {
 	in.c.mu.Lock()
 	defer in.c.mu.Unlock()
 	in.c.fanouts++
@@ -216,7 +216,7 @@ func snapshot(rec *recorder, in *interp) string {
 }
 
 // TestStressDeterministic runs generated programs twice under random timing:
-// the limits hold, outcomes are in inventory order, and the task IDs, step
+// the limits hold, outcomes are in fleet order, and the task IDs, step
 // keys and outcomes are identical between runs.
 func TestStressDeterministic(t *testing.T) {
 	seeds := 40

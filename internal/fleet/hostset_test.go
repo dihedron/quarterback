@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"strconv"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func set(t *testing.T, n int) (*Inventory, HostSet) {
+func set(t *testing.T, n int) (*Fleet, HostSet) {
 	t.Helper()
 	b := NewBuilder()
 	for i := range n {
@@ -46,11 +46,11 @@ func TestSetOps(t *testing.T) {
 		t.Error("NewHostSet does not dedupe")
 	}
 	if names(NewHostSet(inv.Host("hc"), inv.Host("ha"))) != "ha hc" {
-		t.Error("NewHostSet is not in inventory order")
+		t.Error("NewHostSet is not in fleet order")
 	}
 }
 
-// hosts made at run time follow the inventory, in creation order
+// hosts made at run time follow the fleet, in creation order
 func TestRuntimeHosts(t *testing.T) {
 	inv, all := set(t, 2)
 	x, err := inv.NewHost(Spec{Name: "web-new-1", Address: "10.0.9.1"})
@@ -63,13 +63,13 @@ func TestRuntimeHosts(t *testing.T) {
 		t.Errorf("%s", names(s))
 	}
 	if !x.Runtime || inv.All().Contains(x) || inv.Host("web-new-1") != nil {
-		t.Error("a runtime host joined the inventory")
+		t.Error("a runtime host joined the fleet")
 	}
 	if _, err := inv.NewHost(Spec{Name: "bad name"}); err == nil {
 		t.Error("a bad runtime host was accepted")
 	}
 	if _, err := inv.NewHost(Spec{Name: "ha"}); err == nil {
-		t.Error("a runtime host may not reuse an inventory name")
+		t.Error("a runtime host may not reuse a fleet name")
 	}
 }
 

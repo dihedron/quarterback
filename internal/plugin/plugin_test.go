@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/dihedron/sidereal/internal/secret"
@@ -33,7 +33,7 @@ type files struct {
 	become []string
 }
 
-func (f *files) Exec(_ context.Context, _ *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (f *files) Exec(_ context.Context, _ *fleet.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.become = append(f.become, become)
@@ -44,7 +44,7 @@ func (f *files) Exec(_ context.Context, _ *inventory.Host, become string, r *plu
 	return &pluginv1.ExecResponse{Stdout: []byte(s)}, nil
 }
 
-func (f *files) Put(_ context.Context, _ *inventory.Host, _ string, h *pluginv1.PutHeader, data io.Reader) error {
+func (f *files) Put(_ context.Context, _ *fleet.Host, _ string, h *pluginv1.PutHeader, data io.Reader) error {
 	b, err := io.ReadAll(data)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -54,14 +54,14 @@ func (f *files) Put(_ context.Context, _ *inventory.Host, _ string, h *pluginv1.
 	return err
 }
 
-func (f *files) Get(_ context.Context, _ *inventory.Host, _, path string, w io.Writer) error {
+func (f *files) Get(_ context.Context, _ *fleet.Host, _, path string, w io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	_, err := io.WriteString(w, f.m[path])
 	return err
 }
 
-func (f *files) Features(context.Context, *inventory.Host, []string) (map[string]string, error) {
+func (f *files) Features(context.Context, *fleet.Host, []string) (map[string]string, error) {
 	return map[string]string{"sh": "/bin/sh"}, nil
 }
 
@@ -107,9 +107,9 @@ func runSet(t *testing.T, set *Set, bus *event.Bus, red *redact.Redactor, src st
 	if err := os.WriteFile(file, []byte("load(\"@op//demo\", \"demo\")\nload(\"@op//cloud\", \"cloud\")\n"+src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b := inventory.NewBuilder()
+	b := fleet.NewBuilder()
 	for _, n := range []string{"a", "b", "c"} {
-		if err := b.AddHost(inventory.Spec{Name: n}); err != nil {
+		if err := b.AddHost(fleet.Spec{Name: n}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,16 +130,16 @@ func runSet(t *testing.T, set *Set, bus *event.Bus, red *redact.Redactor, src st
 		v, ok := map[string]string{"PW": "s3cr3t-value", "BAD": "wr0ng-value"}[n]
 		return v, ok
 	}}
-	return p.Run(t.Context(), lang.RunOptions{Now: time.Now(), Inventory: inv, Events: bus, Resolve: store.Resolve, Protect: red.Add})
+	return p.Run(t.Context(), lang.RunOptions{Now: time.Now(), Fleet: inv, Events: bus, Resolve: store.Resolve, Protect: red.Add})
 }
 
 func TestOperations(t *testing.T) {
 	tr := &files{m: map[string]string{}}
 	v, out, err := run(t, tr, `
 def main(ctx):
-    a = ctx.inventory.host("a")
+    a = ctx.fleet.host("a")
     r = [demo.content(a, path = "/etc//x", data = "hi", _name = "label", _become = "www") for _ in range(2)]
-    fan = parallel(ctx.inventory.all(), lambda h: demo.content(h, path = "/y-" + h.name, data = "" if h.name == "b" else "1"))
+    fan = parallel(ctx.fleet.all(), lambda h: demo.content(h, path = "/y-" + h.name, data = "" if h.name == "b" else "1"))
     cond = demo.keypair()
     return [(x.ok, x.changed, x.skipped, x.out.size, x.diff, x.host.name, x.op) for x in r] + [
         fan.any_changed, fan.changed().names(), cond.changed, cond.host, type(cond.out.private), cond.out.private.ref]
@@ -183,7 +183,7 @@ func TestSecrets(t *testing.T) {
 	v, out, err := run(t, &files{m: map[string]string{}}, `
 def main(ctx):
     pw = secret("env:PW")
-    r = demo.echo(ctx.inventory.host("a"), path = "/p", token = pw, auth = struct(user = "u", key = pw), keys = {"k": pw}, tags = ["x", "y"], wait = "90s")
+    r = demo.echo(ctx.fleet.host("a"), path = "/p", token = pw, auth = struct(user = "u", key = pw), keys = {"k": pw}, tags = ["x", "y"], wait = "90s")
     demo.say(secret = demo.keypair().out.private)
     e = attempt(demo.fails, secret = pw).error
     return [r.out.text, e.kind, e.op, e.message, demo.say(secret = pw).out.text]
@@ -228,7 +228,7 @@ func TestRefused(t *testing.T) {
 		`demo.content(h, path = "/x", token = "plain")`:                "demo.content.token: want secret, got string",
 		`demo.content(h, path = "/x", mode = 1 << 70)`:                 "mode: integer 1180591620717411303424 out of range",
 		`demo.content(h, "/x")`:                                        "want a host and then arguments by name, got 2",
-		`demo.content(ctx.inventory.all(), path = "/x")`:               "want a host, got hostset",
+		`demo.content(ctx.fleet.all(), path = "/x")`:                   "want a host, got hostset",
 		`demo.keypair(h)`:                                              "arguments are given by name",
 		`demo.content(h, path = "/x", _timeout = "x")`:                 "_timeout: invalid duration",
 		`demo.content(h, path = "/x", _timeout = 3)`:                   "_timeout: want a duration",
@@ -250,14 +250,14 @@ func TestRefused(t *testing.T) {
 		`host("z", vars = {"k": demo.keypair().out.private})`:          "a secret made by an operation cannot be kept here",
 		`demo.content(host("z"), path = "/x", _check = False).out.nop`: "no .nop",
 	} {
-		_, _, err := run(t, &files{m: map[string]string{}}, "def main(ctx):\n    h = ctx.inventory.host(\"a\")\n    ep = cloud.connect(url = \"v\", password = secret(\"env:PW\"))\n    return "+src+"\n")
+		_, _, err := run(t, &files{m: map[string]string{}}, "def main(ctx):\n    h = ctx.fleet.host(\"a\")\n    ep = cloud.connect(url = \"v\", password = secret(\"env:PW\"))\n    return "+src+"\n")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s\n got %v\nwant %s", src, err, want)
 		}
 	}
 	// not while a module loads
 	_, _, err := run(t, nil, "x = demo.keypair()\ndef main(ctx):\n    pass\n")
-	if err == nil || !strings.Contains(err.Error(), "only available while the play runs") {
+	if err == nil || !strings.Contains(err.Error(), "only available while the course applys") {
 		t.Errorf("at load time: %v", err)
 	}
 }
@@ -265,7 +265,7 @@ func TestRefused(t *testing.T) {
 func TestErrorKinds(t *testing.T) {
 	v, out, err := run(t, nil, `
 def main(ctx):
-    h = ctx.inventory.host("a")
+    h = ctx.fleet.host("a")
     es = [attempt(f).error for f in [demo.liar, demo.panics, lambda: demo.content(h, path = "/x"), lambda: demo.hangs(_timeout = "20ms")]]
     return [(e.kind, e.host, e.op) for e in es]
 `)
@@ -284,7 +284,7 @@ func TestEndpoints(t *testing.T) {
 	v, out, err := run(t, nil, `
 def main(ctx):
     ep = cloud.connect(url = "sticky", password = secret("env:PW"), _name = "prod")
-    fan = parallel(ctx.inventory.all(), lambda h: cloud.item(ep, name = "x"))
+    fan = parallel(ctx.fleet.all(), lambda h: cloud.item(ep, name = "x"))
     bad = cloud.connect(url = "u", password = secret("env:BAD"))
     e = attempt(cloud.item, bad, name = "x").error
     return [ep, ep.name, ep.plugin, sorted([r.value.out.connects for _, r in fan.items()]), len(fan.changed()), e.kind, attempt(cloud.item, bad, name = "x").ok]
@@ -345,7 +345,7 @@ func TestInstallAndRun(t *testing.T) {
 	v, err := runSet(t, set, bus, red, `
 def main(ctx):
     ep = cloud.connect(url = "u", password = secret("env:PW"))
-    r = demo.content(ctx.inventory.host("a"), path = "/x", data = "z" * 300000)
+    r = demo.content(ctx.fleet.host("a"), path = "/x", data = "z" * 300000)
     item = cloud.item(ep, name = "x").changed
     dead = attempt(demo.dies).error
     return [r.changed, r.out.size, item, dead.kind, attempt(demo.keypair).ok]
@@ -361,7 +361,7 @@ def main(ctx):
 	}
 }
 
-func TestInventorySource(t *testing.T) {
+func TestFleetSource(t *testing.T) {
 	o, exe := newProject(t)
 	if err := Install(t.Context(), o, "demo", "1.2.3", exe); err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestInventorySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer set.Close()
-	inv, err := lang.LoadInventorySources([]string{"plugin:demo"}, 0, func(b *inventory.Builder, n string) error { return set.List(t.Context(), b, n) })
+	inv, err := lang.LoadFleetSources([]string{"plugin:demo"}, 0, func(b *fleet.Builder, n string) error { return set.List(t.Context(), b, n) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,12 +379,12 @@ func TestInventorySource(t *testing.T) {
 	if h == nil || h.Address != "10.0.0.1" || h.Port != 2222 || h.Vars["env"] != "prod" {
 		t.Fatalf("host %+v", h)
 	}
-	for n, want := range map[string]string{"nope": "no plugin", "std": "not an inventory source"} {
-		if err := set.List(t.Context(), inventory.NewBuilder(), n); err == nil || !strings.Contains(err.Error(), want) {
+	for n, want := range map[string]string{"nope": "no plugin", "std": "not a fleet source"} {
+		if err := set.List(t.Context(), fleet.NewBuilder(), n); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", n, err)
 		}
 	}
-	if _, err := lang.LoadInventory([]string{"plugin:demo"}, 0); err == nil {
+	if _, err := lang.LoadFleet([]string{"plugin:demo"}, 0); err == nil {
 		t.Error("a plugin source without plugins")
 	}
 }
@@ -572,7 +572,7 @@ type slow struct {
 	entered, left chan struct{}
 }
 
-func (s slow) Exec(ctx context.Context, _ *inventory.Host, _ string, _ *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (s slow) Exec(ctx context.Context, _ *fleet.Host, _ string, _ *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	close(s.entered)
 	<-ctx.Done()
 	close(s.left)
@@ -584,7 +584,7 @@ func (s slow) Exec(ctx context.Context, _ *inventory.Host, _ string, _ *pluginv1
 func TestHandles(t *testing.T) {
 	s := slow{entered: make(chan struct{}), left: make(chan struct{})}
 	c := newCallbacks("p", Options{Transport: s})
-	h, revoke := c.grant(t.Context(), lang.Scope{Op: "x.y", Host: &inventory.Host{Name: "a"}})
+	h, revoke := c.grant(t.Context(), lang.Scope{Op: "x.y", Host: &fleet.Host{Name: "a"}})
 	errs := make(chan error, 1)
 	go func() {
 		_, err := c.Exec(context.Background(), &pluginv1.ExecRequest{Handle: h})

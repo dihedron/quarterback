@@ -1,6 +1,6 @@
 // Package lang is the language runtime of spec §3 and §4: modules in
 // standard Starlark, loaded once and frozen; the engine types (context,
-// inventory, host, hostset, secret, outcome, perhost, future, records); and
+// fleet, host, hostset, secret, outcome, perhost, future, records); and
 // the builtins, with the concurrency builtins bridged to the scheduler.
 //
 // Programs cannot loop forever (no while, no recursion, a step budget per
@@ -23,18 +23,18 @@ import (
 
 	"github.com/dihedron/sidereal/internal/durability"
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/sched"
 	"github.com/dihedron/sidereal/internal/secret"
 )
 
-// DefaultEntry is the function a play runs when none is named.
+// DefaultEntry is the function a course applys when none is named.
 const DefaultEntry = "main"
 
 // ErrParams marks a parameter the command line got wrong.
 var ErrParams = errors.New("invalid parameters")
 
-// Program is a loaded entry module and the function the play runs.
+// Program is a loaded entry module and the function the course applys.
 type Program struct {
 	Label  string
 	Entry  string
@@ -80,15 +80,15 @@ func Load(l *Loader, file, entry string) (*Program, error) {
 
 // RunOptions configure one run of a program.
 type RunOptions struct {
-	RunID     string
-	Now       time.Time
-	Mode      string // "apply" (check mode comes later)
-	Params    map[string]string
-	Inventory *inventory.Inventory
-	Events    Events
-	Logger    *slog.Logger
-	MaxSteps  uint64
-	Sched     sched.Options
+	RunID    string
+	Now      time.Time
+	Mode     string // "apply" (check mode comes later)
+	Params   map[string]string
+	Fleet    *fleet.Fleet
+	Events   Events
+	Logger   *slog.Logger
+	MaxSteps uint64
+	Sched    sched.Options
 	// Resolve reads a secret, when an operation needs its value.
 	Resolve func(context.Context, secret.Ref) ([]byte, error)
 	// Protect registers a secret's value with the redactor, before anything
@@ -96,7 +96,7 @@ type RunOptions struct {
 	Protect func(value string)
 	// Reach returns once a host accepts an SSH login and the condition
 	// holds there, or the context ends.
-	Reach func(context.Context, *inventory.Host, Condition) error
+	Reach func(context.Context, *fleet.Host, Condition) error
 	// Sleep waits in retry; tests replace it.
 	Sleep func(context.Context, time.Duration) error
 }
@@ -108,18 +108,18 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrParams, err)
 	}
-	if o.Inventory == nil {
-		inv, err := inventory.NewBuilder().Build()
+	if o.Fleet == nil {
+		inv, err := fleet.NewBuilder().Build()
 		if err != nil {
 			return nil, err
 		}
-		o.Inventory = inv
+		o.Fleet = inv
 	}
 	if o.Mode == "" {
 		o.Mode = "apply"
 	}
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
-	r.inv = o.Inventory
+	r.inv = o.Fleet
 	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
 	so := o.Sched
@@ -129,11 +129,11 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 		return nil, err
 	}
 	cv := attrs("context", map[string]starlark.Value{
-		"params":    params,
-		"inventory": &Inventory{r: r},
-		"mode":      starlark.String(o.Mode),
-		"run_id":    starlark.String(o.RunID),
-		"now":       starlark.String(o.Now.UTC().Format(time.RFC3339)),
+		"params": params,
+		"fleet":  &Fleet{r: r},
+		"mode":   starlark.String(o.Mode),
+		"run_id": starlark.String(o.RunID),
+		"now":    starlark.String(o.Now.UTC().Format(time.RFC3339)),
 	})
 	v, err := s.Run(ctx, durability.RunSpec{RunID: o.RunID, Check: o.Mode == "check"}, func(c context.Context, tk *sched.Task) (any, error) {
 		return r.call(c, tk, p.fn, starlark.Tuple{cv}, nil)
@@ -151,23 +151,23 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	return sv, nil
 }
 
-// Inventory is ctx.inventory: the frozen inventory, narrowed by --limit.
-type Inventory struct{ r *runtime }
+// Fleet is ctx.fleet: the frozen fleet, narrowed by --limit.
+type Fleet struct{ r *runtime }
 
-var _ starlark.HasAttrs = (*Inventory)(nil)
+var _ starlark.HasAttrs = (*Fleet)(nil)
 
-func (i *Inventory) String() string        { return "inventory()" }
-func (i *Inventory) Type() string          { return "inventory" }
-func (i *Inventory) Freeze()               {}
-func (i *Inventory) Truth() starlark.Bool  { return true }
-func (i *Inventory) Hash() (uint32, error) { return 0, errors.New("an inventory cannot be hashed") }
-func (i *Inventory) AttrNames() []string {
+func (i *Fleet) String() string        { return "fleet()" }
+func (i *Fleet) Type() string          { return "fleet" }
+func (i *Fleet) Freeze()               {}
+func (i *Fleet) Truth() starlark.Bool  { return true }
+func (i *Fleet) Hash() (uint32, error) { return 0, errors.New("a fleet cannot be hashed") }
+func (i *Fleet) AttrNames() []string {
 	return []string{"all", "group", "groups", "host", "limit", "select"}
 }
 
-func (i *Inventory) Attr(name string) (starlark.Value, error) {
+func (i *Fleet) Attr(name string) (starlark.Value, error) {
 	inv := i.r.inv
-	set := func(thr *starlark.Thread, what string, s inventory.HostSet) (starlark.Value, error) {
+	set := func(thr *starlark.Thread, what string, s fleet.HostSet) (starlark.Value, error) {
 		if s.Len() == 0 {
 			i.r.emit(taskID(thr), event.Warn, map[string]any{"msg": "selection is empty", "selection": what, "site": site(thr, 1)})
 		}
@@ -212,7 +212,7 @@ func (i *Inventory) Attr(name string) (starlark.Value, error) {
 			}
 			h := inv.Host(n)
 			if h == nil || !inv.All().Contains(h) {
-				return nil, fmt.Errorf("host: no host %q in the inventory (or outside --limit)", n)
+				return nil, fmt.Errorf("host: no host %q in the fleet (or outside --limit)", n)
 			}
 			i.r.mu.Lock()
 			defer i.r.mu.Unlock()

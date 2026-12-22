@@ -1,7 +1,7 @@
-// Package inventory is the inventory object of the command line:
-// sidereal inventory show [HOST], with the merged variables of each host
+// Package fleet is the fleet object of the command line:
+// sidereal fleet show [HOST], with the merged variables of each host
 // and the origin of each (spec §5).
-package inventory
+package fleet
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/dihedron/sidereal/internal/config"
 	"github.com/dihedron/sidereal/internal/exitcode"
-	inv "github.com/dihedron/sidereal/internal/inventory"
+	inv "github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/internal/redact"
@@ -26,23 +26,23 @@ import (
 // Stdout is where the commands print; tests replace it.
 var Stdout io.Writer = os.Stdout
 
-// Inventory groups the verbs on inventories.
-type Inventory struct {
+// Fleet groups the verbs on fleets.
+type Fleet struct {
 	Show Show `command:"show" description:"Print hosts, groups and merged variables, with the origin of each"`
 }
 
-// Show prints the inventory, or one host.
+// Show prints the fleet, or one host.
 type Show struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of sidereal.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
-	Limit     string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
-	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each inventory file" default:"10000000"`
-	Output    string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
-	Args      struct {
+	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidereal.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
+	Limit    string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
+	MaxSteps uint64   `long:"max-steps" description:"Step budget of each fleet file" default:"10000000"`
+	Output   string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
+	Args     struct {
 		Host string `positional-arg-name:"HOST" description:"Show this host only"`
 	} `positional-args:"yes"`
 }
 
-// Execute builds the inventory and prints it.
+// Execute builds the fleet and prints it.
 func (c *Show) Execute([]string) error {
 	root, err := plugin.Root(".")
 	if err != nil {
@@ -52,11 +52,11 @@ func (c *Show) Execute([]string) error {
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
-	files := cfg.Sources(c.Inventory)
+	files := cfg.Sources(c.Fleet)
 	if len(files) == 0 {
-		return exitcode.With(exitcode.Usage, fmt.Errorf("no inventory: the project has no %s; name one with -i", config.DefaultInventory))
+		return exitcode.With(exitcode.Usage, fmt.Errorf("no fleet: the project has no %s; name one with -i", config.DefaultFleet))
 	}
-	i, err := lang.LoadInventorySources(files, c.MaxSteps, func(b *inv.Builder, name string) error { return list(b, root, cfg, name) })
+	i, err := lang.LoadFleetSources(files, c.MaxSteps, func(b *inv.Builder, name string) error { return list(b, root, cfg, name) })
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}

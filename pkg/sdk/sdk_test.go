@@ -208,7 +208,7 @@ func TestPluginErrors(t *testing.T) {
 		"n.connect: no Connect":                                 {Namespaces: []Namespace{{Name: "n", Connect: Endpoint[int, empty]{}}}},
 		"n.connect: input":                                      {Namespaces: []Namespace{{Name: "n", Connect: Endpoint[int, bad]{Connect: func(context.Context, bad) (int, error) { return 0, nil }}}}},
 		"config: field A":                                       {Config: Settings[bad](nil)},
-		"inventory: field A":                                    {Inventory: InventoryList[bad](nil)},
+		"fleet: field A":                                        {Fleet: FleetList[bad](nil)},
 	} {
 		if _, _, err := InProcess(p, pluginv1.UnimplementedExecutorServer{}, pluginv1.UnimplementedEventsServer{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %s", err, want)
@@ -232,14 +232,14 @@ func TestProvider(t *testing.T) {
 			}
 			return nil
 		}),
-		Inventory: InventoryList[empty](func(context.Context, empty) (*Inventory, error) {
+		Fleet: FleetList[empty](func(context.Context, empty) (*Fleet, error) {
 			switch region {
 			case "none":
 				return nil, nil
 			case "odd":
-				return &Inventory{Hosts: []InventoryHost{{Name: "h", Vars: map[string]any{"x": []any{struct{}{}}}}}}, nil
+				return &Fleet{Hosts: []FleetHost{{Name: "h", Vars: map[string]any{"x": []any{struct{}{}}}}}}, nil
 			case "oddgroup":
-				return &Inventory{Groups: []InventoryGroup{{Name: "g", Vars: map[string]any{"x": map[string]any{"y": uint(1)}}}}}, nil
+				return &Fleet{Groups: []FleetGroup{{Name: "g", Vars: map[string]any{"x": map[string]any{"y": uint(1)}}}}}, nil
 			}
 			return nil, errors.New("cannot list " + region)
 		}),
@@ -261,7 +261,7 @@ func TestProvider(t *testing.T) {
 	}
 	defer stop()
 	ctx := t.Context()
-	c, inv := pluginv1.NewProviderClient(conn), pluginv1.NewInventorySourceClient(conn)
+	c, inv := pluginv1.NewProviderClient(conn), pluginv1.NewFleetSourceClient(conn)
 	want := func(err error, text string) {
 		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), text) {

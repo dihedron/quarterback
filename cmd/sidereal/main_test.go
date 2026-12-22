@@ -26,11 +26,11 @@ func TestRun(t *testing.T) {
 		{[]string{"--help"}, 0},
 		{[]string{"nosuch"}, 3},
 		{[]string{"version", "--nosuch"}, 3},
-		{[]string{"record", "show", "--dir", os.TempDir(), "20261219T080000Z-000000"}, 1},
-		{[]string{"record", "list", "--dir", os.TempDir()}, 0},
-		{[]string{"play", "run"}, 3},
-		{[]string{"play", "lint", "/nonexistent/site.star"}, 3},
-		{[]string{"inventory", "show", "-i", "/nonexistent/inventory.star"}, 3},
+		{[]string{"logbook", "show", "--dir", os.TempDir(), "20261219T080000Z-000000"}, 1},
+		{[]string{"logbook", "list", "--dir", os.TempDir()}, 0},
+		{[]string{"course", "apply"}, 3},
+		{[]string{"course", "preflight", "/nonexistent/site.star"}, 3},
+		{[]string{"fleet", "show", "-f", "/nonexistent/fleet.star"}, 3},
 	} {
 		os.Args = append([]string{"sidereal"}, c.args...)
 		os.Stdout, os.Stderr = null, null

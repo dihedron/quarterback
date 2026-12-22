@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/remote"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
@@ -21,33 +21,33 @@ import (
 // machine is a target that is always the same host, as root.
 type machine struct {
 	pool *remote.Pool
-	h    *inventory.Host
+	h    *fleet.Host
 }
 
-func (m machine) Exec(ctx context.Context, _ *inventory.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (m machine) Exec(ctx context.Context, _ *fleet.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	return m.pool.Exec(ctx, m.h, "root", r)
 }
 
-func (m machine) Put(ctx context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, data io.Reader) error {
+func (m machine) Put(ctx context.Context, _ *fleet.Host, _ string, f *pluginv1.PutHeader, data io.Reader) error {
 	return m.pool.Put(ctx, m.h, "root", f, data)
 }
 
-func (m machine) Get(ctx context.Context, _ *inventory.Host, _, path string, w io.Writer) error {
+func (m machine) Get(ctx context.Context, _ *fleet.Host, _, path string, w io.Writer) error {
 	return m.pool.Get(ctx, m.h, "root", path, w)
 }
 
-func (m machine) Features(ctx context.Context, _ *inventory.Host, names []string) (map[string]string, error) {
+func (m machine) Features(ctx context.Context, _ *fleet.Host, names []string) (map[string]string, error) {
 	return m.pool.Features(ctx, m.h, names)
 }
 
-// TestMachinesPlay runs the preparation of the lab again, as an operator does:
+// TestMachinesCourse runs the preparation of the lab again, as an operator does:
 // nothing is left to change. First in the file: the other test breaks this.
-func TestMachinesPlay(t *testing.T) {
+func TestMachinesCourse(t *testing.T) {
 	state := os.Getenv("SIDEREAL_LAB")
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	c := exec.Command(filepath.Join(state, "sidereal"), "play", "run", "-o", "human", "prepare.star")
+	c := exec.Command(filepath.Join(state, "sidereal"), "course", "apply", "-o", "human", "prepare.star")
 	c.Dir = "../../test/lab"
 	out, err := c.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "\n~ ") {
@@ -62,7 +62,7 @@ func TestMachines(t *testing.T) {
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	inv, err := lang.LoadInventory([]string{"../../test/lab/inventory.star"}, 0)
+	inv, err := lang.LoadFleet([]string{"../../test/lab/fleet.star"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

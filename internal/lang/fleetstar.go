@@ -9,55 +9,55 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
-// LoadInventory builds the inventory from inventory.star files, merged in
-// order (spec §5). An inventory file sees only host(), group(), secret() and
+// LoadFleet builds the fleet from fleet.star files, merged in
+// order (spec §5). A fleet file sees only host(), group(), secret() and
 // struct(); it cannot load modules or run operations.
-func LoadInventory(files []string, maxSteps uint64) (*inventory.Inventory, error) {
-	return LoadInventorySources(files, maxSteps, nil)
+func LoadFleet(files []string, maxSteps uint64) (*fleet.Fleet, error) {
+	return LoadFleetSources(files, maxSteps, nil)
 }
 
-// PluginSource is the prefix of an inventory source that a plugin lists.
+// PluginSource is the prefix of a fleet source that a plugin lists.
 const PluginSource = "plugin:"
 
-// LoadInventorySources is LoadInventory for sources that are files or
+// LoadFleetSources is LoadFleet for sources that are files or
 // "plugin:NAME"; list adds the hosts of plugin NAME.
-func LoadInventorySources(sources []string, maxSteps uint64, list func(b *inventory.Builder, plugin string) error) (*inventory.Inventory, error) {
+func LoadFleetSources(sources []string, maxSteps uint64, list func(b *fleet.Builder, plugin string) error) (*fleet.Fleet, error) {
 	if maxSteps == 0 {
 		maxSteps = DefaultMaxSteps
 	}
-	b := inventory.NewBuilder()
+	b := fleet.NewBuilder()
 	for _, file := range sources {
 		if name, ok := strings.CutPrefix(file, PluginSource); ok {
 			if list == nil {
-				return nil, fmt.Errorf("inventory %s: no plugins here", file)
+				return nil, fmt.Errorf("fleet %s: no plugins here", file)
 			}
 			if err := list(b, name); err != nil {
-				return nil, fmt.Errorf("inventory %s: %w", file, err)
+				return nil, fmt.Errorf("fleet %s: %w", file, err)
 			}
 			continue
 		}
-		if err := addInventory(b, file, maxSteps); err != nil {
+		if err := addFleet(b, file, maxSteps); err != nil {
 			return nil, err
 		}
 	}
 	return b.Build()
 }
 
-func addInventory(b *inventory.Builder, file string, maxSteps uint64) error {
-	f, err := os.Open(file) //nolint:gosec // the operator names the inventory
+func addFleet(b *fleet.Builder, file string, maxSteps uint64) error {
+	f, err := os.Open(file) //nolint:gosec // the operator names the fleet
 	if err != nil {
-		return fmt.Errorf("inventory: %w", err)
+		return fmt.Errorf("fleet: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	src, err := io.ReadAll(io.LimitReader(f, MaxModuleSize+1))
 	if err != nil {
-		return fmt.Errorf("inventory %s: %w", file, err)
+		return fmt.Errorf("fleet %s: %w", file, err)
 	}
 	if len(src) > MaxModuleSize {
-		return fmt.Errorf("inventory %s: larger than %d bytes", file, MaxModuleSize)
+		return fmt.Errorf("fleet %s: larger than %d bytes", file, MaxModuleSize)
 	}
 	predeclared := starlark.StringDict{
 		"struct": starlark.NewBuiltin("struct", starlarkstruct.Make),
@@ -100,15 +100,15 @@ func addInventory(b *inventory.Builder, file string, maxSteps uint64) error {
 		}),
 	}
 	thr := &starlark.Thread{
-		Name: "inventory " + file,
+		Name: "fleet " + file,
 		Load: func(*starlark.Thread, string) (starlark.StringDict, error) {
-			return nil, fmt.Errorf("an inventory file cannot load modules")
+			return nil, fmt.Errorf("a fleet file cannot load modules")
 		},
 		Print: func(*starlark.Thread, string) {},
 	}
 	thr.SetMaxExecutionSteps(maxSteps)
 	if _, err := starlark.ExecFileOptions(fileOptions, thr, file, src, predeclared); err != nil {
-		return fmt.Errorf("inventory: %w", located(err))
+		return fmt.Errorf("fleet: %w", located(err))
 	}
 	return nil
 }

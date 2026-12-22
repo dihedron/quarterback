@@ -86,7 +86,7 @@ func edit(ctx sdk.Ctx, h sdk.Host, path sdk.Path, create bool, mode, owner, grou
 	return write(ctx, h, path, s, old, []byte(text), a, "", false)
 }
 
-// pattern compiles a regular expression of a play.
+// pattern compiles a regular expression of a course.
 func pattern(name, s string) (*regexp.Regexp, error) {
 	if s == "" {
 		return nil, nil

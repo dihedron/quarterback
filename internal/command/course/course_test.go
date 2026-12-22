@@ -1,4 +1,4 @@
-package play
+package course
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 	"github.com/dihedron/sidereal/internal/config"
 	"github.com/dihedron/sidereal/internal/event"
 	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/record"
+	"github.com/dihedron/sidereal/internal/logbook"
 	"github.com/dihedron/sidereal/internal/redact"
 )
 
@@ -32,7 +32,7 @@ func project(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-const inventorySrc = `
+const fleetSrc = `
 group("web", vars = {"env": "prod"})
 host("web-01", address = "10.0.0.1", groups = ["web"])
 host("web-02", address = "10.0.0.2", groups = ["web"])
@@ -46,7 +46,7 @@ PARAMS = params(n = param.int(default = 1, doc = "how many"), who = param.string
 
 def main(ctx):
     print("hello " + ctx.params.who)
-    return parallel(ctx.inventory.all(), lambda h: double(ctx.params.n)).values()
+    return parallel(ctx.fleet.all(), lambda h: double(ctx.params.n)).values()
 
 def broken(ctx):
     fail("on purpose")
@@ -58,16 +58,16 @@ def spin(ctx):
 
 func files() map[string]string {
 	return map[string]string{
-		"sidereal.lock":  "",
-		"inventory.star": inventorySrc,
-		"site.star":      siteSrc,
-		"lib/x.star":     "def double(n):\n    return 2 * n\n",
+		"sidereal.lock": "",
+		"fleet.star":    fleetSrc,
+		"site.star":     siteSrc,
+		"lib/x.star":    "def double(n):\n    return 2 * n\n",
 	}
 }
 
-func newRun(dir, target string, params ...string) *Run {
-	c := &Run{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".sidereal", "runs"), Output: "json"}
-	c.Args.Play = target
+func newRun(dir, target string, params ...string) *Apply {
+	c := &Apply{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".sidereal", "runs"), Output: "json"}
+	c.Args.Course = target
 	return c
 }
 
@@ -80,9 +80,9 @@ func capture(t *testing.T) *bytes.Buffer {
 	return &out
 }
 
-func onlyRun(t *testing.T, dir string) record.Summary {
+func onlyRun(t *testing.T, dir string) logbook.Summary {
 	t.Helper()
-	runs, err := record.List(filepath.Join(dir, ".sidereal", "runs"))
+	runs, err := logbook.List(filepath.Join(dir, ".sidereal", "runs"))
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %v, %v", runs, err)
 	}
@@ -98,15 +98,15 @@ func TestRunOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := onlyRun(t, dir)
-	if s.Status != record.StatusOK || s.Play != filepath.Join(dir, "site.star")+":main" || s.Mode != "apply" {
+	if s.Status != logbook.StatusOK || s.Course != filepath.Join(dir, "site.star")+":main" || s.Mode != "apply" {
 		t.Fatalf("summary %+v", s)
 	}
-	for _, want := range []string{`"type":"run.start"`, `"msg":"hello you"`, `"main":[42,42]`, `"type":"inventory.built"`, `"limit":"group:web"`} {
+	for _, want := range []string{`"type":"run.start"`, `"msg":"hello you"`, `"main":[42,42]`, `"type":"fleet.built"`, `"limit":"group:web"`} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %s in\n%s", want, out)
 		}
 	}
-	snap, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "inventory.json"))
+	snap, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "fleet.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestRunOK(t *testing.T) {
 
 func TestSnapshotRedactsSecrets(t *testing.T) {
 	fs := files()
-	fs["inventory.star"] = `
+	fs["fleet.star"] = `
 host("web-01", vars = {
     "db_password": "plain-password-123",
     "ref_password": secret("env:PW"),
@@ -140,18 +140,18 @@ def main(ctx):
 		t.Fatal(err)
 	}
 	s := onlyRun(t, dir)
-	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "inventory.json"))
+	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "fleet.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	invText := string(invBytes)
 	for _, leaked := range []string{"plain-password-123", "tok-secret-456"} {
 		if strings.Contains(invText, leaked) {
-			t.Errorf("inventory.json leaked %q:\n%s", leaked, invText)
+			t.Errorf("fleet.json leaked %q:\n%s", leaked, invText)
 		}
 	}
 	if !strings.Contains(invText, `"env:PW"`) || !strings.Contains(invText, `"visible"`) {
-		t.Errorf("inventory.json lost non-secret fields:\n%s", invText)
+		t.Errorf("fleet.json lost non-secret fields:\n%s", invText)
 	}
 	paramBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json"))
 	if err != nil {
@@ -167,27 +167,26 @@ func TestRunExitCodes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		target string
 		params []string
-		mod    func(*Run)
+		mod    func(*Apply)
 		files  map[string]string
 		code   int
 		msg    string
 	}{
 		"fail":        {target: "site.star:broken", params: []string{"who=x"}, code: exitcode.Failed, msg: "on purpose"},
-		"timeout":     {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Run) { c.Timeout = "50ms"; c.MaxSteps = 1 << 62 }, code: exitcode.Aborted, msg: "run stopped (context deadline exceeded)"},
-		"budget":      {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Run) { c.MaxSteps = 10000 }, code: exitcode.Aborted, msg: "step budget exhausted"},
+		"timeout":     {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.Timeout = "50ms"; c.MaxSteps = 1 << 62 }, code: exitcode.Aborted, msg: "run stopped (context deadline exceeded)"},
+		"budget":      {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.MaxSteps = 10000 }, code: exitcode.Aborted, msg: "step budget exhausted"},
 		"params":      {target: "site.star", code: exitcode.Usage, msg: "parameter who is required"},
 		"no entry":    {target: "site.star:nope", params: []string{"who=x"}, code: exitcode.Usage, msg: "no function nope"},
 		"bad module":  {target: "site.star", params: []string{"who=x"}, files: map[string]string{"lib/x.star": "def double(\n"}, code: exitcode.Usage, msg: "lib/x.star:2"},
-		"inventory":   {target: "site.star", params: []string{"who=x"}, files: map[string]string{"inventory.star": "host(1)\n"}, code: exitcode.Usage, msg: "inventory"},
-		"limit":       {target: "site.star", params: []string{"who=x"}, mod: func(c *Run) { c.Limit = "(" }, code: exitcode.Usage, msg: "--limit"},
-		"check":       {target: "site.star", mod: func(c *Run) { c.Check = true }, code: exitcode.Usage, msg: "check mode"},
+		"fleet":       {target: "site.star", params: []string{"who=x"}, files: map[string]string{"fleet.star": "host(1)\n"}, code: exitcode.Usage, msg: "fleet"},
+		"limit":       {target: "site.star", params: []string{"who=x"}, mod: func(c *Apply) { c.Limit = "(" }, code: exitcode.Usage, msg: "--limit"},
 		"param form":  {target: "site.star", params: []string{"who"}, code: exitcode.Usage, msg: "want name=value"},
 		"param twice": {target: "site.star", params: []string{"who=a", "who=b"}, code: exitcode.Usage, msg: "given twice"},
-		"timeout arg": {target: "site.star", mod: func(c *Run) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
-		"op-timeout":  {target: "site.star", mod: func(c *Run) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
-		"forks":       {target: "site.star", mod: func(c *Run) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
-		"output":      {target: "site.star", mod: func(c *Run) { c.Output = "xml" }, code: exitcode.Usage, msg: "xml"},
-		"inv file":    {target: "site.star", mod: func(c *Run) { c.Inventory = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "inventory: open"},
+		"timeout arg": {target: "site.star", mod: func(c *Apply) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
+		"op-timeout":  {target: "site.star", mod: func(c *Apply) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
+		"forks":       {target: "site.star", mod: func(c *Apply) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
+		"output":      {target: "site.star", mod: func(c *Apply) { c.Output = "xml" }, code: exitcode.Usage, msg: "xml"},
+		"inv file":    {target: "site.star", mod: func(c *Apply) { c.Fleet = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "fleet: open"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fs := files()
@@ -227,7 +226,7 @@ func TestSplit(t *testing.T) {
 		"a:b/site.star:entry": {"a:b/site.star", "entry"},
 	} {
 		var tg Target
-		tg.Args.Play = in
+		tg.Args.Course = in
 		f, e := tg.split()
 		if f != want[0] || e != want[1] {
 			t.Fatalf("split(%q) = %q, %q", in, f, e)
@@ -238,8 +237,8 @@ func TestSplit(t *testing.T) {
 func TestLint(t *testing.T) {
 	dir := project(t, files())
 	out := capture(t)
-	c := &Lint{}
-	c.Args.Play = filepath.Join(dir, "site.star")
+	c := &Preflight{}
+	c.Args.Course = filepath.Join(dir, "site.star")
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -247,11 +246,11 @@ func TestLint(t *testing.T) {
 	if out.String() != want {
 		t.Fatalf("lint:\n%s", out)
 	}
-	c.Args.Play = filepath.Join(dir, "site.star:nope")
+	c.Args.Course = filepath.Join(dir, "site.star:nope")
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
 		t.Fatalf("err = %v", err)
 	}
-	c.Args.Play = filepath.Join(dir, "site.star:PARAMS")
+	c.Args.Course = filepath.Join(dir, "site.star:PARAMS")
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage || !strings.Contains(err.Error(), "one parameter") {
 		t.Fatalf("err = %v", err)
 	}
@@ -266,7 +265,7 @@ load("@op//local", "local")
 
 def main(ctx):
     local.read(src = "missing.yaml")
-    for h in ctx.inventory.select("host:*"):
+    for h in ctx.fleet.select("host:*"):
         cmd.sh(h, src = "there.sh")
         cmd.ensure(h, src = "lost.sh")
         file.copy(h, src = "gone", dest = "/tmp/x")
@@ -276,8 +275,8 @@ def main(ctx):
 	fs["there.sh"] = "true\n"
 	dir := project(t, fs)
 	capture(t)
-	c := &Lint{}
-	c.Args.Play = filepath.Join(dir, "site.star")
+	c := &Preflight{}
+	c.Args.Course = filepath.Join(dir, "site.star")
 	err := c.Execute(nil)
 	want := "site.star:6:22: src \"missing.yaml\": no such file in the project\nsite.star:9:29: src \"lost.sh\": no such file in the project\nsite.star:10:28: src \"gone\": no such file in the project"
 	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
@@ -317,26 +316,26 @@ func TestShowcaseScripts(t *testing.T) {
 	}
 }
 
-// The plays of showcases/ load, with the operations and arguments there are.
+// The courses of showcases/ load, with the operations and arguments there are.
 func TestShowcases(t *testing.T) {
-	plays, err := filepath.Glob("../../../showcases/*/*.star")
-	if err != nil || len(plays) == 0 {
-		t.Fatalf("no plays: %v", err)
+	courses, err := filepath.Glob("../../../showcases/*/*.star")
+	if err != nil || len(courses) == 0 {
+		t.Fatalf("no courses: %v", err)
 	}
-	for _, p := range plays {
-		if strings.HasPrefix(filepath.Base(p), "inventory") {
+	for _, p := range courses {
+		if strings.HasPrefix(filepath.Base(p), "fleet") {
 			continue
 		}
 		capture(t)
-		c := &Lint{}
-		c.Args.Play = p
+		c := &Preflight{}
+		c.Args.Course = p
 		if err := c.Execute(nil); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
 }
 
-// Register a value during play execution, after InventoryBuilt.
+// Register a value during course execution, after FleetBuilt.
 type lateSecret struct{ red *redact.Redactor }
 
 func (s lateSecret) Write(e event.Event) error {
@@ -349,7 +348,7 @@ func (lateSecret) Close() error { return nil }
 
 func TestLateSnapshot(t *testing.T) {
 	fs := files()
-	fs["inventory.star"] = `host("web", vars = {"note": "late-value"})`
+	fs["fleet.star"] = `host("web", vars = {"note": "late-value"})`
 	dir := project(t, fs)
 	c := newRun(dir, filepath.Join(dir, "site.star"))
 	cfg, err := config.Load(dir)
@@ -360,7 +359,7 @@ func TestLateSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "20261219T080000Z-abcdef"
-	rec, err := record.Create(c.Dir, id)
+	rec, err := logbook.Create(c.Dir, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +373,7 @@ func TestLateSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"params.json", "inventory.json"} {
+	for _, name := range []string{"params.json", "fleet.json"} {
 		data, err := os.ReadFile(filepath.Join(c.Dir, id, name))
 		if err != nil || strings.Contains(string(data), "late-value") || !strings.Contains(string(data), "***") {
 			t.Errorf("%s: expected masked late value, err=%v", name, err)

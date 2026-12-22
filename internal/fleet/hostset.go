@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"cmp"
@@ -7,13 +7,13 @@ import (
 )
 
 // HostSet is an ordered set of hosts without duplicates. Set operations give
-// inventory order (runtime hosts last, in creation order); Sorted and Filter
+// fleet order (runtime hosts last, in creation order); Sorted and Filter
 // keep the order they are given. The zero value is empty.
 type HostSet struct {
 	hosts []*Host
 }
 
-// NewHostSet makes a set of the given hosts, in inventory order; nil hosts
+// NewHostSet makes a set of the given hosts, in fleet order; nil hosts
 // and duplicates are dropped.
 func NewHostSet(hosts ...*Host) HostSet {
 	out := make([]*Host, 0, len(hosts))

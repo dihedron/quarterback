@@ -1,6 +1,6 @@
-// Package record is the record object of the command line: sidereal
-// record list | show | diff, over the run records of spec §11.
-package record
+// Package logbook is the logbook object of the command line: sidereal
+// logbook list | show | diff, over the run records of spec §11.
+package logbook
 
 import (
 	"fmt"
@@ -12,15 +12,15 @@ import (
 	"time"
 
 	"github.com/dihedron/sidereal/internal/exitcode"
+	rec "github.com/dihedron/sidereal/internal/logbook"
 	"github.com/dihedron/sidereal/internal/output"
-	rec "github.com/dihedron/sidereal/internal/record"
 )
 
 // Stdout is where the commands print; tests replace it.
 var Stdout io.Writer = os.Stdout
 
-// Record groups the verbs on run records.
-type Record struct {
+// Logbook groups the verbs on the logbook.
+type Logbook struct {
 	List List `command:"list" description:"List the run records, newest first"`
 	Show Show `command:"show" description:"Print the events of a run"`
 	Diff Diff `command:"diff" description:"Compare the operation outcomes of two runs"`
@@ -55,7 +55,7 @@ func (c *List) Execute([]string) error {
 			failed += t.Failed + t.Unreachable
 		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", s.RunID, s.Start.UTC().Format(time.RFC3339),
-			(time.Duration(s.DurationMS) * time.Millisecond).String(), s.Status, dash(s.Play), len(s.Hosts), changed, failed)
+			(time.Duration(s.DurationMS) * time.Millisecond).String(), s.Status, dash(s.Course), len(s.Hosts), changed, failed)
 	}
 	return tw.Flush()
 }

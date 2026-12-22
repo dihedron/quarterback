@@ -1,6 +1,6 @@
 """Hardens Ubuntu 24.04 after the CIS Benchmark v1.0.0, server profile, level 1 or 2.
 
-Read README.md first: it says what the play refuses to guess.
+Read README.md first: it says what the course refuses to guess.
 """
 
 load("@op//facts", "facts")
@@ -23,16 +23,16 @@ PARAMS = params(
     ntp = param.list(of = "string", default = ["%d.ubuntu.pool.ntp.org" % i for i in range(4)], doc = "time servers"),
     grub_password_hash = param.string(default = "", doc = "what grub-mkpasswd-pbkdf2 prints; none: no password"),
     disk = param.string(default = "", doc = "an empty disk for /home and /var (1.1.2); it needs reboot = true"),
-    sudo_password_hash = param.string(default = "", doc = "reference to the hash of a password for the user that connects, such as env:HASH; sudo then asks for it, and the inventory needs become_password"),
+    sudo_password_hash = param.string(default = "", doc = "reference to the hash of a password for the user that connects, such as env:HASH; sudo then asks for it, and the fleet needs become_password"),
     reboot = param.bool(default = False, doc = "restart the hosts whose changes need it"),
 )
 
 def harden(h, p):
     f = facts.gather(h, subsets = ["os", "mounts", "packages"]).out
     if f.os.id != "ubuntu" or f.os.version != "24.04":
-        fail("%s runs %s %s: this play is for Ubuntu 24.04" % (h.name, f.os.id, f.os.version))
+        fail("%s runs %s %s: this course is for Ubuntu 24.04" % (h.name, f.os.id, f.os.version))
     if not h.user or h.user == "root":
-        fail("%s: connect as a user with sudo: the play closes SSH to root" % h.name)
+        fail("%s: connect as a user with sudo: the course closes SSH to root" % h.name)
     mounted = [m.path for m in f.mounts]
 
     # first: it copies what the host has
@@ -54,5 +54,5 @@ def main(ctx):
     p = ctx.params
     assert_(p.level in [1, 2], "level: want 1 or 2")
     assert_(p.reboot or not p.disk, "disk: it needs reboot = true, /var moves while the host restarts")
-    done = parallel(ctx.inventory.select(p.hosts), lambda h: harden(h, p))
+    done = parallel(ctx.fleet.select(p.hosts), lambda h: harden(h, p))
     return {h.name: r.value for h, r in done.items()}

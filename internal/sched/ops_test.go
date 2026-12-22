@@ -15,7 +15,7 @@ import (
 
 	"github.com/dihedron/sidereal/internal/durability"
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
 func TestSerialBatches(t *testing.T) {
@@ -35,7 +35,7 @@ func TestSerialBatches(t *testing.T) {
 	var f Fanout
 	_, err := run(t, Options{Sleep: sleepFn}, func(ctx context.Context, tk *Task) (any, error) {
 		var err error
-		f, err = tk.Serial(ctx, "s:1", hs, func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+		f, err = tk.Serial(ctx, "s:1", hs, func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 			mu.Lock()
 			if batch < 0 {
 				batch, order = 0, [][]string{nil}
@@ -43,7 +43,7 @@ func TestSerialBatches(t *testing.T) {
 			order[batch] = append(order[batch], h.Name)
 			mu.Unlock()
 			return h.Name, nil
-		}, SerialPolicy{Batch: []inventory.Size{{Count: 1}, {Percent: 50}}, Pause: time.Second})
+		}, SerialPolicy{Batch: []fleet.Size{{Count: 1}, {Percent: 50}}, Pause: time.Second})
 		return nil, err
 	})
 	if err != nil {
@@ -67,7 +67,7 @@ func TestSerialBatches(t *testing.T) {
 func TestSerialMaxFailStopsExactly(t *testing.T) {
 	hs := hosts(t, 10)
 	failOn := func(bad ...string) Body {
-		return func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+		return func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 			if slices.Contains(bad, h.Name) {
 				return nil, errBoom
 			}
@@ -81,14 +81,14 @@ func TestSerialMaxFailStopsExactly(t *testing.T) {
 		states string
 		batch  int
 	}{
-		{"canary fails", failOn("h00"), SerialPolicy{Batch: []inventory.Size{{Count: 1}, {Count: 3}}}, "fsssssssss", 1},
-		{"second batch", failOn("h02"), SerialPolicy{Batch: []inventory.Size{{Count: 1}, {Count: 3}}}, "oofossssss", 2},
+		{"canary fails", failOn("h00"), SerialPolicy{Batch: []fleet.Size{{Count: 1}, {Count: 3}}}, "fsssssssss", 1},
+		{"second batch", failOn("h02"), SerialPolicy{Batch: []fleet.Size{{Count: 1}, {Count: 3}}}, "oofossssss", 2},
 		// A count of 1 allows one per batch and one in all: the second batch's
 		// single failure is the second in all.
-		{"cumulative", failOn("h01", "h06"), SerialPolicy{Batch: []inventory.Size{{Count: 5}}, MaxFail: Threshold{Count: 1}}, "ofoooofooo", 2},
+		{"cumulative", failOn("h01", "h06"), SerialPolicy{Batch: []fleet.Size{{Count: 5}}, MaxFail: Threshold{Count: 1}}, "ofoooofooo", 2},
 		// 20% of a batch of 5 is 1: two in one batch stop it.
-		{"per batch", failOn("h05", "h06"), SerialPolicy{Batch: []inventory.Size{{Count: 5}}, MaxFail: Threshold{Percent: 20}}, "oooooffooo", 2},
-		{"within", failOn("h01", "h06"), SerialPolicy{Batch: []inventory.Size{{Count: 5}}, MaxFail: Threshold{Percent: 20}}, "ofoooofooo", -1},
+		{"per batch", failOn("h05", "h06"), SerialPolicy{Batch: []fleet.Size{{Count: 5}}, MaxFail: Threshold{Percent: 20}}, "oooooffooo", 2},
+		{"within", failOn("h01", "h06"), SerialPolicy{Batch: []fleet.Size{{Count: 5}}, MaxFail: Threshold{Percent: 20}}, "ofoooofooo", -1},
 	} {
 		var f Fanout
 		_, err := run(t, Options{}, func(ctx context.Context, tk *Task) (any, error) {
@@ -116,10 +116,10 @@ func TestSerialPauseCancelled(t *testing.T) {
 	s := newSched(t, Options{})
 	_, err := s.Run(ctx, durability.RunSpec{}, func(ctx context.Context, tk *Task) (any, error) {
 		var err error
-		f, err = tk.Serial(ctx, "s:1", hs, func(context.Context, *Task, *inventory.Host) (any, error) {
+		f, err = tk.Serial(ctx, "s:1", hs, func(context.Context, *Task, *fleet.Host) (any, error) {
 			cancel()
 			return nil, nil
-		}, SerialPolicy{Batch: []inventory.Size{{Count: 1}}, Pause: time.Hour})
+		}, SerialPolicy{Batch: []fleet.Size{{Count: 1}}, Pause: time.Hour})
 		return nil, err
 	})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "pause before batch 2") {
@@ -135,7 +135,7 @@ func TestCancelledBeforeStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	called := false
-	body := func(context.Context, *Task, *inventory.Host) (any, error) { called = true; return nil, nil }
+	body := func(context.Context, *Task, *fleet.Host) (any, error) { called = true; return nil, nil }
 	s := newSched(t, Options{})
 	_, err := s.Run(ctx, durability.RunSpec{}, func(ctx context.Context, tk *Task) (any, error) {
 		f, err := tk.Parallel(ctx, "p:1", hs, body, Policy{Limit: 1})
@@ -166,7 +166,7 @@ func TestSerialCancelledInLastBatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := newSched(t, Options{})
 	_, err := s.Run(ctx, durability.RunSpec{}, func(ctx context.Context, tk *Task) (any, error) {
-		return tk.Serial(ctx, "s:1", hs, func(context.Context, *Task, *inventory.Host) (any, error) {
+		return tk.Serial(ctx, "s:1", hs, func(context.Context, *Task, *fleet.Host) (any, error) {
 			cancel()
 			return nil, nil
 		}, SerialPolicy{})
@@ -409,7 +409,7 @@ func TestUnjoinedFuture(t *testing.T) {
 func TestPanicBecomesError(t *testing.T) {
 	hs := hosts(t, 2)
 	_, err := run(t, Options{}, func(ctx context.Context, tk *Task) (any, error) {
-		return tk.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+		return tk.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 			if h.Name == "h01" {
 				panic("bad")
 			}
@@ -460,7 +460,7 @@ func TestDurabilityCalls(t *testing.T) {
 		if _, err := tk.Op(ctx, Call{Op: "a.b"}, nop); err != nil {
 			return nil, err
 		}
-		if _, err := tk.Parallel(ctx, "p:1", hs, func(ctx context.Context, tk *Task, h *inventory.Host) (any, error) {
+		if _, err := tk.Parallel(ctx, "p:1", hs, func(ctx context.Context, tk *Task, h *fleet.Host) (any, error) {
 			for range 2 {
 				if _, err := tk.Op(ctx, Call{Host: h, Op: "a.b"}, nop); err != nil {
 					return nil, err
@@ -508,7 +508,7 @@ func TestEvents(t *testing.T) {
 	hs := hosts(t, 1)
 	ev := &events{}
 	_, err := run(t, Options{Events: ev}, func(ctx context.Context, tk *Task) (any, error) {
-		_, err := tk.Parallel(ctx, "p:1", hs, func(context.Context, *Task, *inventory.Host) (any, error) { return nil, errBoom }, Policy{})
+		_, err := tk.Parallel(ctx, "p:1", hs, func(context.Context, *Task, *fleet.Host) (any, error) { return nil, errBoom }, Policy{})
 		return nil, err
 	})
 	if err == nil {

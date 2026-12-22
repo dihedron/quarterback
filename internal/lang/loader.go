@@ -51,7 +51,7 @@ type LoaderOptions struct {
 }
 
 // Loader compiles and executes modules, each once, and freezes their
-// globals. It is not safe for concurrent use: modules load before the play
+// globals. It is not safe for concurrent use: modules load before the course
 // runs.
 type Loader struct {
 	opts  LoaderOptions

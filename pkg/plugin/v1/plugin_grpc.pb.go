@@ -1,6 +1,6 @@
 // The plugin protocol of spec §9, version 1. The engine starts a plugin with
 // HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
-// list hosts, InventorySource. Plugins call back Executor and Events, which
+// list hosts, FleetSource. Plugins call back Executor and Events, which
 // the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
 //
 // Regenerate with "make proto".
@@ -376,107 +376,107 @@ var Provider_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	InventorySource_List_FullMethodName = "/sidereal.plugin.v1.InventorySource/List"
+	FleetSource_List_FullMethodName = "/sidereal.plugin.v1.FleetSource/List"
 )
 
-// InventorySourceClient is the client API for InventorySource service.
+// FleetSourceClient is the client API for FleetSource service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// InventorySource is implemented by plugins whose manifest has an inventory
+// FleetSource is implemented by plugins whose manifest has an fleet
 // schema.
-type InventorySourceClient interface {
+type FleetSourceClient interface {
 	List(ctx context.Context, in *ListRequest, opts ...grpc.CallOption) (*ListResponse, error)
 }
 
-type inventorySourceClient struct {
+type fleetSourceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewInventorySourceClient(cc grpc.ClientConnInterface) InventorySourceClient {
-	return &inventorySourceClient{cc}
+func NewFleetSourceClient(cc grpc.ClientConnInterface) FleetSourceClient {
+	return &fleetSourceClient{cc}
 }
 
-func (c *inventorySourceClient) List(ctx context.Context, in *ListRequest, opts ...grpc.CallOption) (*ListResponse, error) {
+func (c *fleetSourceClient) List(ctx context.Context, in *ListRequest, opts ...grpc.CallOption) (*ListResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListResponse)
-	err := c.cc.Invoke(ctx, InventorySource_List_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, FleetSource_List_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// InventorySourceServer is the server API for InventorySource service.
-// All implementations must embed UnimplementedInventorySourceServer
+// FleetSourceServer is the server API for FleetSource service.
+// All implementations must embed UnimplementedFleetSourceServer
 // for forward compatibility.
 //
-// InventorySource is implemented by plugins whose manifest has an inventory
+// FleetSource is implemented by plugins whose manifest has an fleet
 // schema.
-type InventorySourceServer interface {
+type FleetSourceServer interface {
 	List(context.Context, *ListRequest) (*ListResponse, error)
-	mustEmbedUnimplementedInventorySourceServer()
+	mustEmbedUnimplementedFleetSourceServer()
 }
 
-// UnimplementedInventorySourceServer must be embedded to have
+// UnimplementedFleetSourceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedInventorySourceServer struct{}
+type UnimplementedFleetSourceServer struct{}
 
-func (UnimplementedInventorySourceServer) List(context.Context, *ListRequest) (*ListResponse, error) {
+func (UnimplementedFleetSourceServer) List(context.Context, *ListRequest) (*ListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method List not implemented")
 }
-func (UnimplementedInventorySourceServer) mustEmbedUnimplementedInventorySourceServer() {}
-func (UnimplementedInventorySourceServer) testEmbeddedByValue()                         {}
+func (UnimplementedFleetSourceServer) mustEmbedUnimplementedFleetSourceServer() {}
+func (UnimplementedFleetSourceServer) testEmbeddedByValue()                     {}
 
-// UnsafeInventorySourceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to InventorySourceServer will
+// UnsafeFleetSourceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to FleetSourceServer will
 // result in compilation errors.
-type UnsafeInventorySourceServer interface {
-	mustEmbedUnimplementedInventorySourceServer()
+type UnsafeFleetSourceServer interface {
+	mustEmbedUnimplementedFleetSourceServer()
 }
 
-func RegisterInventorySourceServer(s grpc.ServiceRegistrar, srv InventorySourceServer) {
-	// If the following call panics, it indicates UnimplementedInventorySourceServer was
+func RegisterFleetSourceServer(s grpc.ServiceRegistrar, srv FleetSourceServer) {
+	// If the following call panics, it indicates UnimplementedFleetSourceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&InventorySource_ServiceDesc, srv)
+	s.RegisterService(&FleetSource_ServiceDesc, srv)
 }
 
-func _InventorySource_List_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _FleetSource_List_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(InventorySourceServer).List(ctx, in)
+		return srv.(FleetSourceServer).List(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: InventorySource_List_FullMethodName,
+		FullMethod: FleetSource_List_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(InventorySourceServer).List(ctx, req.(*ListRequest))
+		return srv.(FleetSourceServer).List(ctx, req.(*ListRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// InventorySource_ServiceDesc is the grpc.ServiceDesc for InventorySource service.
+// FleetSource_ServiceDesc is the grpc.ServiceDesc for FleetSource service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var InventorySource_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "sidereal.plugin.v1.InventorySource",
-	HandlerType: (*InventorySourceServer)(nil),
+var FleetSource_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "sidereal.plugin.v1.FleetSource",
+	HandlerType: (*FleetSourceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "List",
-			Handler:    _InventorySource_List_Handler,
+			Handler:    _FleetSource_List_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
