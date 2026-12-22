@@ -8,9 +8,9 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.0.4, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.1.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
 
-New in 0.0.4:
+New in 0.1.0:
 
 - **The words of a star journey** (spec §13, Names): a program is a **course**, the hosts are the **fleet**, the run records are the **logbook**. `course apply`, `course preflight`, `fleet show` and `logbook list | show | diff` replace `play run`, `play lint`, `inventory show` and `record list | show | diff`.
 

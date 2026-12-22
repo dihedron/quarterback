@@ -125,7 +125,7 @@ project $LAB_PROJECT"
 	fi
 	if command -v sidereal >/dev/null; then
 		what="$(sidereal version | awk 'NF { print $2; exit }')"
-		[[ "$(printf '%s\nv0.0.4\n' "$what" | sort -V | head -1)" == v0.0.4 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's courses need v0.0.4 or later"
+		[[ "$(printf '%s\nv0.1.0\n' "$what" | sort -V | head -1)" == v0.1.0 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's courses need v0.1.0 or later"
 		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidereal plugin list 2>/dev/null) &&
 			ok "the LXD plugin of sidereal.lock" ||
 			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
