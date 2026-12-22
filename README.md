@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/sidereal.svg" width="128" height="128" alt="sidereal: a sidereal dial with a yellow course ending on a white star"></p>
+
 # sidereal
 
 Agentless automation over SSH, scripted in Starlark.
