@@ -149,6 +149,9 @@ func writeHost(b *strings.Builder, h inv.HostView) {
 	}
 	if len(h.HostKeys) > 0 {
 		fmt.Fprintf(b, " host_key %s", strings.Join(h.HostKeys, ","))
+		if h.HostKeysFrom != "" {
+			fmt.Fprintf(b, " from %s", h.HostKeysFrom)
+		}
 	}
 	if len(h.Groups) > 0 {
 		fmt.Fprintf(b, " groups %s", strings.Join(h.Groups, ","))

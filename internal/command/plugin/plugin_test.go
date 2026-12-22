@@ -3,7 +3,9 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/dihedron/sidereal/internal/exitcode"
 	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/pkg/sdk"
+	"golang.org/x/crypto/ssh"
 )
 
 type in struct {
@@ -33,7 +36,8 @@ type settings struct {
 }
 
 type source struct {
-	Host string `sidereal:"host,default=listed"`
+	Host    string `sidereal:"host,default=listed"`
+	HostKey string `sidereal:"host_key"`
 }
 
 // The test binary is the plugin too (see internal/plugin).
@@ -55,7 +59,7 @@ func TestMain(m *testing.M) {
 		}),
 		Name: "say", Version: "0.1.0",
 		Fleet: sdk.FleetList[source](func(_ context.Context, s source) (*sdk.Fleet, error) {
-			return &sdk.Fleet{Hosts: []sdk.FleetHost{{Name: s.Host, Address: "127.0.0.1", Port: 1}}}, nil
+			return &sdk.Fleet{Hosts: []sdk.FleetHost{{Name: s.Host, Address: "127.0.0.1", Port: 1, HostKeys: s.HostKey}}}, nil
 		}),
 		Namespaces: []sdk.Namespace{{
 			Name:    "say",
@@ -192,6 +196,28 @@ func TestCommands(t *testing.T) {
 	ok(inv, "listed")
 	inv.Fleet = []string{"plugin:nope"}
 	fails(inv, exitcode.Usage, `no plugin "nope"`)
+
+	// a fleet source supplies the host's keys (spec §5)
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyed := func(k string) {
+		t.Helper()
+		y := yaml + "sources:\n  say:\n    host_key: " + strconv.Quote(k) + "\n"
+		if err := os.WriteFile(config.File, []byte(y), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keyed("# the host\n" + string(ssh.MarshalAuthorizedKey(key)))
+	ok(&fleet.Show{}, "host_key "+ssh.FingerprintSHA256(key)+" from plugin say")
+	ok(&fleet.Show{Output: "json"}, `"host_keys_from": "plugin say"`)
+	keyed("not a key")
+	fails(&fleet.Show{}, exitcode.Usage, "plugin say: host listed: host_key line 1: not a public key")
 
 	if err := os.WriteFile(config.File, []byte("plugins: {sya: {}}"), 0o600); err != nil {
 		t.Fatal(err)

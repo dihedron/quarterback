@@ -325,12 +325,16 @@ type FleetGroup struct {
 	Vars map[string]any
 }
 
-// FleetHost is a host; Vars as for FleetGroup.
+// FleetHost is a host; Vars as for FleetGroup. HostKeys, when set, are
+// the only keys the host may present (spec §5): public keys in the format
+// of authorized_keys, one per line, which the source read through a
+// channel other than the network SSH uses, such as a hypervisor's API.
 type FleetHost struct {
 	Name, Address, User, Become string
 	Port                        int32
 	Groups                      []string
 	Vars                        map[string]any
+	HostKeys                    string
 }
 
 // Error is a failure with a kind the program can tell apart, such as

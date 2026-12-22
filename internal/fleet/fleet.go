@@ -44,6 +44,9 @@ type Spec struct {
 	// HostKeys, when set, are the only keys the host may present (spec §5):
 	// known_hosts is not used for it.
 	HostKeys []ssh.PublicKey
+	// HostKeysFrom says who supplied HostKeys, such as "plugin lxd";
+	// empty for host_key of host().
+	HostKeysFrom string
 	Access
 }
 
@@ -63,6 +66,8 @@ type Host struct {
 	BecomePassword secret.Ref
 	// HostKeys, when set, replace known_hosts for this host.
 	HostKeys []ssh.PublicKey
+	// HostKeysFrom as in Spec.
+	HostKeysFrom string
 	// Runtime is true for a host made by the program (spec §5), not loaded
 	// from the fleet.
 	Runtime bool
@@ -172,7 +177,7 @@ func (b *Builder) Build() (*Fleet, error) {
 	for _, s := range b.hosts {
 		h := &Host{
 			Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
-			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, HostKeys: slices.Clone(s.HostKeys), origins: map[string]string{}, ord: ord,
+			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, HostKeys: slices.Clone(s.HostKeys), HostKeysFrom: s.HostKeysFrom, origins: map[string]string{}, ord: ord,
 		}
 		if h.Address == "" {
 			h.Address = h.Name
@@ -474,9 +479,11 @@ type HostView struct {
 	Password       string `json:"password,omitempty"`
 	BecomePassword string `json:"become_password,omitempty"`
 	// SHA256 fingerprints of host_key
-	HostKeys []string       `json:"host_keys,omitempty"`
-	Groups   []string       `json:"groups"`
-	Vars     map[string]Var `json:"vars"`
+	HostKeys []string `json:"host_keys,omitempty"`
+	// who supplied them, such as "plugin lxd"; empty for host()
+	HostKeysFrom string         `json:"host_keys_from,omitempty"`
+	Groups       []string       `json:"groups"`
+	Vars         map[string]Var `json:"vars"`
 }
 
 // Describe returns the hosts within the limit, in fleet order, with
@@ -495,6 +502,7 @@ func (inv *Fleet) Describe() []HostView {
 		if h.BecomePassword != (secret.Ref{}) {
 			v.BecomePassword = h.BecomePassword.String()
 		}
+		v.HostKeysFrom = h.HostKeysFrom
 		for _, k := range h.HostKeys {
 			v.HostKeys = append(v.HostKeys, ssh.FingerprintSHA256(k))
 		}
