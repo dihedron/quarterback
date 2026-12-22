@@ -2,7 +2,7 @@
 
 Agentless automation over SSH, scripted in Starlark.
 
-Sidereal runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
+Sidereal (• US /saɪˈdɪr.i.əl/ · UK /saɪˈdɪə.ri.əl/) runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
 
 The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.md). [`showcases`](showcases) holds complete plays: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
 
