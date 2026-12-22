@@ -8,7 +8,13 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.0.1, the first release: a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.0.2, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+
+New in 0.0.2:
+
+- **`host_key` on `host()`**: the play can give a host's public keys, for example those of a machine it has just built; the client then offers only their algorithms, a mismatch is a permanent `unreachable`, and `known_hosts` is neither read nor written for that host.
+- **`local.read`**: reads a file of the project as text, such as a cloud-init template; like every operation, a replay returns the recorded content.
+- **Plugins**: the first plugin, [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin) 0.0.1, manages LXD (see Plugins below).
 
 New in 0.0.1:
 
@@ -17,13 +23,14 @@ New in 0.0.1:
 - **Inventory**: hosts, groups, host sets with a selection language, inventory plugins, and `inventory show`.
 - **Plugins**: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `sidereal.lock`, operations on hosts, on APIs and on the controller.
 - **SSH**: strict host keys, keys, certificates, agent and jump hosts, `sudo` and `doas`, atomic file transfer, and a lease that keeps two runs off one host. A target needs `sshd` and a POSIX `sh`, nothing else.
-- **Core operations**: `cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system`, `http` and `local` (files of the project). A second run changes nothing.
+- **Core operations**: `cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system` and `http`. A second run changes nothing.
 - **Output**: a live view on a terminal, plain and JSON events, run records with `record list`, `show` and `diff`; values marked secret are redacted in logs, events, errors and records.
 - **Showcases**: CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, which score 100% in OpenSCAP.
 - **Signed releases**: archives for Linux, macOS and Windows, and `.deb`, `.rpm` and `.apk` packages for Linux.
 
 Known limits:
 
+- `host_key` can be set in `inventory.star` and at run time, not in YAML or INI inventories.
 - There is no check mode, `play test` or modules from git yet (plan M9).
 - The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
 - Only `env:` and `file:` secrets resolve (B-7); inventory plugins cannot set jump hosts or passwords (B-9).
