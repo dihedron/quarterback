@@ -373,7 +373,7 @@ func TestValueSurface(t *testing.T) {
 	if h.Fleet() != inv.Host("db-01") || h.Type() != "host" || !bool(h.Truth()) || h.String() != `host("db-01")` {
 		t.Fatal("host")
 	}
-	if v, _ := h.Attr("nope"); v != nil || len(h.AttrNames()) != 9 {
+	if v, _ := h.Attr("nope"); v != nil || len(h.AttrNames()) != 10 {
 		t.Fatal("host attrs")
 	}
 	if ok, err := h.CompareSameType(syntaxNEQ, h, 1); err != nil || ok {

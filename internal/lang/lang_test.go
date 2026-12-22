@@ -421,8 +421,19 @@ def main(ctx):
 	if v.String() != `[True, 22, ["web-00", "web-01", "web-02", "web-09"], 0, "env:K"]` {
 		t.Fatalf("v = %s", v)
 	}
+	// jump: a host of the fleet by name, or a host value made at run time
+	chain := `
+def main(ctx):
+    vm = host("vm", address = "10.0.0.20", jump = "web-00")
+    ct = host("ct", address = "10.60.1.10", jump = vm)
+    return [vm.jump, ct.jump, host("direct").jump]
+`
+	if v, _ := mustRun(t, runCase{files: siteFiles(chain), opts: RunOptions{Fleet: testInv(t)}}); v.String() != `["web-00", "vm", ""]` {
+		t.Fatalf("jump: %s", v)
+	}
 	for src, want := range map[string]string{
 		`host("web-00")`:                       "web-00",
+		`host("x", jump = 1)`:                  "jump",
 		`host("x", groups = [1])`:              "groups[0]",
 		`host("x", vars = {"k": [1, {1: 2}]})`: "vars[\"k\"]: [1]: dict key 1 is not a string",
 		`hostset([1])`:                         "want a host",
@@ -660,12 +671,12 @@ def main(ctx):
 		t.Fatalf("v = %s", v)
 	}
 	for src, want := range map[string]string{
-		`secret("x")`:                                    "want backend:location",
-		`secret("env:A") + "x"`:                          "unknown binary op",
-		`secret("env:A") == secret("env:A")`:             "cannot be compared",
-		`{secret("env:A"): 1}`:                           "cannot be hashed",
-		`json.encode(secret("env:A"))`:                   "a secret cannot be encoded",
-		`template.render("{{.s}}", s = secret("env:A"))`: "a secret cannot be used here",
+		`secret("x")`:                                          "want backend:location",
+		`secret("env:A") + "x"`:                                "unknown binary op",
+		`secret("env:A") == secret("env:A")`:                   "cannot be compared",
+		`{secret("env:A"): 1}`:                                 "cannot be hashed",
+		`json.encode(secret("env:A"))`:                         "a secret cannot be encoded",
+		`template.render("{{.s}}", s = secret("env:A")) + "x"`: "unknown binary op",
 	} {
 		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n")})
 		wantErr(t, err, want)

@@ -259,6 +259,7 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 8 | Core: `host_keys` of a host from a fleet source (spec §5, §9 and §10): a field of `Host` in the protocol and of `sdk.FleetHost`; sidereal 0.2.0 | A test plugin's keys are checked strictly in `make lab`; a bad key fails the fleet build, naming the plugin and the host |
 | 9 | The fleet source of §4.4; plugin 0.0.2, whose descriptions and errors say "course", not "play" | `sidereal fleet show -f plugin:lxd` in the plugin's lab test lists its instances with their keys, and a course logs in to them with strict checking and no `known_hosts` |
 | 10 | The sidereal lab takes its fleet from the plugin: `fleet: [plugin:lxd]`, without `fleet.star` and `.state/known_hosts` | A night run of `make lab-vms` passes, as in step 6 |
+| 11 | Core, for the veho lab as courses: `jump` of a runtime `host()` takes a `Host` value; `template.render` with secrets returns a secret (spec §4, §5); sidereal 0.3.0 | A course makes a VM, then a container inside it, and configures the container through the VM with a file whose template holds a password, which no event shows |
 
 Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not. Step 9 depends on step 8 (sidereal 0.2.0), and step 10 on step 9 (plugin 0.0.2).
 

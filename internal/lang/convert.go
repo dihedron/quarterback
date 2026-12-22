@@ -90,6 +90,8 @@ const (
 	KeepSecrets
 	// MaskSecrets returns the string "<secret>" (events).
 	MaskSecrets
+	// HoldSecrets returns the *Secret itself (template data).
+	HoldSecrets
 )
 
 // FromStarlark converts a Starlark value into plain Go data: nil, bool,
@@ -125,10 +127,12 @@ func fromStarlark(v starlark.Value, s Secrets, depth int) (any, error) {
 	case *Secret:
 		switch s {
 		case KeepSecrets:
-			if x.value != nil {
-				return nil, fmt.Errorf("a secret made by an operation cannot be kept here")
+			if x.value != nil || x.tmpl != nil {
+				return nil, fmt.Errorf("a secret made by an operation or a template cannot be kept here")
 			}
 			return x.ref, nil
+		case HoldSecrets:
+			return x, nil
 		case MaskSecrets:
 			return "<secret>", nil
 		default:
