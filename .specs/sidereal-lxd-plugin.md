@@ -132,7 +132,7 @@ def machine(lx, m):
 load("@op//lxd", "lxd")
 load("machines.star", "MACHINES")
 
-PARAMS = params(only = param.list(param.string(), default = []))
+PARAMS = params(only = param.list(of = "string", default = []))
 
 def main(ctx):
     lx = lxd.connect(project = "sidereal-lab", owner = "user.sidereal-lab")
@@ -229,7 +229,7 @@ Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 
 - Then `prepare.star`, a snapshot `baseline` of the stopped machines of `LAB_SNAPSHOTS`, and `fstrim` after each start. `reset` restores the snapshots, makes the data disks again, and makes the machines without a snapshot again.
 - The host keys, read through the agent, go to `.state/known_hosts` with `local.write`, where `TestMachines`, `sidereal.yaml` and `prepare.star` find them.
 
-`lab.sh` keeps what a play does not do: the preflight (`/dev/kvm`, memory, disk, the tag on existing objects), the lab's SSH key (`ssh-keygen`), `status`, `ssh`, `stop`, `start` and `test`; `up`, `reset` and `down` call the plays. `down` passes `-p destroy=sidereal-lab` after the prompt.
+`lab.sh` keeps what a play does not do: the preflight (`/dev/kvm`, memory, disk, the tag on existing objects), the lab's SSH key (`ssh-keygen`), `status`, `ssh`, `stop` and `test`; `up`, `reset`, `down` and `start` call the plays. `baseline.star` saves the snapshots once `prepare.star` has run. The plays of `test/lab` are the reference; the samples above are sketches of them. `down` passes `-p destroy=sidereal-lab` after the prompt.
 
 The plays are developed against a project of their own, `sidereal-lab-dev` on `10.246.0.0/24`, with one machine with a snapshot and one without. The acceptance is a night run (AGENTS.md rules 14 and 15): `lab.sh down` of the lab `lab.sh` built, `lab.sh up` through the plays, `make lab-vms`.
 
