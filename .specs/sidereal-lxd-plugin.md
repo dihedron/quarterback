@@ -1,0 +1,218 @@
+# The `lxd` plugin
+
+Status: sketch, for review. Backlog B-17; [sidereal-lab.md](sidereal-lab.md) §5 says why it comes first.
+
+## 1. Purpose
+
+A first-party plugin that manages LXD through its REST API: projects, networks, storage pools and volumes, profiles, instances, snapshots, and commands and files inside instances. With it, a play can build and reset a lab, so that `test/lab/lab.sh` and the lab scripts of ligo and veho become plays.
+
+Non-goals for the first version: clustering (members, groups, evacuation), images as objects of their own (publish, export, aliases), certificates and trust, network ACLs, forwards, peers and zones, storage buckets, metrics, migration between servers, and interactive consoles. The generic operation of §4.3 reaches most of them anyway.
+
+## 2. Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Client | LXD's own Go client, `github.com/canonical/lxd/client` | It handles operations, `exec`, files, image copies and certificates. The module is under AGPL-3.0 (its `COPYING`, `client/` included) |
+| License | The plugin is AGPL-3.0-only, as LXD; sidereal stays MIT | A plugin is a process of its own, which sidereal speaks to over gRPC (spec §9). The plugin links sidereal's SDK, which is MIT and so can be part of an AGPL program |
+| Kind of operations | `api`, on an endpoint made by `lxd.connect` (spec §6) | LXD is reached from the controller, as any API |
+| Transports | The Unix socket of the controller, and HTTPS with a client certificate, both from the first version | The socket is how the lab works today; HTTPS reaches a remote LXD |
+| Shape | One idempotent operation per kind of object, with `state`, like `user.user`; actions (`exec`, `restore`) are not idempotent | As the core operations (spec §6) |
+| Ownership | An endpoint may name a tag; then the plugin sets it on what it creates, and refuses to change or delete what lacks it | The lab's safety rule (`sidereal-lab.md` §4), moved into the plugin |
+| Concurrency | Every change sends the `ETag` of what it read in `If-Match`; a mismatch is `concurrent_modification` | Two plays, or a play and a person, cannot overwrite each other silently |
+| Where the code lives | [dihedron/sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), a module of its own; the binary is `sidereal-lxd`, installed with `sidereal plugin install` | The license differs from sidereal's. It depends on a tagged release of sidereal's SDK, which proves the SDK from outside |
+| Incus | Not targeted; no LXD-only feature is used where Incus differs, so that a later `incus` endpoint is cheap | Open question 2 |
+
+## 3. The endpoint
+
+```python
+lx = lxd.connect(socket = "/var/snap/lxd/common/lxd/unix.socket", project = "sidereal-lab", owner = "user.sidereal-lab")
+
+remote = lxd.connect(url = "https://lxd.example.org:8443",
+                     client_cert = "certs/sidereal.crt", client_key = secret("file:certs/sidereal.key"),
+                     server_cert = "certs/lxd.crt", project = "ci")
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `socket` | Path of the Unix socket. Default: the snap's, then `/var/lib/lxd/unix.socket` |
+| `url`, `client_cert`, `client_key`, `server_cert` | HTTPS. The server certificate is pinned: there is no trust on first use and no system CA. `client_key` is a secret |
+| `project` | The project of every operation, unless one overrides it. Default `default` |
+| `owner` | A config key that marks what the play owns, such as `user.sidereal-lab`. Set to `yes` on every object the plugin creates; an object without it is read, never changed or deleted |
+| `timeout` | Of one request, and of one wait on an operation |
+
+`Connect` checks the server (`GET /1.0`), its API extensions, and that the project exists.
+
+## 4. Operations
+
+### 4.1 Objects
+
+Each takes the endpoint first, and `state = "present" | "absent"` (default `present`). `config` and `devices` are compared key by key: keys the play gives are set, others are left as they are unless `exact = True`. `Check` gives the difference as a diff, as file operations do.
+
+| Operation | API | Arguments besides `name`, `description`, `config` |
+| --- | --- | --- |
+| `lxd.project` | `/1.0/projects` | `features` (only at creation; LXD refuses to change them on a used project) |
+| `lxd.network` | `/1.0/networks` | `type` (`bridge`, `macvlan`, ...; only at creation) |
+| `lxd.storage_pool` | `/1.0/storage-pools` | `driver`, `source` (only at creation) |
+| `lxd.storage_volume` | `/1.0/storage-pools/{pool}/volumes/custom` | `pool`, `content_type` (`filesystem`, `block`), `size` |
+| `lxd.profile` | `/1.0/profiles` | `devices` |
+| `lxd.instance` | `/1.0/instances` | `type` (`container`, `virtual-machine`), `image` (alias or fingerprint, with `server` and `protocol`, for creation), `profiles`, `devices`, `state = "running" \| "stopped" \| "absent"`, `wait_agent` |
+
+What can only be set at creation (an instance's type or image, a pool's driver) is never changed in place: a different value fails with `precondition`, naming the argument. A play that wants a new instance deletes the old one first, in sight.
+
+`lxd.instance` with `state = "absent"` stops the instance first. `wait_agent = True` waits until `lxd-agent` answers inside a virtual machine, so that `exec` and `file` work.
+
+### 4.2 Inside instances, and snapshots
+
+| Operation | Idempotent | What |
+| --- | --- | --- |
+| `lxd.snapshot(lx, instance, name, state, stateful)` | Yes | Create or delete a snapshot |
+| `lxd.restore(lx, instance, snapshot)` | No | Return the instance to a snapshot |
+| `lxd.exec(lx, instance, argv, env, secret_env, user, cwd)` | No | Run a command through LXD, not SSH; gives `rc`, `stdout`, `stderr`. Non-interactive, with recorded output, so no websocket |
+| `lxd.file_put(lx, instance, path, data, secret_data, mode, uid, gid)` | Yes | Write a file inside the instance, if its content differs |
+| `lxd.file_get(lx, instance, path)` | Read-only | Read a file, such as a host key |
+| `lxd.info(lx, kind, name)` | Read-only | An object as LXD returns it; for an instance, its state and addresses too |
+
+### 4.3 The rest of the API
+
+`lxd.object(lx, path = "network-acls", name, body, state)` manages any collection whose objects are created with `POST`, changed with `PATCH` and deleted with `DELETE`, comparing only the fields of `body`. It covers the long tail (network ACLs, forwards, zones, buckets) without an operation for each, at the price of no schema. `lxd.query(lx, path)` is a `GET` of any path.
+
+## 5. Plays (target)
+
+`template.render`, `read` and `zip` stand for what the language offers; check their names when the code is written.
+
+The lab of `sidereal-lab.md`, `test/lab/lab.star`, instead of `lab.sh up`:
+
+```python
+load("@op//lxd", "lxd")
+load("machines.star", "MACHINES")   # [{"name": "ubuntu", "image": "ubuntu:24.04", "snapshot": True, "data_disk": "6GiB"}, ...]
+
+PARAMS = params(storage = param.string(default = ""))   # a directory with room; empty: LXD's default
+
+def main(ctx):
+    lx = lxd.connect(project = "sidereal-lab", owner = "user.sidereal-lab")
+
+    lxd.project(lx, name = "sidereal-lab", features = {"images": False, "profiles": True})
+    lxd.storage_pool(lx, name = "sidereal-lab", driver = "dir", source = ctx.params.storage)
+    lxd.network(lx, name = "srlab0", config = {"ipv4.address": "10.247.0.1/24", "ipv4.nat": "true", "ipv6.address": "none"})
+    lxd.profile(lx, name = "lab", devices = {
+        "root": {"type": "disk", "path": "/", "pool": "sidereal-lab", "size": "8GiB"},
+        "eth0": {"type": "nic", "network": "srlab0"},
+    })
+
+    keys = [spawn(machine, lx, m) for m in MACHINES]  # in parallel
+    return {m["name"]: k for m, k in zip(MACHINES, join(keys))}
+
+def machine(lx, m):
+    devices = {}
+    if "data_disk" in m:
+        lxd.storage_volume(lx, pool = "sidereal-lab", name = m["name"] + "-data", content_type = "block", size = m["data_disk"])
+        devices["data"] = {"type": "disk", "pool": "sidereal-lab", "source": m["name"] + "-data"}
+
+    vm = lxd.instance(lx, name = m["name"], image = m["image"], type = "virtual-machine",
+                      profiles = ["lab"], devices = devices,
+                      config = {"cloud-init.user-data": template.render("user-data.yaml", key = read("../.state/id_ed25519.pub"))},
+                      state = "running", wait_agent = True)
+
+    if vm.changed:
+        lxd.exec(lx, instance = m["name"], argv = ["cloud-init", "status", "--wait"])
+
+    # the host key through the agent, not the network: no one in the middle
+    key = lxd.file_get(lx, instance = m["name"], path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
+    if m.get("snapshot"):
+        lxd.snapshot(lx, instance = m["name"], name = "baseline")
+    return key
+```
+
+`reset.star`, instead of `lab.sh reset [NAME...]`:
+
+```python
+load("@op//lxd", "lxd")
+load("machines.star", "MACHINES")
+
+PARAMS = params(only = param.list(param.string(), default = []))
+
+def main(ctx):
+    lx = lxd.connect(project = "sidereal-lab", owner = "user.sidereal-lab")
+    for m in MACHINES:
+        if ctx.params.only and m["name"] not in ctx.params.only:
+            continue
+        if m.get("snapshot"):
+            lxd.restore(lx, instance = m["name"], snapshot = "baseline")
+            lxd.instance(lx, name = m["name"], state = "running", wait_agent = True)
+```
+
+`down.star`, instead of `lab.sh down`. The required parameter is the confirmation; `owner` keeps it from deleting what the lab did not make:
+
+```python
+load("@op//lxd", "lxd")
+load("machines.star", "MACHINES")
+
+PARAMS = params(destroy = param.string(enum = ["sidereal-lab"]))   # no default: -p destroy=sidereal-lab
+
+def main(ctx):
+    lx = lxd.connect(project = "sidereal-lab", owner = "user.sidereal-lab")
+    join([spawn(lambda m: lxd.instance(lx, name = m["name"], state = "absent"), m) for m in MACHINES])
+    for m in MACHINES:
+        lxd.storage_volume(lx, pool = "sidereal-lab", name = m["name"] + "-data", state = "absent")
+    lxd.profile(lx, name = "lab", state = "absent")
+    lxd.network(lx, name = "srlab0", state = "absent")
+    lxd.storage_pool(lx, name = "sidereal-lab", state = "absent")
+```
+
+Provisioning, then configuring over SSH. `host_key` does not exist yet: it is step 5 of §8, a change of the core, since today a host's key must be in `known_hosts`.
+
+```python
+load("@op//lxd", "lxd")
+load("@op//pkg", "pkg")
+
+def main(ctx):
+    lx = lxd.connect(project = "web", owner = "user.managed-by-sidereal")
+    vm = lxd.instance(lx, name = "web-01", image = "images:debian/12/cloud", type = "virtual-machine",
+                      config = {"cloud-init.user-data": read("web-user-data.yaml")}, state = "running", wait_agent = True)
+    key = lxd.file_get(lx, instance = "web-01", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
+
+    web = host("web-01", address = vm.out.addresses["eth0"][0], user = "deploy", host_key = key)
+    wait_for(web, condition = "ssh", timeout = "5m")
+    pkg.package(web, name = "nginx", _become = True)
+```
+
+## 6. Threat model
+
+| Threat | Mitigation | Residual risk |
+| --- | --- | --- |
+| The plugin holds root of the LXD host: access to the socket, or a trusted client certificate, is root there | Spec §9: pinned by hash, an empty environment, secrets for declared endpoints only | A faulty or malicious plugin does whatever LXD allows. `owner` guards against mistakes, not against the plugin |
+| A play deletes or changes what it does not own (another project, a production instance) | `owner`: objects without the key are never changed or deleted; `project` is explicit; no operation acts on all objects at once | Without `owner`, the play can touch every object of the project. A tag is only a config key: anyone with access to LXD can set it |
+| Someone in the middle answers for a remote LXD | HTTPS only with a pinned `server_cert`; no plain HTTP, no trust on first use | Whoever holds the private key of the server |
+| The client key, or a secret given to `exec` or `file_put`, leaks | Secrets in `secret_env`, `secret_data` and `client_key` go to the redactor; they never appear in results or events; the key stays in the plugin's memory | `exec` output that transforms a secret is not recognised (spec §9) |
+| A hostile or broken server sends huge or malformed answers | LXD's client decodes the API; the plugin bounds what it reads itself (`exec` output, files) and has fuzz targets for it | The client's own limits |
+| A long operation hangs a run | Every wait has the operation's deadline; on cancel, the plugin cancels the LXD operation (`DELETE /1.0/operations/{id}`) when it can | Some LXD operations cannot be cancelled: they finish after the run |
+| A play's instance is built from an image someone replaced | `image` takes a fingerprint as well as an alias; images come from the server the play names, over HTTPS | An alias trusts that server |
+
+## 7. Tests
+
+- **Unit**: an `httptest` fake of the API answers the plugin's requests, both sync and async, with `ETag`s and errors. Every operation passes the idempotency harness of `pkg/sdk/sdktest` against it.
+- **Fuzz**: whatever the plugin parses itself, such as `exec` output and files read from instances (AGENTS rule 9); LXD's client parses the API.
+- **Lab** (`make lab-lxd`, needs LXD): a project of its own, `sidereal-plugin-test`, with the tag, created and destroyed by the test; every operation twice, the second changing nothing; `owner` refusing an untagged object; a container and a virtual machine. It never touches another project.
+- **Acceptance**: `test/lab/lab.star` builds the lab of `sidereal-lab.md` and `make lab-vms` passes on it, as on `lab.sh`.
+
+## 8. Plan
+
+Each step ends with its tests, lint, scans and docs, in a pull request of its own.
+
+| Step | Content | Done when |
+| --- | --- | --- |
+| 0 | The repository: build, CI, scans, signing, a binary that serves an empty plugin and answers `version` | CI is green; `sidereal plugin install` accepts the binary |
+| 1 | `lxd.connect` (socket and HTTPS) on LXD's client, `lxd.query`, `lxd.info`; `ETag`s; tests against a fake of the API | `lxd.info` reads a real project in the lab test, over the socket and over HTTPS (the same LXD, through its HTTPS listener and a trusted client certificate) |
+| 2 | Objects without a lifecycle: `project`, `network`, `storage_pool`, `storage_volume`, `profile`, with `owner` and diffs | Each passes the harness against the fake and against LXD |
+| 3 | `lxd.instance`: create from an image, config and devices, running, stopped and absent, `wait_agent` | A container and a VM go through every state twice |
+| 4 | `snapshot`, `restore`, `exec`, `file_put`, `file_get`, and `lxd.object` | The lab test covers them; secrets are absent from events |
+| 5 | Core: a host whose key a play supplies (spec §5 and §10 change first) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
+| 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the play built |
+| 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
+
+Step 5 needs a change of the core spec before its code; step 6 depends on it. Steps 1 to 4 do not.
+
+## 9. Open questions
+
+1. **Incus.** Same plugin with `lxd.connect(flavour = "incus")`, a plugin of its own, or not at all. Incus's client is a fork of LXD's, under Apache-2.0.
+2. **Images as objects** (`lxd.image`: copy, alias, publish an instance), needed if a lab builds its own images.

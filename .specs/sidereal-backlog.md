@@ -18,7 +18,7 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-14 | `recurse` in `file.attrs`; `file.unpack` of an archive that is on the host already | §6 | Until then, `cmd.run` |
 | B-15 | Changing a user where there is no `usermod` (BusyBox), versions with pacman | §6 | Today a preflight refuses, names the package to install and changes nothing |
 | B-16 | `@std//text.star` and the other `@std` modules of the assessment | §3 | Editing text in a program |
-| B-17 | An `lxd` plugin: projects, networks, pools, instances, snapshots | §9 | Replaces `test/lab/lab.sh`, then the lab scripts of ligo and veho (`sidereal-lab.md` §5) |
+| B-17 | An `lxd` plugin: projects, networks, pools, instances, snapshots ([spec](sidereal-lxd-plugin.md)) | §9 | Replaces `test/lab/lab.sh`, then the lab scripts of ligo and veho (`sidereal-lab.md` §5) |
 | B-18 | A default for `_become` over a part of a program | §6, §8 | The CIS play writes it 80 times; it must stay visible in the program |
 | B-19 | `validate` in `file.content` and `file.copy`: a command that judges the new file before it replaces the old one | §6 | `visudo -cf`, `sshd -t -f`, `nft -c -f`: a bad file can lock everybody out |
 | B-20 | A secret as part of a text, in `template.render` | §4 | The result would be a secret too |
