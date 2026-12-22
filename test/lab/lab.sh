@@ -126,7 +126,8 @@ project $LAB_PROJECT"
 	if command -v sidereal >/dev/null; then
 		what="$(sidereal version | awk 'NF { print $2; exit }')"
 		[[ "$(printf '%s\nv0.0.3\n' "$what" | sort -V | head -1)" == v0.0.3 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's plays need v0.0.3 or later"
-		(cd "$LAB_DIR" && sidereal play lint lab.star >/dev/null 2>&1) && ok "the LXD plugin of sidereal.lock" ||
+		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidereal plugin list 2>/dev/null) &&
+			ok "the LXD plugin of sidereal.lock" ||
 			fail "the lab's plays do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
 	fi
 	((CHECK_FAILS == 0)) || die "preflight: $CHECK_FAILS check(s) failed"
