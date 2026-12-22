@@ -395,6 +395,18 @@ func TestUnpack(t *testing.T) {
 	}
 	b.twice(`file.unpack(h, src = "a.tar.gz", dest = "W/opt", creates = "W/opt/bin/app", strip = 1)`)
 	b.has("opt/bin/app", "hi")
+	if err := os.WriteFile(filepath.Join(b.work, "dl.tar.gz"), tarball.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.twice(`file.unpack(h, host_src = "W/dl.tar.gz", dest = "W/hs", creates = "W/hs/bin/app", strip = 1)`)
+	b.has("hs/bin/app", "hi")
+	if _, err := os.Stat(filepath.Join(b.work, "dl.tar.gz")); err != nil {
+		t.Errorf("host archive not kept: %v", err)
+	}
+	b.want(`["invalid_argument", "invalid_argument", "invalid_argument"]`,
+		`kind(file.unpack, h, src = "a.tar.gz", host_src = W + "/dl.tar.gz", dest = W + "/hs", creates = W + "/hs/x")`,
+		`kind(file.unpack, h, dest = W + "/hs", creates = W + "/hs/x")`,
+		`kind(file.unpack, h, host_src = "dl.tar.gz", dest = W + "/hs", creates = W + "/hs/x")`)
 	if _, err := exec.LookPath("unzip"); err == nil {
 		b.twice(`file.unpack(h, src = "a.zip", dest = "W/z", creates = "W/z/z/app")`)
 		b.has("z/z/app", "zip")

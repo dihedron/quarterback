@@ -1,8 +1,13 @@
-# file_unpack: ARCHIVE DEST FORMAT STRIP. The archive is a copy: it is removed.
-archive=$1 dest=$2 format=$3 strip=$4
+# file_unpack: ARCHIVE DEST FORMAT STRIP [KEEP]. The archive is a copy, which
+# is removed, unless KEEP is 1: an archive that was on the host already.
+archive=$1 dest=$2 format=$3 strip=$4 keep=${5:-}
 sr_trusted_parent "$dest/."
 work=
-trap 'rm -rf -- "$archive" "$work"' EXIT
+if [ "$keep" = 1 ]; then
+	trap 'rm -rf -- "$work"' EXIT
+else
+	trap 'rm -rf -- "$archive" "$work"' EXIT
+fi
 need() { sr_have "$1" || sr_missing "$1"; }
 case $format in
 zip)

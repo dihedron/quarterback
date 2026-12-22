@@ -629,7 +629,8 @@ func safeTempDir(dir string) bool {
 }
 
 type unpackIn struct {
-	Src     string   `sidereal:"src,required" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
+	Src     string   `sidereal:"src" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
+	HostSrc sdk.Path `sidereal:"host_src" doc:"an archive that is on the host already, such as one file.download brought, instead of src; it is kept"`
 	Dest    sdk.Path `sidereal:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
 	Creates sdk.Path `sidereal:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
 	Strip   int      `sidereal:"strip" doc:"leading directories to drop from the names (tar only)"`
@@ -650,21 +651,31 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		return p, nil, err
 	}
 	p.Out.Path = string(in.Dest)
+	name := in.Src
+	switch {
+	case (in.Src == "") == (in.HostSrc == ""):
+		return p, nil, invalid("src and host_src: give one of them")
+	case in.HostSrc != "":
+		if err := absolute(in.HostSrc); err != nil {
+			return p, nil, err
+		}
+		name = string(in.HostSrc)
+	}
 	format, tools := "", []string(nil)
 	for _, f := range formats {
-		if strings.HasSuffix(in.Src, f.suffix) {
+		if strings.HasSuffix(name, f.suffix) {
 			format, tools = f.format, f.tools
 		}
 	}
 	if format == "" || in.Strip < 0 || format == "zip" && in.Strip > 0 {
-		return p, nil, invalid("src %q, strip %d: want a .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .tar.zst or .zip file, and strip for tar only", in.Src, in.Strip)
+		return p, nil, invalid("src %q, strip %d: want a .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .tar.zst or .zip file, and strip for tar only", name, in.Strip)
 	}
 	s, err := look(ctx, h, in.Creates, false)
 	if err != nil {
 		return p, nil, err
 	}
 	if p.Changed = s.Type == "absent"; p.Changed {
-		p.Diff = fmt.Sprintf("%s: unpack %s\n", in.Dest, in.Src)
+		p.Diff = fmt.Sprintf("%s: unpack %s\n", in.Dest, name)
 	}
 	return p, func(*pathOut) (applyErr error) {
 		have, err := h.Features(ctx, tools...)
@@ -673,11 +684,17 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		}
 		for _, t := range tools {
 			if have[t] == "" {
-				return sdk.Errorf("missing_tool", "unpacking %s needs %s, which is not installed", in.Src, t)
+				return sdk.Errorf("missing_tool", "unpacking %s needs %s, which is not installed", name, t)
 			}
 		}
 		if err := set(ctx, h, "directory", in.Dest, "", "", "1"); err != nil {
 			return err
+		}
+		if in.HostSrc != "" {
+			if _, err := do(ctx, h, sdk.Script{Name: "file_unpack", Args: []string{name, string(in.Dest), format, strconv.Itoa(in.Strip), "1"}}); err != nil {
+				return err
+			}
+			return brought(ctx, h, name, in.Creates)
 		}
 		info, err := os.Stat(e.local(in.Src))
 		if err != nil {
@@ -707,10 +724,15 @@ func (e Env) fileUnpack(ctx sdk.Ctx, h sdk.Host, in unpackIn) (p sdk.Plan[pathOu
 		if _, err := do(ctx, h, sdk.Script{Name: "file_unpack", Args: []string{archive, string(in.Dest), format, strconv.Itoa(in.Strip)}}); err != nil {
 			return err
 		}
-		s, err := look(ctx, h, in.Creates, false)
-		if err == nil && s.Type == "absent" {
-			err = sdk.Errorf("precondition", "%s is unpacked, but it did not bring %s", in.Src, in.Creates)
-		}
-		return err
+		return brought(ctx, h, in.Src, in.Creates)
 	}, nil
+}
+
+// brought fails unless the archive name brought the path creates.
+func brought(ctx sdk.Ctx, h sdk.Host, name string, creates sdk.Path) error {
+	s, err := look(ctx, h, creates, false)
+	if err == nil && s.Type == "absent" {
+		err = sdk.Errorf("precondition", "%s is unpacked, but it did not bring %s", name, creates)
+	}
+	return err
 }
