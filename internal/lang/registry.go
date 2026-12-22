@@ -12,7 +12,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
 
@@ -30,8 +30,8 @@ type Provider interface {
 type Scope struct {
 	TaskID string
 	Op     string
-	Host   *inventory.Host // nil unless the operation is on a host
-	Become string          // the user to become; empty: the login user
+	Host   *fleet.Host // nil unless the operation is on a host
+	Become string      // the user to become; empty: the login user
 }
 
 // Operation is an operation of a plugin, its schemas read and checked.
@@ -170,7 +170,7 @@ func operationsOf(m *pluginv1.Manifest) (map[string]map[string]*Operation, error
 			}
 		}
 	}
-	for what, s := range map[string]*pluginv1.Schema{"config": m.GetConfig(), "inventory": m.GetInventory()} {
+	for what, s := range map[string]*pluginv1.Schema{"config": m.GetConfig(), "fleet": m.GetFleet()} {
 		if _, err := schemaFrom(s, what, false, 0); err != nil {
 			return nil, err
 		}

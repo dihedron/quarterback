@@ -404,7 +404,7 @@ func encodeValue(rv reflect.Value, at string, secrets map[string][]byte) (*plugi
 	return nil, fmt.Errorf("%s: type %s has no value", at, rv.Type())
 }
 
-// plain converts inventory variables.
+// plain converts fleet variables.
 func plain(v any, at string, depth int) (*pluginv1.Value, error) {
 	if depth > maxDepth {
 		return nil, fmt.Errorf("%s: nested deeper than %d", at, maxDepth)

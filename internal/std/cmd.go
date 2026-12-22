@@ -145,7 +145,7 @@ func readLocal(path string) ([]byte, error) {
 	if fi.Size() > maxLocal {
 		return nil, sdk.Errorf("local_file", "%s: larger than %d bytes", path, maxLocal)
 	}
-	b, err := os.ReadFile(path) //nolint:gosec // the play names its files
+	b, err := os.ReadFile(path) //nolint:gosec // the course names its files
 	if err != nil {
 		return nil, sdk.Errorf("local_file", "%v", err)
 	}
@@ -183,7 +183,7 @@ func environment(plain map[string]string, secrets map[string]sdk.Secret) map[str
 	return out
 }
 
-// command runs what the play asks for and judges its exit code.
+// command runs what the course asks for and judges its exit code.
 func command(ctx sdk.Ctx, h sdk.Host, what string, ok []int, s sdk.Script) (runOut, error) {
 	r, err := h.Exec(ctx, s)
 	if err != nil {

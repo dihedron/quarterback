@@ -1,6 +1,6 @@
 // The plugin protocol of spec §9, version 1. The engine starts a plugin with
 // HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
-// list hosts, InventorySource. Plugins call back Executor and Events, which
+// list hosts, FleetSource. Plugins call back Executor and Events, which
 // the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
 //
 // Regenerate with "make proto".
@@ -29,9 +29,9 @@ service Provider {
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 }
 
-// InventorySource is implemented by plugins whose manifest has an inventory
+// FleetSource is implemented by plugins whose manifest has an fleet
 // schema.
-service InventorySource {
+service FleetSource {
   rpc List(ListRequest) returns (ListResponse);
 }
 
@@ -131,7 +131,7 @@ message Manifest {
   string doc = 3;
   repeated Operation operations = 4;
   Schema config = 5;    // settings, plugins.<name> in sidereal.yaml
-  Schema inventory = 6; // set if the plugin implements InventorySource
+  Schema fleet = 6; // set if the plugin implements FleetSource
 }
 
 enum OperationKind {
@@ -223,7 +223,7 @@ message ShutdownRequest {}
 
 message ShutdownResponse {}
 
-// ---- InventorySource messages ----
+// ---- FleetSource messages ----
 
 message ListRequest {
   Map config = 1;

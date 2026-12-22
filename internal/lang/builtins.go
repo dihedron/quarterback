@@ -18,7 +18,7 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/sched"
 	"github.com/dihedron/sidereal/internal/secret"
 )
@@ -453,23 +453,23 @@ func percent(s string, low int) (int, error) {
 }
 
 // batches reads serial's batch: a count, a percentage or a list of them.
-func batches(v starlark.Value) ([]inventory.Size, error) {
-	one := func(v starlark.Value) (inventory.Size, error) {
+func batches(v starlark.Value) ([]fleet.Size, error) {
+	one := func(v starlark.Value) (fleet.Size, error) {
 		switch x := v.(type) {
 		case starlark.Int:
 			n, ok := x.Int64()
 			if !ok || n < 1 || n > math.MaxInt32 {
-				return inventory.Size{}, fmt.Errorf("batch %s out of range", x)
+				return fleet.Size{}, fmt.Errorf("batch %s out of range", x)
 			}
-			return inventory.Size{Count: int(n)}, nil
+			return fleet.Size{Count: int(n)}, nil
 		case starlark.String:
 			p, err := percent(string(x), 1)
 			if err != nil {
-				return inventory.Size{}, fmt.Errorf("batch: %w", err)
+				return fleet.Size{}, fmt.Errorf("batch: %w", err)
 			}
-			return inventory.Size{Percent: p}, nil
+			return fleet.Size{Percent: p}, nil
 		}
-		return inventory.Size{}, fmt.Errorf("batch: want a number or a percentage, got %s", v.Type())
+		return fleet.Size{}, fmt.Errorf("batch: want a number or a percentage, got %s", v.Type())
 	}
 	switch x := v.(type) {
 	case nil, starlark.NoneType:
@@ -478,7 +478,7 @@ func batches(v starlark.Value) ([]inventory.Size, error) {
 		if x.Len() == 0 {
 			return nil, errors.New("batch: empty list")
 		}
-		out := make([]inventory.Size, x.Len())
+		out := make([]fleet.Size, x.Len())
 		for i := range out {
 			z, err := one(x.Index(i))
 			if err != nil {
@@ -489,7 +489,7 @@ func batches(v starlark.Value) ([]inventory.Size, error) {
 		return out, nil
 	}
 	z, err := one(v)
-	return []inventory.Size{z}, err
+	return []fleet.Size{z}, err
 }
 
 func hostSetArg(fname string, v starlark.Value) (*HostSet, error) {
@@ -497,18 +497,18 @@ func hostSetArg(fname string, v starlark.Value) (*HostSet, error) {
 	case *HostSet:
 		return x, nil
 	case *Host:
-		return &HostSet{set: inventory.NewHostSet(x.h), hosts: []*Host{x}}, nil
+		return &HostSet{set: fleet.NewHostSet(x.h), hosts: []*Host{x}}, nil
 	}
 	return nil, fmt.Errorf("%s: want a hostset, got %s", fname, v.Type())
 }
 
 // body returns the sched.Body calling fn(host) in a new thread.
 func (r *runtime) body(fn starlark.Callable, set *HostSet) sched.Body {
-	byHost := map[*inventory.Host]*Host{}
+	byHost := map[*fleet.Host]*Host{}
 	for _, h := range set.hosts {
 		byHost[h.h] = h
 	}
-	return func(ctx context.Context, tk *sched.Task, h *inventory.Host) (any, error) {
+	return func(ctx context.Context, tk *sched.Task, h *fleet.Host) (any, error) {
 		return r.call(ctx, tk, fn, starlark.Tuple{byHost[h]}, nil)
 	}
 }
@@ -665,7 +665,7 @@ func builtinJoin(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 
 // builtinRuntimeHost is host(name, address=, port=, user=, become=,
 // groups=, vars=): a host made by the program (spec §5). It is not added
-// to ctx.inventory.
+// to ctx.fleet.
 func builtinRuntimeHost(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	spec, err := hostSpec(b.Name(), args, kwargs)
 	if err != nil {
@@ -694,8 +694,8 @@ func (a *access) args() []any {
 	return []any{"jump?", &a.jump, "password?", &a.password, "become_password?", &a.become}
 }
 
-func (a *access) Access() (inventory.Access, error) {
-	out := inventory.Access{Jump: a.jump}
+func (a *access) Access() (fleet.Access, error) {
+	out := fleet.Access{Jump: a.jump}
 	for _, f := range []struct {
 		name string
 		from *Secret
@@ -713,10 +713,10 @@ func (a *access) Access() (inventory.Access, error) {
 	return out, nil
 }
 
-// hostSpec reads the arguments of host() in programs and inventories.
-func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (inventory.Spec, error) {
+// hostSpec reads the arguments of host() in programs and fleets.
+func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (fleet.Spec, error) {
 	var (
-		s      inventory.Spec
+		s      fleet.Spec
 		groups *starlark.List
 		vars   *starlark.Dict
 		access access
@@ -732,7 +732,7 @@ func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (inven
 		if !ok {
 			return s, fmt.Errorf("%s: host %s: host_key: want a string, got %s", fname, s.Name, keys.Type())
 		}
-		if s.HostKeys, err = inventory.ParseHostKeys(string(text)); err != nil {
+		if s.HostKeys, err = fleet.ParseHostKeys(string(text)); err != nil {
 			return s, fmt.Errorf("%s: host %s: %w", fname, s.Name, err)
 		}
 	}
@@ -772,8 +772,8 @@ func builtinHostSet(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0, &items); err != nil {
 		return nil, err
 	}
-	var hs []*inventory.Host
-	byHost := map[*inventory.Host]*Host{}
+	var hs []*fleet.Host
+	byHost := map[*fleet.Host]*Host{}
 	it := items.Iterate()
 	defer it.Done()
 	var v starlark.Value
@@ -785,7 +785,7 @@ func builtinHostSet(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 		hs = append(hs, h.h)
 		byHost[h.h] = h
 	}
-	set := inventory.NewHostSet(hs...)
+	set := fleet.NewHostSet(hs...)
 	out := &HostSet{set: set}
 	for _, h := range set.Hosts() {
 		out.hosts = append(out.hosts, byHost[h])

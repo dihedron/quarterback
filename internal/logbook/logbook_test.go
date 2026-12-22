@@ -1,4 +1,4 @@
-package record
+package logbook
 
 import (
 	"os"
@@ -28,7 +28,7 @@ func emit(t *testing.T, b *event.Bus, end bool) {
 			t.Fatal(err)
 		}
 	}
-	must(b.Emit("", event.RunStart, map[string]any{"play": "site.star:main", "mode": "apply"}))
+	must(b.Emit("", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"}))
 	must(b.Emit("main/parallel@site.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "pkg.package", "ok": true, "changed": true}))
 	must(b.Emit("main/parallel@site.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "file.content", "ok": true, "changed": false}))
 	must(b.Emit("main/parallel@site.star:4/web-02", event.OpEnd, map[string]any{"host": "web-02", "op": "pkg.package", "ok": false, "error_kind": "timeout"}))
@@ -59,7 +59,7 @@ func TestWriteAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.RunID != id || s.Play != "site.star:main" || s.Mode != "apply" || s.Status != StatusFailed || s.ExitCode != 1 || s.Events != 7 {
+	if s.RunID != id || s.Course != "site.star:main" || s.Mode != "apply" || s.Status != StatusFailed || s.ExitCode != 1 || s.Events != 7 {
 		t.Errorf("%+v", s)
 	}
 	if s.DurationMS != 6000 {
@@ -162,7 +162,7 @@ func TestWriteFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.WriteFile("inventory.json", []byte("{}")); err != nil {
+	if err := w.WriteFile("fleet.json", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"../x", "a/b", "", ".", "..", "events.jsonl", "summary.json"} {
@@ -179,7 +179,7 @@ func TestWriteFile(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Errorf("second Close: %v", err)
 	}
-	if raw, err := os.ReadFile(filepath.Join(root, id, "inventory.json")); err != nil || string(raw) != "{}" {
+	if raw, err := os.ReadFile(filepath.Join(root, id, "fleet.json")); err != nil || string(raw) != "{}" {
 		t.Errorf("%v %q", err, raw)
 	}
 }

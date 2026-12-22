@@ -15,11 +15,11 @@ timed() {
 for hosts in ubuntu all; do
 	limit=()
 	[[ "$hosts" == all ]] || limit=(--limit "host:$hosts")
-	sidereal play run -o plain clean.star >/dev/null 2>&1
-	timed "sidereal $hosts, first" sidereal play run -o plain "${limit[@]}" bench.star
-	timed "sidereal $hosts, second" sidereal play run -o plain "${limit[@]}" bench.star
-	sidereal play run -o plain clean.star >/dev/null 2>&1
-	timed "ansible $hosts, first" ansible-playbook -i inventory.ini -l "$hosts" bench.yml
-	timed "ansible $hosts, second" ansible-playbook -i inventory.ini -l "$hosts" bench.yml
+	sidereal course apply -o plain clean.star >/dev/null 2>&1
+	timed "sidereal $hosts, first" sidereal course apply -o plain "${limit[@]}" bench.star
+	timed "sidereal $hosts, second" sidereal course apply -o plain "${limit[@]}" bench.star
+	sidereal course apply -o plain clean.star >/dev/null 2>&1
+	timed "ansible $hosts, first" ansible-playbook -i fleet.ini -l "$hosts" bench.yml
+	timed "ansible $hosts, second" ansible-playbook -i fleet.ini -l "$hosts" bench.yml
 done
-sidereal play run -o plain clean.star >/dev/null 2>&1
+sidereal course apply -o plain clean.star >/dev/null 2>&1

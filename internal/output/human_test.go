@@ -24,7 +24,7 @@ func story() []event.Event {
 		return m
 	}
 	return []event.Event{
-		at(0, "", event.RunStart, map[string]any{"play": "site.star:main", "mode": "apply"}),
+		at(0, "", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"}),
 		at(0, "main", event.TaskStart, map[string]any{"parent": ""}),
 		at(0, "main/p[a]", event.TaskStart, map[string]any{"parent": "main"}),
 		at(1, "main/p[a]", event.OpStart, op("a", "file.stat", nil)),
@@ -158,8 +158,8 @@ func TestHumanErrors(t *testing.T) {
 	}
 	var b bytes.Buffer
 	h = newHuman(&b)
-	_ = h.Write(event.Event{TS: t0, Type: event.RunEnd, Attrs: map[string]any{"exit_code": 3, "error": "no such play"}})
-	if b.String() != "\nno such play\n\nrun error in 0.0s\n" {
+	_ = h.Write(event.Event{TS: t0, Type: event.RunEnd, Attrs: map[string]any{"exit_code": 3, "error": "no such course"}})
+	if b.String() != "\nno such course\n\nrun error in 0.0s\n" {
 		t.Errorf("%q", b.String())
 	}
 }

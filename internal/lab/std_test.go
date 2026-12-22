@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/internal/std"
@@ -314,11 +314,11 @@ def main(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv, err := inventory.NewBuilder().Build()
+	inv, err := fleet.NewBuilder().Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := prog.Run(t.Context(), lang.RunOptions{Inventory: inv, Now: time.Now()})
+	v, err := prog.Run(t.Context(), lang.RunOptions{Fleet: inv, Now: time.Now()})
 	if err != nil {
 		return "", err
 	}

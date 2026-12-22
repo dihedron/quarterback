@@ -18,7 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/secret"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
@@ -81,12 +81,12 @@ type Pool struct {
 	leaseDir string // tests change it
 
 	mu    sync.Mutex
-	hosts map[*inventory.Host]*conn
+	hosts map[*fleet.Host]*conn
 }
 
 // conn is one host. Its lock is a channel, so that waiting ends with a context.
 type conn struct {
-	host  *inventory.Host
+	host  *fleet.Host
 	lock  chan struct{}
 	slots chan struct{}
 
@@ -139,10 +139,10 @@ func New(o Options) (*Pool, error) {
 		name = "unknown"
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &Pool{o: o, creds: creds, keys: k, controller: oddity.ReplaceAllString(u.Username+"@"+name, "_"), ctx: ctx, stop: stop, leaseDir: leaseDir, hosts: map[*inventory.Host]*conn{}}, nil
+	return &Pool{o: o, creds: creds, keys: k, controller: oddity.ReplaceAllString(u.Username+"@"+name, "_"), ctx: ctx, stop: stop, leaseDir: leaseDir, hosts: map[*fleet.Host]*conn{}}, nil
 }
 
-func (p *Pool) warn(h *inventory.Host, msg string, err error) {
+func (p *Pool) warn(h *fleet.Host, msg string, err error) {
 	if p.o.Events == nil {
 		return
 	}
@@ -154,7 +154,7 @@ func (p *Pool) warn(h *inventory.Host, msg string, err error) {
 }
 
 // take locks the host.
-func (p *Pool) take(ctx context.Context, h *inventory.Host) (*conn, func(), error) {
+func (p *Pool) take(ctx context.Context, h *fleet.Host) (*conn, func(), error) {
 	p.mu.Lock()
 	c := p.hosts[h]
 	if c == nil {
@@ -211,7 +211,7 @@ type permanentError struct{ error }
 
 func (e *permanentError) Unwrap() error { return e.error }
 
-func (p *Pool) dial(ctx context.Context, h *inventory.Host) (*ssh.Client, error) {
+func (p *Pool) dial(ctx context.Context, h *fleet.Host) (*ssh.Client, error) {
 	addr := net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
 	login := h.User
 	if login == "" {
@@ -410,7 +410,7 @@ func (c *conn) session(ctx context.Context, client *ssh.Client, command string, 
 }
 
 // target connects to a host, takes its lease and returns it ready for use.
-func (p *Pool) target(ctx context.Context, h *inventory.Host) (*conn, *Target, error) {
+func (p *Pool) target(ctx context.Context, h *fleet.Host) (*conn, *Target, error) {
 	c, unlock, err := p.take(ctx, h)
 	if err != nil {
 		return nil, nil, err
@@ -560,7 +560,7 @@ func (p *Pool) close() {
 }
 
 // Exec runs a plugin's scriptlet on a host.
-func (p *Pool) Exec(ctx context.Context, h *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (p *Pool) Exec(ctx context.Context, h *fleet.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	_, t, err := p.target(ctx, h)
 	if err != nil {
 		return nil, err
@@ -569,7 +569,7 @@ func (p *Pool) Exec(ctx context.Context, h *inventory.Host, become string, r *pl
 }
 
 // Put writes a file on a host.
-func (p *Pool) Put(ctx context.Context, h *inventory.Host, become string, f *pluginv1.PutHeader, data io.Reader) error {
+func (p *Pool) Put(ctx context.Context, h *fleet.Host, become string, f *pluginv1.PutHeader, data io.Reader) error {
 	_, t, err := p.target(ctx, h)
 	if err != nil {
 		return err
@@ -578,7 +578,7 @@ func (p *Pool) Put(ctx context.Context, h *inventory.Host, become string, f *plu
 }
 
 // Get reads a file of a host.
-func (p *Pool) Get(ctx context.Context, h *inventory.Host, become, path string, w io.Writer) error {
+func (p *Pool) Get(ctx context.Context, h *fleet.Host, become, path string, w io.Writer) error {
 	_, t, err := p.target(ctx, h)
 	if err != nil {
 		return err
@@ -588,7 +588,7 @@ func (p *Pool) Get(ctx context.Context, h *inventory.Host, become, path string, 
 
 // Features finds tools on a host. Those found are remembered for the run;
 // those missing are looked for again, because an operation may install them.
-func (p *Pool) Features(ctx context.Context, h *inventory.Host, names []string) (map[string]string, error) {
+func (p *Pool) Features(ctx context.Context, h *fleet.Host, names []string) (map[string]string, error) {
 	c, t, err := p.target(ctx, h)
 	if err != nil {
 		return nil, err
@@ -625,7 +625,7 @@ func (p *Pool) Features(ctx context.Context, h *inventory.Host, names []string) 
 
 // Wait returns once the host accepts the login and the condition holds, or
 // when ctx ends; a wrong host key fails at once. It takes no lease.
-func (p *Pool) Wait(ctx context.Context, h *inventory.Host, w lang.Condition) error {
+func (p *Pool) Wait(ctx context.Context, h *fleet.Host, w lang.Condition) error {
 	last := errors.New("no answer")
 	for {
 		err := p.reach(ctx, h, w)
@@ -649,7 +649,7 @@ func (p *Pool) Wait(ctx context.Context, h *inventory.Host, w lang.Condition) er
 	}
 }
 
-func (p *Pool) reach(ctx context.Context, h *inventory.Host, w lang.Condition) error {
+func (p *Pool) reach(ctx context.Context, h *fleet.Host, w lang.Condition) error {
 	c, unlock, err := p.take(ctx, h)
 	if err != nil {
 		return err

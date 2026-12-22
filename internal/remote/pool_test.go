@@ -25,7 +25,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/secret"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
@@ -97,11 +97,11 @@ func (b *bed) pool(t *testing.T, change func(*Options)) (*Pool, *events) {
 	return p, ev
 }
 
-func (b *bed) host() *inventory.Host {
-	return &inventory.Host{Name: "h", Address: "127.0.0.1", Port: b.port, User: "u"}
+func (b *bed) host() *fleet.Host {
+	return &fleet.Host{Name: "h", Address: "127.0.0.1", Port: b.port, User: "u"}
 }
 
-func run(p *Pool, h *inventory.Host, script string) (string, error) {
+func run(p *Pool, h *fleet.Host, script string) (string, error) {
 	r, err := p.Exec(context.Background(), h, "", &pluginv1.ExecRequest{Script: script})
 	return string(r.GetStdout()), err
 }
@@ -610,7 +610,7 @@ func TestAuthentication(t *testing.T) {
 	// a password, as a reference
 	s := serve(t, b.signer, "hunter2")
 	b.know(t, s)
-	h := &inventory.Host{Name: "pw", Address: "127.0.0.1", Port: s.port, User: "u", Password: secret.Ref{Backend: "env", Location: "PW"}}
+	h := &fleet.Host{Name: "pw", Address: "127.0.0.1", Port: s.port, User: "u", Password: secret.Ref{Backend: "env", Location: "PW"}}
 	p, _ = b.pool(t, func(o *Options) {
 		o.NoLease = true
 		o.Secret = func(_ context.Context, r secret.Ref) ([]byte, error) { return []byte("hunter2"), nil }
@@ -669,7 +669,7 @@ func TestJump(t *testing.T) {
 	b.know(t, inner)
 	bastion := b.host()
 	bastion.Name = "bastion"
-	h := &inventory.Host{Name: "inner", Address: "127.0.0.1", Port: inner.port, User: "u", Jump: bastion}
+	h := &fleet.Host{Name: "inner", Address: "127.0.0.1", Port: inner.port, User: "u", Jump: bastion}
 	p, _ := b.pool(t, nil)
 	if out, err := run(p, h, "echo in"); err != nil || out != "in\n" {
 		t.Fatalf("%q, %v", out, err)
@@ -677,11 +677,11 @@ func TestJump(t *testing.T) {
 	if conns, cmds := b.count(); conns != 1 || cmds != 0 {
 		t.Errorf("the jump host has %d connections and ran %d commands", conns, cmds)
 	}
-	gone := &inventory.Host{Name: "gone", Address: "127.0.0.1", Port: 1, User: "u", Jump: bastion}
+	gone := &fleet.Host{Name: "gone", Address: "127.0.0.1", Port: 1, User: "u", Jump: bastion}
 	if _, err := run(p, gone, "true"); kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "through bastion") {
 		t.Errorf("%v", err)
 	}
-	lost := &inventory.Host{Name: "x", Address: "127.0.0.1", Port: 1, User: "u", Jump: gone}
+	lost := &fleet.Host{Name: "x", Address: "127.0.0.1", Port: 1, User: "u", Jump: gone}
 	if _, err := run(p, lost, "true"); err == nil || !strings.Contains(err.Error(), "jump host gone") {
 		t.Errorf("%v", err)
 	}
@@ -702,7 +702,7 @@ func TestWait(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	down := &inventory.Host{Name: "down", Address: "127.0.0.1", Port: 1}
+	down := &fleet.Host{Name: "down", Address: "127.0.0.1", Port: 1}
 	if err := p.Wait(ctx, down, lang.Condition{Kind: "ssh"}); kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("%v", err)
 	}
@@ -733,7 +733,7 @@ func TestWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	mute := &inventory.Host{Name: "mute", Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}
+	mute := &fleet.Host{Name: "mute", Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}
 	p, _ = b.pool(t, func(o *Options) { o.ConnectTimeout = 200 * time.Millisecond })
 	if _, err := run(p, mute, "true"); err == nil || !strings.Contains(err.Error(), "no login within") {
 		t.Errorf("%v", err)

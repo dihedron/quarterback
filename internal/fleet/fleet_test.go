@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"strings"
@@ -7,8 +7,8 @@ import (
 	"github.com/dihedron/sidereal/internal/secret"
 )
 
-// the example inventory of spec §5
-func example(t *testing.T) *Inventory {
+// the example fleet of spec §5
+func example(t *testing.T) *Fleet {
 	t.Helper()
 	b := NewBuilder()
 	must := func(err error) {
@@ -143,7 +143,7 @@ func TestInvalid(t *testing.T) {
 	}
 }
 
-// values are normalised and frozen: the caller's maps do not reach the inventory
+// values are normalised and frozen: the caller's maps do not reach the fleet
 func TestValues(t *testing.T) {
 	vars := map[string]any{"n": 3, "f": 1.5, "u": uint8(7), "list": []string{"a"}, "m": map[string]any{"k": []any{1, "x"}}, "s": map[string]string{"a": "b"}}
 	b := NewBuilder()
@@ -207,7 +207,7 @@ func names(s HostSet) string {
 
 func TestAccess(t *testing.T) {
 	a, z := secret.Ref{Backend: "env", Location: "A"}, secret.Ref{Backend: "env", Location: "Z"}
-	build := func(hosts ...Spec) (*Inventory, error) {
+	build := func(hosts ...Spec) (*Fleet, error) {
 		b := NewBuilder()
 		for name, acc := range map[string]Access{
 			"dmz": {Jump: "bastion", BecomePassword: a}, "same": {Jump: "bastion"}, "other": {Jump: "web", BecomePassword: z},

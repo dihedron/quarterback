@@ -12,14 +12,14 @@ import (
 	"time"
 
 	"github.com/dihedron/sidereal/internal/durability"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
-func hosts(t testing.TB, n int) inventory.HostSet {
+func hosts(t testing.TB, n int) fleet.HostSet {
 	t.Helper()
-	b := inventory.NewBuilder()
+	b := fleet.NewBuilder()
 	for i := range n {
-		if err := b.AddHost(inventory.Spec{Name: fmt.Sprintf("h%02d", i)}); err != nil {
+		if err := b.AddHost(fleet.Spec{Name: fmt.Sprintf("h%02d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,7 +45,7 @@ func run(t testing.TB, o Options, main Func) (any, error) {
 	return newSched(t, o).Run(context.Background(), durability.RunSpec{RunID: "r"}, main)
 }
 
-func names(s inventory.HostSet) []string {
+func names(s fleet.HostSet) []string {
 	var out []string
 	for _, h := range s.Hosts() {
 		out = append(out, h.Name)
@@ -93,7 +93,7 @@ func TestTaskIDs(t *testing.T) {
 	var mu sync.Mutex
 	var ids []string
 	record := func(id string) { mu.Lock(); ids = append(ids, id); mu.Unlock() }
-	body := func(_ context.Context, t *Task, _ *inventory.Host) (any, error) { record(t.ID()); return nil, nil }
+	body := func(_ context.Context, t *Task, _ *fleet.Host) (any, error) { record(t.ID()); return nil, nil }
 	_, err := run(t, Options{}, func(ctx context.Context, t *Task) (any, error) {
 		for range 2 {
 			if _, err := t.Parallel(ctx, "a.star:9", hs, body, Policy{}); err != nil {
@@ -160,7 +160,7 @@ func TestParallelOrderAndHelpers(t *testing.T) {
 	var f Fanout
 	_, err := run(t, Options{}, func(ctx context.Context, t *Task) (any, error) {
 		var err error
-		f, err = t.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+		f, err = t.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 			n := int(h.Name[2] - '0')
 			time.Sleep(time.Duration(20-n) * time.Millisecond / 4) // later hosts finish first
 			if h.Name == "h03" || h.Name == "h07" {
@@ -178,7 +178,7 @@ func TestParallelOrderAndHelpers(t *testing.T) {
 	}
 	vals := f.Values()
 	if len(vals) != 18 || vals[0] != "h00" || vals[3] != "h04" || vals[17] != "h19" {
-		t.Fatalf("values not in inventory order: %v", vals)
+		t.Fatalf("values not in fleet order: %v", vals)
 	}
 	if got := names(f.Failed()); !slices.Equal(got, []string{"h03", "h07"}) {
 		t.Fatalf("Failed = %v", got)
@@ -197,7 +197,7 @@ func TestParallelOrderAndHelpers(t *testing.T) {
 
 func TestParallelMaxFail(t *testing.T) {
 	hs := hosts(t, 10)
-	fail3 := func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+	fail3 := func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 		if h.Name < "h03" {
 			return nil, fmt.Errorf("%s: %w", h.Name, errBoom)
 		}
@@ -257,7 +257,7 @@ func TestThreshold(t *testing.T) {
 		if _, err := t.Serial(ctx, "s:1", one, nil, SerialPolicy{MaxFail: Threshold{Percent: 200}}); err == nil {
 			return nil, errors.New("serial: bad max_fail accepted")
 		}
-		if _, err := t.Serial(ctx, "s:2", one, nil, SerialPolicy{Batch: []inventory.Size{{}}}); err == nil {
+		if _, err := t.Serial(ctx, "s:2", one, nil, SerialPolicy{Batch: []fleet.Size{{}}}); err == nil {
 			return nil, errors.New("serial: bad batch accepted")
 		}
 		if _, err := t.Serial(ctx, "s:3", one, nil, SerialPolicy{Pause: -time.Second}); err == nil {
@@ -277,7 +277,7 @@ func TestParallelLimit(t *testing.T) {
 	hs := hosts(t, 30)
 	var active, peak atomic.Int32
 	_, err := run(t, Options{}, func(ctx context.Context, t *Task) (any, error) {
-		_, err := t.Parallel(ctx, "p:1", hs, func(context.Context, *Task, *inventory.Host) (any, error) {
+		_, err := t.Parallel(ctx, "p:1", hs, func(context.Context, *Task, *fleet.Host) (any, error) {
 			n := active.Add(1)
 			for {
 				p := peak.Load()
@@ -305,7 +305,7 @@ func TestFailFastStopsExactly(t *testing.T) {
 	var f Fanout
 	_, err := run(t, Options{}, func(ctx context.Context, t *Task) (any, error) {
 		var err error
-		f, err = t.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *inventory.Host) (any, error) {
+		f, err = t.Parallel(ctx, "p:1", hs, func(_ context.Context, _ *Task, h *fleet.Host) (any, error) {
 			started = append(started, h.Name) // limit 1: one at a time
 			if h.Name == "h03" || h.Name == "h04" {
 				return nil, errBoom
@@ -333,7 +333,7 @@ func TestFailFastCooperative(t *testing.T) {
 	var f Fanout
 	_, err := run(t, Options{}, func(ctx context.Context, t *Task) (any, error) {
 		var err error
-		f, err = t.Parallel(ctx, "p:1", hs, func(ctx context.Context, t *Task, h *inventory.Host) (any, error) {
+		f, err = t.Parallel(ctx, "p:1", hs, func(ctx context.Context, t *Task, h *fleet.Host) (any, error) {
 			if h.Name == "h00" {
 				<-inFlight
 				return nil, errBoom

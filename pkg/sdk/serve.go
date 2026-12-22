@@ -110,7 +110,7 @@ func pipe(register func(*grpc.Server)) (*grpc.ClientConn, func(), error) {
 // provider serves a Plugin.
 type provider struct {
 	pluginv1.UnimplementedProviderServer
-	pluginv1.UnimplementedInventorySourceServer
+	pluginv1.UnimplementedFleetSourceServer
 	p          *Plugin
 	manifest   *pluginv1.Manifest
 	ops        map[string]*operation
@@ -137,9 +137,9 @@ func newProvider(p *Plugin) (*provider, error) {
 			return nil, fmt.Errorf("config: %w", err)
 		}
 	}
-	if p.Inventory != nil {
-		if pr.manifest.Inventory, err = p.Inventory.schema(); err != nil {
-			return nil, fmt.Errorf("inventory: %w", err)
+	if p.Fleet != nil {
+		if pr.manifest.Fleet, err = p.Fleet.schema(); err != nil {
+			return nil, fmt.Errorf("fleet: %w", err)
 		}
 	}
 	for _, ns := range p.Namespaces {
@@ -167,8 +167,8 @@ func newProvider(p *Plugin) (*provider, error) {
 
 func (pr *provider) register(s *grpc.Server) {
 	pluginv1.RegisterProviderServer(s, pr)
-	if pr.p.Inventory != nil {
-		pluginv1.RegisterInventorySourceServer(s, pr)
+	if pr.p.Fleet != nil {
+		pluginv1.RegisterFleetSourceServer(s, pr)
 	}
 }
 
@@ -299,7 +299,7 @@ func (pr *provider) Shutdown(ctx context.Context, _ *pluginv1.ShutdownRequest) (
 
 func (pr *provider) List(ctx context.Context, r *pluginv1.ListRequest) (_ *pluginv1.ListResponse, err error) {
 	defer guard(&err)
-	inv, err := pr.p.Inventory.list(ctx, r.GetConfig(), r.GetSecrets())
+	inv, err := pr.p.Fleet.list(ctx, r.GetConfig(), r.GetSecrets())
 	if err != nil {
 		return nil, status.Error(codes.Unknown, err.Error())
 	}

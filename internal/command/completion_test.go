@@ -31,7 +31,7 @@ func TestCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", sh, err)
 		}
-		for _, w := range []string{"version", "completion", "record list", "record diff", "play run", "play lint", "inventory show", "--param", "--limit", "--verbose", "--check-for-updates", "--exit-code"} {
+		for _, w := range []string{"version", "completion", "logbook list", "logbook diff", "course apply", "course preflight", "fleet show", "--param", "--limit", "--verbose", "--check-for-updates", "--exit-code"} {
 			if sh == "fish" {
 				w = strings.Replace(w, "--", "-l ", 1)
 			}
@@ -69,13 +69,13 @@ func TestCompletionBash(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line, want := range map[string]string{
-		"sidereal ver":                "version",
-		"sidereal comp":               "completion",
-		"sidereal version --ver":      "--verbose",
-		"sidereal version --chec":     "--check-for-updates",
-		"sidereal rec":                "record",
-		"sidereal record sh":          "show",
-		"sidereal record diff --exit": "--exit-code",
+		"sidereal ver":                 "version",
+		"sidereal comp":                "completion",
+		"sidereal version --ver":       "--verbose",
+		"sidereal version --chec":      "--check-for-updates",
+		"sidereal log":                 "logbook",
+		"sidereal logbook sh":          "show",
+		"sidereal logbook diff --exit": "--exit-code",
 	} {
 		words := strings.Fields(line)
 		cmd := `source "$1"; COMP_WORDS=(` + strings.Join(words, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _sidereal; printf '%s\n' "${COMPREPLY[@]}"`
@@ -86,14 +86,14 @@ func TestCompletionBash(t *testing.T) {
 	}
 	// filenames with spaces or glob characters must not split or expand
 	work := t.TempDir()
-	for _, name := range []string{"my play.star", "a1b.star"} {
+	for _, name := range []string{"my course.star", "a1b.star"} {
 		if err := os.WriteFile(filepath.Join(work, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := `cd "$2" && source "$1"; COMP_WORDS=(sidereal play run my); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
+	cmd := `cd "$2" && source "$1"; COMP_WORDS=(sidereal course apply my); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
 	out, err := exec.Command(bash, "-c", cmd, "x", f, work).CombinedOutput() //nolint:gosec // a test running its own script
-	if err != nil || !strings.Contains(string(out), "<my play.star>\n") {
+	if err != nil || !strings.Contains(string(out), "<my course.star>\n") {
 		t.Errorf("filename with space: %v\n%s", err, out)
 	}
 	if runtime.GOOS == "windows" { // it has no names with a glob character
@@ -102,7 +102,7 @@ func TestCompletionBash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "a*b.star"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd = `cd "$2" && source "$1"; COMP_WORDS=(sidereal play run 'a*'); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
+	cmd = `cd "$2" && source "$1"; COMP_WORDS=(sidereal course apply 'a*'); COMP_CWORD=3; _sidereal; printf '<%s>\n' "${COMPREPLY[@]}"`
 	out, err = exec.Command(bash, "-c", cmd, "x", f, work).CombinedOutput() //nolint:gosec // a test running its own script
 	if err != nil || strings.Contains(string(out), "<a1b.star>") || !strings.Contains(string(out), "<a*b.star>\n") {
 		t.Errorf("filename with glob: %v\n%s", err, out)

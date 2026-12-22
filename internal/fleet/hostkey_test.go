@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"crypto/ed25519"

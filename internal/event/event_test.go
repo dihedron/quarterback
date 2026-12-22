@@ -50,7 +50,7 @@ func clock() func() time.Time {
 func TestEmit(t *testing.T) {
 	m := &memory{}
 	b := NewBus("20261219T080000Z-abcdef", redact.New(), clock(), m)
-	if err := b.Emit("main", RunStart, map[string]any{"play": "site.star", "mode": "apply"}); err != nil {
+	if err := b.Emit("main", RunStart, map[string]any{"course": "site.star", "mode": "apply"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Close(); err != nil {

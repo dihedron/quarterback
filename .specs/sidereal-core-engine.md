@@ -44,7 +44,7 @@ A single Go binary (`sidereal`) is the controller. It evaluates the program, own
 | Operation registry | Maps `namespace.name` to a plugin operation and its schemas; validates arguments and results |
 | Plugin host | Starts, handshakes, health-checks and stops plugins (`go-plugin`, gRPC); hosts the Executor callback service |
 | Transport | SSH client pool (one multiplexed connection per host), file transfer, privilege escalation, the `srlib` shim bootstrap |
-| Inventory | Builds the immutable host graph from static files and inventory plugins |
+| Fleet | Builds the immutable host graph from static files and fleet plugins |
 | Event bus | Ordered, structured events; feeds renderers, the run record and external sinks |
 | Secret store | Resolves secret references lazily; tracks secret values for redaction |
 
@@ -53,7 +53,7 @@ A single Go binary (`sidereal`) is the controller. It evaluates the program, own
 ```mermaid
 flowchart LR
   subgraph C["sidereal controller (one Go binary)"]
-    INV["Inventory<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
+    INV["Fleet<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
     RT --> SCH["Scheduler<br/>parallel, serial, spawn, join"]
     SCH --> REG["Operation registry<br/>typed schema checks"]
     REG --> PH["Plugin host<br/>go-plugin over gRPC"]
@@ -72,7 +72,7 @@ Operation calls flow down from the program to the plugins; target-side work come
 ### Run lifecycle
 
 1. **Resolve.** Parse the CLI, load the config and lockfile, start the plugins named in the lockfile, collect their manifests into the operation registry.
-2. **Build inventory.** Evaluate inventory sources into a frozen `Inventory` value.
+2. **Build fleet.** Evaluate fleet sources into a frozen `Fleet` value.
 3. **Load program.** Compile the entry module and its `load()` graph; freeze module globals.
 4. **Execute.** Call `main(ctx)`; the scheduler runs operations as the program reaches them.
 5. **Finish.** Emit the summary, write the run record, stop plugins, close connections. Exit code reflects the outcome (section 11).
@@ -106,7 +106,7 @@ Anything that looks like it needs an unbounded loop ("wait until the VM answers 
 
 ### Determinism
 
-The program has no access to wall-clock time, randomness, environment variables or the local filesystem except through `ctx` (section 4) and declared operations. Given the same inventory, parameters and operation results, a program takes the same path. This makes `check` runs meaningful and run records replayable.
+The program has no access to wall-clock time, randomness, environment variables or the local filesystem except through `ctx` (section 4) and declared operations. Given the same fleet, parameters and operation results, a program takes the same path. This makes `check` runs meaningful and run records replayable.
 
 ### Modules
 
@@ -120,7 +120,7 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `sidereal module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `sidereal module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
-Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (an inventory can loop over a range of hosts); `while` is not, anywhere. Without a `sidereal.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
+Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (a fleet can loop over a range of hosts); `while` is not, anywhere. Without a `sidereal.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters
 
@@ -135,7 +135,7 @@ PARAMS = params(
 )
 
 def main(ctx):
-    web = ctx.inventory.select("group:web and var:env == " + repr(ctx.params.env))
+    web = ctx.fleet.select("group:web and var:env == " + repr(ctx.params.env))
     ...
 ```
 
@@ -157,8 +157,8 @@ Starlark is dynamically typed; Sidereal adds a small set of engine types and che
 
 | Type | What it is | Key fields / methods |
 | --- | --- | --- |
-| `Context` | The argument to `main` | `params`, `inventory`, `mode` (`"check"` or `"apply"`), `run_id`, `now` (run start time, fixed for the run) |
-| `Inventory` | Frozen set of hosts and groups | `select(expr)`, `group(name)`, `host(name)`, `all()` |
+| `Context` | The argument to `main` | `params`, `fleet`, `mode` (`"check"` or `"apply"`), `run_id`, `now` (run start time, fixed for the run) |
+| `Fleet` | Frozen set of hosts and groups | `select(expr)`, `group(name)`, `host(name)`, `all()` |
 | `Host` | One target | `name`, `address`, `port`, `user`, `vars` (frozen dict), `groups`, `transport` |
 | `HostSet` | Ordered, de-duplicated set of hosts | `len()`, iteration, \` |
 | `Secret` | Opaque handle to a secret value | `ref` only; cannot be printed, concatenated or compared; passed only to schema fields typed `secret` |
@@ -177,7 +177,7 @@ Typing stops at these boundaries: operation inputs and outputs, `PARAMS`, and va
 Validation rules:
 
 - Unknown argument names are an error.
-- Missing required arguments are an error; defaults come only from the schema, never from inventory or ambient variables.
+- Missing required arguments are an error; defaults come only from the schema, never from fleet or ambient variables.
 - Coercion is limited to `int` → `float` and `string` → `duration`/`path`. Everything else must match exactly.
 - Outputs returned by a plugin are validated too; a mismatch is a plugin bug and fails the operation with `kind = "plugin_contract"`.
 
@@ -191,21 +191,21 @@ A `Secret` is resolved by the engine at the moment it is sent to a plugin field 
 
 A secret reference names its backend: `env:` and `file:` are built in; `vault:` (Vault and OpenBao, KV and dynamic secrets) and `sops:` (SOPS-encrypted files in the project) are first-party plugins implementing a `SecretSource` gRPC service. Whatever the backend, the engine performs the resolution and registers the value with the redactor; operation plugins only ever receive resolved values in fields typed `secret`.
 
-## 5. Inventory
+## 5. Fleet
 
-The inventory is an immutable value built before `main` runs and passed in as `ctx.inventory`. Programs select from it explicitly; nothing runs against "all hosts" unless the program says so.
+The fleet is an immutable value built before `main` runs and passed in as `ctx.fleet`. Programs select from it explicitly; nothing runs against "all hosts" unless the program says so.
 
 ### Sources
 
-An inventory is assembled from one or more sources listed on the command line or in `sidereal.yaml`, merged in order:
+A fleet is assembled from one or more sources listed on the command line or in `sidereal.yaml`, merged in order:
 
 | Source | Format | Notes |
 | --- | --- | --- |
-| Static | `inventory.star` | Starlark with only the `host()`, `group()` and `secret()` builtins; no operations, no `load("@op//...")` |
+| Static | `fleet.star` | Starlark with only the `host()`, `group()` and `secret()` builtins; no operations, no `load("@op//...")` |
 | Static (interop) | `inventory.yaml` / INI | Read-only import of Ansible-style inventories to ease migration |
-| Dynamic | Inventory plugin | A plugin implementing the `Inventory` gRPC service, e.g. OpenStack, Proxmox, LXD, a CMDB; called once per run, result frozen |
+| Dynamic | Fleet plugin | A plugin implementing the `Fleet` gRPC service, e.g. OpenStack, Proxmox, LXD, a CMDB; called once per run, result frozen |
 
-Example static inventory:
+Example static fleet:
 
 ```python
 defaults = struct(user = "sidereal", become = "sudo")
@@ -220,16 +220,16 @@ host("db-01",  address = "10.0.2.21", groups = ["db"], vars = {"pg_role": "prima
 
 ### Variables: one explicit merge rule
 
-A host's `vars` are computed once, at inventory build time:
+A host's `vars` are computed once, at fleet build time:
 
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, inventory build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of inventory vars. Values that vary per run belong in `PARAMS`, not in the inventory. `sidereal inventory show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, fleet build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of fleet vars. Values that vary per run belong in `PARAMS`, not in the fleet. `sidereal fleet show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
-`inventory.select(expr)` returns a `HostSet`. The expression language is small and side-effect free:
+`fleet.select(expr)` returns a `HostSet`. The expression language is small and side-effect free:
 
 | Expression | Meaning |
 | --- | --- |
@@ -251,7 +251,7 @@ new = host("web-03", address = vm.out.ipv4, user = "debian", groups = ["web"])
 wait_for(new, condition = "ssh", timeout = "5m")
 ```
 
-The new `Host` is an ordinary value. It is not added to `ctx.inventory`; if later code needs a combined set, it builds one (`web = web | hostset([new])`). The run record lists runtime-created hosts separately.
+The new `Host` is an ordinary value. It is not added to `ctx.fleet`; if later code needs a combined set, it builds one (`web = web | hostset([new])`). The run logbook lists runtime-created hosts separately.
 
 A host made at runtime is usually unknown to `known_hosts`. Its key can come with it, read through a channel that does not cross the network the SSH session will use, such as the agent of a virtual machine or the console of a cloud:
 
@@ -263,7 +263,7 @@ ipv4 = lxd.instance(lx, name = "web-03", type = "virtual-machine").out.ipv4    #
 new = host("web-03", address = ipv4, user = "debian", host_key = key)
 ```
 
-`host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the inventory as well as at runtime, never of `group()`: a key belongs to one host. `sidereal inventory show` prints the SHA256 fingerprints.
+`host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the fleet as well as at runtime, never of `group()`: a key belongs to one host. `sidereal fleet show` prints the SHA256 fingerprints.
 
 ## 6. Operations
 
@@ -340,14 +340,14 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 | `http` | `get` (changes nothing), `request` | none: they run on the controller |
 | `local` | `read` (a file of the project, with `src`, as text; it changes nothing), `write` (a file of the project, with `dest`, `content`, `mode` and `overwrite`) | none: they run on the controller |
 
-**Files of the project.** `local.write(dest = ".state/known_hosts", content = text, mode = "0644", overwrite = True)` writes text to a file of the project, which is how a play leaves what later runs and tools read, such as the host keys of machines it has made. `dest` is relative to the project's directory and stays inside it: an absolute path, `..`, or a symbolic link that leads out is refused (`local_file`). Missing directories are created with mode `0700`. The file is written to a temporary file next to it and renamed, so a reader never sees half of it. It replaces a file only when the play says so: without `overwrite = True` (the default is `False`), a file at `dest` whose content or mode differ fails the call (`local_file`, naming the file) and is left as it was. A file with the same content and mode is no change either way, so a second run passes. When it writes, the diff shows the content. `content` is text up to 16 MiB, not a `secret`: secrets are not written to the controller's disk. Replay returns the recorded result and does not write again.
+**Files of the project.** `local.write(dest = ".state/known_hosts", content = text, mode = "0644", overwrite = True)` writes text to a file of the project, which is how a course leaves what later runs and tools read, such as the host keys of machines it has made. `dest` is relative to the project's directory and stays inside it: an absolute path, `..`, or a symbolic link that leads out is refused (`local_file`). Missing directories are created with mode `0700`. The file is written to a temporary file next to it and renamed, so a reader never sees half of it. It replaces a file only when the course says so: without `overwrite = True` (the default is `False`), a file at `dest` whose content or mode differ fails the call (`local_file`, naming the file) and is left as it was. A file with the same content and mode is no change either way, so a second run passes. When it writes, the diff shows the content. `content` is text up to 16 MiB, not a `secret`: secrets are not written to the controller's disk. Replay returns the recorded result and does not write again.
 
 **Preflight.** An operation that needs something of the host (root, a tool, a group, a directory) checks it before the first change. If it is missing, the operation fails with `permission`, `missing_tool` or `precondition`, names what is missing and what provides it, and leaves the host as it was: on BusyBox, "changing the shell of user bea needs usermod, which is not installed: Alpine has it in the package shadow". In check mode the same finding is a warning, because an earlier step of the program may be what provides it.
 
 An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidereal operation show file.content` prints the arguments of one. What holds for all of them:
 
 - **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself. So is a write by root where another account could interfere, such as `/home/bea`: there, use `_become = "bea"`.
-- **Scripts.** `cmd.sh`, `cmd.query` and `cmd.ensure` take a script as text, or with `src` as a file of the project, which is streamed and never copied to the disk of the host. A script of more than one line, or with a backslash, belongs in a file: it gets syntax highlighting and `shellcheck`, and no second level of escapes. Its name starts with the one of the program that uses it: `cis/setup_apparmor.sh` for `cis/setup.star`. A file for `cmd.ensure` defines two functions, `check` and `apply`, and whatever they share; both get the same arguments. The engine calls `check`, then `apply` if it fails, then `check` again; a file without both is refused with `invalid_argument` before anything runs. Values reach a script as arguments only: a script is not a template. Events and errors name the file, and `play lint` reports a file that is not there.
+- **Scripts.** `cmd.sh`, `cmd.query` and `cmd.ensure` take a script as text, or with `src` as a file of the project, which is streamed and never copied to the disk of the host. A script of more than one line, or with a backslash, belongs in a file: it gets syntax highlighting and `shellcheck`, and no second level of escapes. Its name starts with the one of the program that uses it: `cis/setup_apparmor.sh` for `cis/setup.star`. A file for `cmd.ensure` defines two functions, `check` and `apply`, and whatever they share; both get the same arguments. The engine calls `check`, then `apply` if it fails, then `check` again; a file without both is refused with `invalid_argument` before anything runs. Values reach a script as arguments only: a script is not a template. Events and errors name the file, and `course preflight` reports a file that is not there.
 - **Attributes.** `mode` is a string of octal digits. A mode, an owner or a group that is not given stays as it is; new files get 0644 and new directories 0755.
 - **Edits happen on the controller.** `file.line`, `file.block` and `file.replace` read the file, change its text here and write it back with the checksum of what they read. If the file is another one by then, they fail with `kind = "concurrent_modification"` and write nothing. `file.content` does the same, and takes an `if_sha256=` of the program’s own. Expressions are RE2. An expression of `file.replace` that matches its own replacement is refused, because every run would change the file again.
 - **Downloads are checked.** `file.download` needs `sha256=`, or an explicit `insecure = True`. With `via = "controller"`, the default, the controller downloads and sends on, so the host needs no network access; with `via = "target"` the host downloads by itself.
@@ -384,7 +384,7 @@ serial(reload_targets, lambda h: service.reload(h, name = "nginx"), batch = 1)
 
 `batch` accepts an integer, a percentage string or a list (`[1, "25%", "100%"]`, canary-style). `pause` waits between batches (bounded, e.g. `"30s"`).
 
-A `Fanout` is a `PerHost` of `Outcome` values with helpers: `ok()` and `failed()` return `HostSet`s; `values()` returns the successful values in inventory order; `res[h]` is that host's `Outcome`. **Failed hosts are never silently dropped**: if later stages should only touch survivors, the program says `res.ok()`. Each `Outcome` is in one of four states: `ok`, `failed`, `cancelled` (a failure policy stopped the body before it ended) or `skipped` (the body never started). Only `failed` counts against `max_fail`.
+A `Fanout` is a `PerHost` of `Outcome` values with helpers: `ok()` and `failed()` return `HostSet`s; `values()` returns the successful values in fleet order; `res[h]` is that host's `Outcome`. **Failed hosts are never silently dropped**: if later stages should only touch survivors, the program says `res.ok()`. Each `Outcome` is in one of four states: `ok`, `failed`, `cancelled` (a failure policy stopped the body before it ended) or `skipped` (the body never started). Only `failed` counts against `max_fail`.
 
 ### Failure policy
 
@@ -417,7 +417,7 @@ A `Future` must be joined in the function that created it; the resolver rejects 
 
 ### Ordering guarantees
 
-Within one task, operations happen in program order. Across tasks there is no ordering except what `join` and the return of `parallel`/`serial` impose. Results are always presented in inventory order, regardless of completion order.
+Within one task, operations happen in program order. Across tasks there is no ordering except what `join` and the return of `parallel`/`serial` impose. Results are always presented in fleet order, regardless of completion order.
 
 ## 8. Passing data between tasks
 
@@ -434,7 +434,7 @@ Data moves through exactly three channels: function arguments, return values, an
 
 ```python
 def main(ctx):
-    inv = ctx.inventory
+    inv = ctx.fleet
     dbs, web = inv.group("db"), inv.group("web")
 
     # Stage 1: learn the primary's address. Explicit gather, explicit pick.
@@ -457,7 +457,7 @@ def main(ctx):
 
 | Ansible | Sidereal | What becomes explicit |
 | --- | --- | --- |
-| `hosts:` on a play | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
+| `hosts:` on a course | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
 | `register:` | Assignment: `r = op(...)` | The variable's scope is the Starlark scope |
 | `set_fact` / hostvars | Return a value from the body; read it from the `Fanout` | Who produces and who consumes the value |
 | Fact gathering | `facts.gather(h, subsets=)` | When facts are collected and which ones |
@@ -467,8 +467,8 @@ def main(ctx):
 | `delegate_to` | Call the operation with a different `Host` | Which host acts |
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
-| Variable precedence (22 levels) | Inventory merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidereal inventory show` |
-| Tags | Several entry points: `sidereal play run site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Variable precedence (22 levels) | Fleet merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidereal fleet show` |
+| Tags | Several entry points: `sidereal course apply site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -487,7 +487,7 @@ def deploy_web(h, version):
 
 ## 9. Plugin protocol
 
-Plugins are separate executables launched by the engine with HashiCorp `go-plugin` in gRPC mode. A plugin exports one or more namespaces of operations, optionally an inventory source, and calls back into the engine to run commands on hosts. Because the wire protocol is gRPC, plugins can be written in any language; the official SDK is Go.
+Plugins are separate executables launched by the engine with HashiCorp `go-plugin` in gRPC mode. A plugin exports one or more namespaces of operations, optionally a fleet source, and calls back into the engine to run commands on hosts. Because the wire protocol is gRPC, plugins can be written in any language; the official SDK is Go.
 
 ### Handshake and discovery
 
@@ -502,7 +502,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 | Service | Implemented by | RPCs |
 | --- | --- | --- |
 | `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, Connect, Disconnect, `Shutdown` |
-| `InventorySource` | Plugin (optional) | `List(config) → hosts, groups` |
+| `FleetSource` | Plugin (optional) | `List(config) → hosts, groups` |
 | `Executor` | Engine, exposed to the plugin through the `go-plugin` `GRPCBroker` | `Exec`, `Put`, `Get`, `Features` |
 | `Events` | Engine, via broker | `Emit(progress / log / warning)` |
 
@@ -607,10 +607,10 @@ The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptle
 ### SSH transport
 
 - Go `golang.org/x/crypto/ssh`, no dependency on a local OpenSSH client.
-- Authentication: key files with the OpenSSH certificates next to them (`FILE-cert.pub`), then ssh-agent. A key with a passphrase goes through the agent. Passwords only as `password = secret(...)` in the inventory, never on the command line.
+- Authentication: key files with the OpenSSH certificates next to them (`FILE-cert.pub`), then ssh-agent. A key with a passphrase goes through the agent. Passwords only as `password = secret(...)` in the fleet, never on the command line.
 - Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag, every accepted key is recorded in the first `known_hosts` file and is a warning event; a key that differs from the known one is never accepted.
 - A host with `host_key` (section 5) is checked against those keys only: the client offers only their algorithms, `known_hosts` is neither read nor written for it, and `--accept-new-hostkeys` does not apply to it. Any other key fails the connection with `kind = "unreachable"`, naming the host and the fingerprint it presented. A jump host is checked by its own `host_key`, or else by `known_hosts`.
-- Jump hosts: `jump = "HOST"` on a host or a group of the inventory; the jump host may have one of its own. A group's jump host is itself reached directly. No scriptlet runs on a jump host and no lease is taken there.
+- Jump hosts: `jump = "HOST"` on a host or a group of the fleet; the jump host may have one of its own. A group's jump host is itself reached directly. No scriptlet runs on a jump host and no lease is taken there.
 - One TCP connection per host, multiplexed into SSH channels; the per-host channel cap is 8, to stay under the common `MaxSessions 10`. A connection lost between two operations is opened again; one lost during an operation fails it with `kind = "unreachable"`, because its effect is not known.
 - A cancelled operation, or one past its deadline, gets SIGTERM and loses its channel. What it started as another user may outlive it.
 
@@ -625,7 +625,7 @@ Every scriptlet runs as:
 
 Neither the script nor its arguments and environment appear in argv (no leaks via `ps`, no quoting hazards, no length limits). The whole program is one compound command, so a connection cut while it is sent runs nothing. When the scriptlet reads data of its own, a one-line loader takes the program off standard input first and leaves the data. The preamble sets `set -eu`, `umask 022`, `LC_ALL=C`, a fixed `PATH`, and the per-invocation protocol nonce. When the scriptlet needs `bash` it declares `interpreter = "bash"`; the engine checks the feature first and fails with `missing_tool` if absent, or uses an `sh` fallback the plugin provides.
 
-**Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per inventory group with `become_password = secret(...)`. The command is then `sudo -k -S -p ''`: the password is the first line of standard input, a line with the nonce follows, and the loader skips everything up to it, so that a password `sudo` did not ask for never reaches the scriptlet. Nothing is written to the target. `doas` has no such mode and needs a `nopass` rule. The password comes from the secret store and is redacted.
+**Privilege escalation.** The supported setup is a dedicated automation user with passwordless, narrowly scoped `sudo` or `doas` rules; the command becomes `sudo -n -- /bin/sh -s`. Password-based escalation is off by default and enabled per fleet group with `become_password = secret(...)`. The command is then `sudo -k -S -p ''`: the password is the first line of standard input, a line with the nonce follows, and the loader skips everything up to it, so that a password `sudo` did not ask for never reaches the scriptlet. Nothing is written to the target. `doas` has no such mode and needs a `nopass` rule. The password comes from the secret store and is redacted.
 
 ### srlib: the shim library
 
@@ -690,8 +690,8 @@ Before its first operation on a host, a run takes a lease there, so that two con
 | --- | --- | --- |
 | Another account controls a directory used by a root file operation | Before root writes content, uploads a file, makes a link, removes a path, or changes owner or mode, every directory of the path is checked from `/` down: it belongs to root, and no other account can write to it, else `precondition`. Links are followed if root made them. In a sticky directory such as `/tmp`, root may make or replace a file of its own and remove any file, but not give one to somebody else. Before `file.absent` removes a tree with an `rm` other than the one of GNU, root takes over its directories, from the top down, so that nobody can put a link in the place of one. For files in the directory of a user, `_become` takes the name of that user | A group of the system (number below 1000, except 100) may write to the directory, as `syslog` in `/var/log` on Ubuntu: its members are trusted. Access control lists are not read. Extraction needs a trusted archive and a trusted tree below the destination |
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
-| A play writes outside its project, such as `~/.ssh/authorized_keys`, or replaces a file of it by mistake | `local.write` resolves `dest` inside the project's directory (Go's `os.Root`): absolute paths, `..` and symbolic links that lead out are refused; values typed `secret` are refused; an existing, different file is replaced only with `overwrite = True` | A play that says `overwrite = True` can replace any file of its own project, its programs included |
-| A play supplies the wrong key for a host it made | `host_key` replaces `known_hosts` for that host only, and only for the run; the key is read where the play says, typically through the hypervisor | The key is as trustworthy as the channel it was read from: one read over the same network as the session proves nothing |
+| A course writes outside its project, such as `~/.ssh/authorized_keys`, or replaces a file of it by mistake | `local.write` resolves `dest` inside the project's directory (Go's `os.Root`): absolute paths, `..` and symbolic links that lead out are refused; values typed `secret` are refused; an existing, different file is replaced only with `overwrite = True` | A course that says `overwrite = True` can replace any file of its own project, its programs included |
+| A course supplies the wrong key for a host it made | `host_key` replaces `known_hosts` for that host only, and only for the run; the key is read where the course says, typically through the hypervisor | The key is as trustworthy as the channel it was read from: one read over the same network as the session proves nothing |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
 | Other users of the target read arguments or passwords | Everything goes through standard input, nothing through argv or files | The `environ` of a process is readable by its own user and root |
@@ -717,7 +717,7 @@ Each unit of concurrent work has a stable, hierarchical task ID derived from the
 | Event | Key fields |
 | --- | --- |
 | `run.start` | run ID, program and module hashes, params, `--limit`, mode, engine and lockfile versions |
-| `inventory.built` | host count, groups, sources, runtime-created hosts (later) |
+| `fleet.built` | host count, groups, sources, runtime-created hosts (later) |
 | `task.start` / `task.end` | task ID, parent, call site, host set size, failure policy, outcome counts |
 | `op.start` / `op.end` | task ID, host, `namespace.name`, redacted arguments, `changed`, `skipped`, `diff`, typed `out`, error, duration |
 | `exec` | host, plugin, scriptlet name and hash, `srlib` hash, interpreter, become user, exit code, duration, truncated stdout/stderr |
@@ -738,9 +738,9 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 ### Run record
 
-Each run writes `.sidereal/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen inventory snapshot, effective params, and hashes of every module, plugin and `srlib` used. `sidereal record show <run_id>` re-renders a past run; `sidereal record diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+Each run writes `.sidereal/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen fleet snapshot, effective params, and hashes of every module, plugin and `srlib` used. `sidereal logbook show <run_id>` re-renders a past run; `sidereal logbook diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
 
-Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `sidereal play check` shows beforehand what is left to do.
+Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `sidereal course simulate` shows beforehand what is left to do.
 
 ### Program output
 
@@ -748,7 +748,7 @@ Whatever `main` (or the selected entry function) returns is validated as a recor
 
 ### Redaction
 
-The redactor masks resolved secret bytes, any schema field typed `secret`, and inventory vars whose key matches configured patterns (default: `*password*`, `*token*`, `*secret*`, `*_key`). Masking applies to every event, diff and captured stream before it reaches any sink, including the run record.
+The redactor masks resolved secret bytes, any schema field typed `secret`, and fleet vars whose key matches configured patterns (default: `*password*`, `*token*`, `*secret*`, `*_key`). Masking applies to every event, diff and captured stream before it reaches any sink, including the run record.
 
 ### Exit codes
 
@@ -762,9 +762,9 @@ The redactor masks resolved secret bytes, any schema field typed `secret`, and i
 
 ## 12. Durable execution
 
-Write inventory and parameter snapshots at run exit, including handled failures, using all secrets registered during execution. An interrupted process can leave no snapshots. These files are diagnostics. Resume must request masked inputs again and resolve secret references afresh. Use sensitive parameter names or secret references from the start because earlier events cannot be retroactively masked.
+Write fleet and parameter snapshots at run exit, including handled failures, using all secrets registered during execution. An interrupted process can leave no snapshots. These files are diagnostics. Resume must request masked inputs again and resolve secret references afresh. Use sensitive parameter names or secret references from the start because earlier events cannot be retroactively masked.
 
-*Scope: v1 implements the first tier only, with no state store and no resume. The SQLite and PostgreSQL tiers come later, behind the same interface, without changes to plays or to the rest of the engine.*
+*Scope: v1 implements the first tier only, with no state store and no resume. The SQLite and PostgreSQL tiers come later, behind the same interface, without changes to courses or to the rest of the engine.*
 
 Durable execution is optional and chosen by configuration: the same engine runs with no state store (the default), with a SQLite file, or with PostgreSQL. Only the last two can resume an interrupted run; nothing else about a run differs between them.
 
@@ -823,9 +823,9 @@ Every operation is a step, idempotent or not: replay must return the recorded re
 
 ### Resume
 
-`sidereal play resume <run_id>` continues an interrupted run:
+`sidereal course resume <run_id>` continues an interrupted run:
 
-1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, inventory snapshot, plugin lockfile, `srlib`) must match the current ones; otherwise resume refuses and names what changed.
+1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, fleet snapshot, plugin lockfile, `srlib`) must match the current ones; otherwise resume refuses and names what changed.
 2. **Leases.** The run takes its host leases again; a lease held under its own run ID counts as its own (section 10).
 3. **Replay.** The program runs from the start; completed steps return their recorded results without touching the hosts.
 4. **The step in flight** at the crash runs again. Every step receives an idempotency key (run ID + task ID + position), which `api` plugins pass to their remote API where it supports one. An operation declared `idempotent: false` and not `resume_safe` is not re-run blindly: resume stops before it and needs `--rerun-inflight` to go on.
@@ -945,7 +945,7 @@ def provision(os, n):
     return hostset(join([spawn(one, i) for i in range(n)]))
 
 def main(ctx):
-    inv = ctx.inventory
+    inv = ctx.fleet
     # an Endpoint: no network call and no secret resolved until first use
     os = openstack.connect(auth_url = KEYSTONE, project = "web-" + ctx.params.env, user = "deploy",
                            password = secret("vault:kv/openstack/" + ctx.params.env + "#password"))
@@ -985,7 +985,7 @@ Decided on Dec 18, 2026:
 | sudo password | Passwordless scoped sudo by default; password mode opt-in per group | 10 |
 | Concurrent runs | Per-host lease on the target; `--no-lease` to opt out | 10 |
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
-| Command line | Object and verb everywhere; programs run as plays (play run, check, lint, test); v1 has no state store | 12, 13 |
+| Command line | Object and verb everywhere; programs run as courses (course apply, check, lint, test); v1 has no state store | 12, 13 |
 | API connections | Endpoint values made by connect operations; one plugin session per endpoint, opened on first use; secrets resolved only into Connect | 4, 6, 9 |
 | Configuration format | YAML (sidereal.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
 
@@ -1027,4 +1027,4 @@ Each operation could run with a short-lived SPIFFE identity for the pair (progra
 
 - Delegated Identity API or custom attestor on the controller.
 - Whether the host part should come from the target’s own node attestation instead of the controller’s claim, for targets that run a SPIRE agent.
-- How entries are created: by hand, by `sidereal` from the inventory, or by ligo.
+- How entries are created: by hand, by `sidereal` from the fleet, or by ligo.

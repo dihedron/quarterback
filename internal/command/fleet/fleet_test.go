@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"bytes"
@@ -25,19 +25,19 @@ host("db-01", port = 2222, vars = {"pw": secret("env:PW")}, host_key = "ssh-ed25
 func setup(t *testing.T) (string, *bytes.Buffer) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "inventory.star"), []byte(src), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "fleet.star"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
 	old := Stdout
 	Stdout = &out
 	t.Cleanup(func() { Stdout = old })
-	return filepath.Join(dir, "inventory.star"), &out
+	return filepath.Join(dir, "fleet.star"), &out
 }
 
 func TestShow(t *testing.T) {
 	file, out := setup(t)
-	c := &Show{Inventory: []string{file}, Output: "plain"}
+	c := &Show{Fleet: []string{file}, Output: "plain"}
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -88,22 +88,22 @@ db-01 port 2222 host_key FINGERPRINT
 
 func TestShowErrors(t *testing.T) {
 	file, _ := setup(t)
-	c := &Show{Inventory: []string{file}, Output: "plain"}
+	c := &Show{Fleet: []string{file}, Output: "plain"}
 	c.Args.Host = "nope"
-	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Failed || !strings.Contains(err.Error(), `no host "nope" in inventory.star`) {
+	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Failed || !strings.Contains(err.Error(), `no host "nope" in fleet.star`) {
 		t.Fatalf("missing host: %v", err)
 	}
 	c.Args.Host, c.Limit = "", "("
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
 		t.Fatalf("bad limit: %v", err)
 	}
-	c.Limit, c.Inventory = "", []string{filepath.Join(t.TempDir(), "missing.star")}
+	c.Limit, c.Fleet = "", []string{filepath.Join(t.TempDir(), "missing.star")}
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
 		t.Fatalf("missing file: %v", err)
 	}
-	// Without -i, inventory.star in the current directory.
+	// Without -i, fleet.star in the current directory.
 	t.Chdir(filepath.Dir(file))
-	c.Inventory = nil
+	c.Fleet = nil
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}

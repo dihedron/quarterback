@@ -12,7 +12,7 @@ import (
 
 // The completion scripts, ported from raphael: static, built from the option
 // parser, so pressing TAB never runs sidereal. Each script finds the
-// command path among the words typed (play run and play check differ),
+// command path among the words typed (course apply and course simulate differ),
 // skipping options and their values.
 
 const program = "sidereal"

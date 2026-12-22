@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
 // Threshold is a failure allowance (max_fail): a number of failures, or a
@@ -73,7 +73,7 @@ func stateOf(err error) State {
 // join.
 type Outcome struct {
 	Task  string
-	Host  *inventory.Host
+	Host  *fleet.Host
 	State State
 	Value any
 	Err   error
@@ -82,20 +82,20 @@ type Outcome struct {
 // OK tells whether the body returned a value.
 func (o Outcome) OK() bool { return o.State == StateOK }
 
-// Fanout holds the outcome of every host of a fan-out, in inventory order.
+// Fanout holds the outcome of every host of a fan-out, in fleet order.
 // Failed, cancelled and skipped hosts are there too: none is dropped.
 type Fanout struct {
 	outcomes []Outcome
 }
 
-// Outcomes returns every outcome, in inventory order.
+// Outcomes returns every outcome, in fleet order.
 func (f Fanout) Outcomes() []Outcome { return slices.Clone(f.outcomes) }
 
 // Len is the number of hosts.
 func (f Fanout) Len() int { return len(f.outcomes) }
 
 // Get returns the outcome of host h.
-func (f Fanout) Get(h *inventory.Host) (Outcome, bool) {
+func (f Fanout) Get(h *fleet.Host) (Outcome, bool) {
 	for _, o := range f.outcomes {
 		if o.Host == h {
 			return o, true
@@ -105,23 +105,23 @@ func (f Fanout) Get(h *inventory.Host) (Outcome, bool) {
 }
 
 // Hosts returns the hosts whose outcome is in one of states.
-func (f Fanout) Hosts(states ...State) inventory.HostSet {
-	var hs []*inventory.Host
+func (f Fanout) Hosts(states ...State) fleet.HostSet {
+	var hs []*fleet.Host
 	for _, o := range f.outcomes {
 		if slices.Contains(states, o.State) {
 			hs = append(hs, o.Host)
 		}
 	}
-	return inventory.NewHostSet(hs...)
+	return fleet.NewHostSet(hs...)
 }
 
 // OK returns the hosts whose body returned a value.
-func (f Fanout) OK() inventory.HostSet { return f.Hosts(StateOK) }
+func (f Fanout) OK() fleet.HostSet { return f.Hosts(StateOK) }
 
 // Failed returns the hosts whose body returned an error.
-func (f Fanout) Failed() inventory.HostSet { return f.Hosts(StateFailed) }
+func (f Fanout) Failed() fleet.HostSet { return f.Hosts(StateFailed) }
 
-// Values returns the values of the successful hosts, in inventory order.
+// Values returns the values of the successful hosts, in fleet order.
 func (f Fanout) Values() []any {
 	var vs []any
 	for _, o := range f.outcomes {
@@ -197,7 +197,7 @@ type Policy struct {
 // Parallel runs body once per host, all at once (capped by Limit). It returns
 // once every started body has ended; if more hosts failed than MaxFail
 // allows, the error is a *FailError.
-func (t *Task) Parallel(ctx context.Context, site string, hosts inventory.HostSet, body Body, p Policy) (Fanout, error) {
+func (t *Task) Parallel(ctx context.Context, site string, hosts fleet.HostSet, body Body, p Policy) (Fanout, error) {
 	base, err := t.child("parallel", site)
 	if err != nil {
 		return Fanout{}, err
@@ -227,7 +227,7 @@ func (t *Task) Parallel(ctx context.Context, site string, hosts inventory.HostSe
 
 // runHosts runs body for each host under base; failFast cancels the rest on
 // the first failure beyond allowed. Outcomes are in the order of hosts.
-func (s *Scheduler) runHosts(ctx context.Context, base string, hosts []*inventory.Host, body Body, limit int, failFast bool, allowed int) ([]Outcome, int) {
+func (s *Scheduler) runHosts(ctx context.Context, base string, hosts []*fleet.Host, body Body, limit int, failFast bool, allowed int) ([]Outcome, int) {
 	out := make([]Outcome, len(hosts))
 	fctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -284,7 +284,7 @@ func (s *Scheduler) runHosts(ctx context.Context, base string, hosts []*inventor
 // SerialPolicy is the failure policy of serial.
 type SerialPolicy struct {
 	// Batch sizes, the last repeating; none is one batch of every host.
-	Batch []inventory.Size
+	Batch []fleet.Size
 	// MaxFail applies to each batch and to the hosts so far: a breach of
 	// either stops further batches.
 	MaxFail Threshold
@@ -295,7 +295,7 @@ type SerialPolicy struct {
 // Serial splits hosts into batches and runs them one after another, the hosts
 // of a batch in parallel. A breach of MaxFail ends it after the current
 // batch, with the later hosts skipped and a *FailError.
-func (t *Task) Serial(ctx context.Context, site string, hosts inventory.HostSet, body Body, p SerialPolicy) (Fanout, error) {
+func (t *Task) Serial(ctx context.Context, site string, hosts fleet.HostSet, body Body, p SerialPolicy) (Fanout, error) {
 	base, err := t.child("serial", site)
 	if err != nil {
 		return Fanout{}, err

@@ -1,9 +1,9 @@
-// Package record keeps run records (spec §11): for each run, a private
+// Package logbook keeps the logbook, the run records (spec §11): for each run, a private
 // directory under the records root holding events.jsonl (the whole redacted
 // event stream), summary.json (outcomes per host) and the snapshots the run
-// adds (inventory, params, hashes). A Writer is an event sink, so a record
+// adds (fleet, params, hashes). A Writer is an event sink, so a record
 // sees exactly what the other renderings see.
-package record
+package logbook
 
 import (
 	"bufio"
@@ -52,7 +52,7 @@ type Totals struct {
 // Summary is summary.json: what a run did, per host.
 type Summary struct {
 	RunID      string             `json:"run_id"`
-	Play       string             `json:"play,omitempty"`
+	Course     string             `json:"course,omitempty"`
 	Mode       string             `json:"mode,omitempty"`
 	Start      time.Time          `json:"start"`
 	End        time.Time          `json:"end"`
@@ -79,7 +79,7 @@ func (s *Summary) Add(e event.Event) {
 	s.End = e.TS
 	switch e.Type {
 	case event.RunStart:
-		s.Play, _ = e.Attrs["play"].(string)
+		s.Course, _ = e.Attrs["course"].(string)
 		s.Mode, _ = e.Attrs["mode"].(string)
 	case event.OpEnd:
 		host, _ := e.Attrs["host"].(string)
@@ -213,7 +213,7 @@ func (w *Writer) Write(e event.Event) error {
 	return nil
 }
 
-// WriteFile stores a snapshot of the run (inventory, params, hashes) next to
+// WriteFile stores a snapshot of the run (fleet, params, hashes) next to
 // its events.
 func (w *Writer) WriteFile(name string, data []byte) error {
 	if name == "" || name == "." || name == ".." || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || name == eventsFile || name == summaryFile {

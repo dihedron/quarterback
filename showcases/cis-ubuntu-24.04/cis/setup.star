@@ -76,7 +76,7 @@ def filesystems(h, p, mounted):
 
 def apparmor(h, level):
     """1.3. Ubuntu ships profiles marked unconfined, to allow user namespaces to
-    single programs. Enforcing them breaks these, so the play takes out those
+    single programs. Enforcing them breaks these, so the course takes out those
     whose program is not there, and puts them back once it is."""
     for name in ["apparmor", "apparmor-utils"]:
         pkg.package(h, name = name, _become = True)

@@ -1,6 +1,6 @@
 """Scores a host against the CIS profile of ComplianceAsCode, with OpenSCAP.
 
-The judge shares nothing with the hardening play: another project wrote the
+The judge shares nothing with the hardening course: another project wrote the
 rules and the checks. The full report goes to the record of the run.
 """
 
@@ -64,4 +64,4 @@ def audit(h, level):
 
 def main(ctx):
     assert_(ctx.params.level in [1, 2], "level: want 1 or 2")
-    return parallel(ctx.inventory.select(ctx.params.hosts), lambda h: audit(h, ctx.params.level)).values()
+    return parallel(ctx.fleet.select(ctx.params.hosts), lambda h: audit(h, ctx.params.level)).values()

@@ -1,7 +1,7 @@
-// Package play is the play object of the command line (spec §13):
-// sidereal play run | lint. A play is an entry module and the function it
+// Package course is the course object of the command line (spec §13):
+// sidereal course apply | preflight. A course is an entry module and the function it
 // names (main unless given after a colon).
-package play
+package course
 
 import (
 	"context"
@@ -20,11 +20,11 @@ import (
 	"github.com/dihedron/sidereal/internal/config"
 	"github.com/dihedron/sidereal/internal/event"
 	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/logbook"
 	"github.com/dihedron/sidereal/internal/output"
 	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/record"
 	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/dihedron/sidereal/internal/remote"
 	"github.com/dihedron/sidereal/internal/sched"
@@ -35,23 +35,23 @@ import (
 // Stdout is where the commands print; tests replace it.
 var Stdout io.Writer = os.Stdout
 
-// Play groups the verbs on plays.
-type Play struct {
-	Run  Run  `command:"run" description:"Run a play"`
-	Lint Lint `command:"lint" description:"Load a play and check it without running it"`
+// Course groups the verbs on courses.
+type Course struct {
+	Apply     Apply     `command:"apply" description:"Apply a course"`
+	Preflight Preflight `command:"preflight" description:"Load a course and check it without running it"`
 }
 
-// Target is the play a verb acts on.
+// Target is the course a verb acts on.
 type Target struct {
 	Args struct {
-		Play string `positional-arg-name:"FILE[:ENTRY]" description:"Entry module, and the function to run (default main)" required:"yes"`
+		Course string `positional-arg-name:"FILE[:ENTRY]" description:"Entry module, and the function to run (default main)" required:"yes"`
 	} `positional-args:"yes" required:"yes"`
 }
 
 // split separates FILE[:ENTRY]: the entry follows the last colon when it is
 // an identifier.
 func (t Target) split() (string, string) {
-	s := t.Args.Play
+	s := t.Args.Course
 	if i := strings.LastIndexByte(s, ':'); i > 0 && identifier(s[i+1:]) {
 		return s[:i], s[i+1:]
 	}
@@ -70,17 +70,17 @@ func identifier(s string) bool {
 	return true
 }
 
-// Sources are the options that build the inventory.
+// Sources are the options that build the fleet.
 type Sources struct {
-	Inventory []string `short:"i" long:"inventory" description:"Inventory file, or plugin:NAME for an inventory plugin; repeatable, merged in order (default: those of sidereal.yaml, or inventory.star in the project root)" value-name:"SOURCE"`
-	Limit     string   `long:"limit" description:"Selection that narrows every selection the play makes" value-name:"EXPR"`
-	MaxSteps  uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
+	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidereal.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
+	Limit    string   `long:"limit" description:"Selection that narrows every selection the course makes" value-name:"EXPR"`
+	MaxSteps uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
 }
 
-// build loads the inventory of a project.
-func (s Sources) build(ctx context.Context, cfg *config.Config, plugins *plugin.Set) (*inventory.Inventory, []string, error) {
-	files := cfg.Sources(s.Inventory)
-	inv, err := lang.LoadInventorySources(files, s.MaxSteps, func(b *inventory.Builder, name string) error {
+// build loads the fleet of a project.
+func (s Sources) build(ctx context.Context, cfg *config.Config, plugins *plugin.Set) (*fleet.Fleet, []string, error) {
+	files := cfg.Sources(s.Fleet)
+	inv, err := lang.LoadFleetSources(files, s.MaxSteps, func(b *fleet.Builder, name string) error {
 		return plugins.List(ctx, b, name)
 	})
 	if err != nil {
@@ -94,29 +94,25 @@ func (s Sources) build(ctx context.Context, cfg *config.Config, plugins *plugin.
 	return inv, files, nil
 }
 
-// Run runs a play.
-type Run struct {
+// Apply applies a course.
+type Apply struct {
 	Target
 	Sources
-	Params    []string `short:"p" long:"param" description:"Parameter of the play; repeatable" value-name:"NAME=VALUE"`
-	Check     bool     `long:"check" description:"Predict changes, make none (not available yet)"`
+	Params    []string `short:"p" long:"param" description:"Parameter of the course; repeatable" value-name:"NAME=VALUE"`
 	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidereal.yaml, or 50)"`
 	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidereal.yaml, or 4h)"`
 	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: sidereal.yaml, or 10m)"`
 	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
-	Dir       string   `long:"dir" description:"Directory of the run records" default:".sidereal/runs"`
+	Dir       string   `long:"dir" description:"Directory of the logbook" default:".sidereal/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 }
 
 // usage makes err an exit with status 3.
 func usage(err error) error { return exitcode.With(exitcode.Usage, err) }
 
-// Execute runs the play; the exit status follows spec §11.
-func (c *Run) Execute([]string) error {
-	if c.Check {
-		return usage(errors.New("check mode is not available yet"))
-	}
+// Execute applies the course; the exit status follows spec §11.
+func (c *Apply) Execute([]string) error {
 	params, err := parseParams(c.Params)
 	if err != nil {
 		return usage(err)
@@ -143,14 +139,14 @@ func (c *Run) Execute([]string) error {
 	if err != nil {
 		return err
 	}
-	rec, err := record.Create(c.Dir, runID)
+	rec, err := logbook.Create(c.Dir, runID)
 	if err != nil {
 		return err
 	}
 	red := redact.New()
 	bus := event.NewBus(runID, red, time.Now, rec, sink)
 	_ = bus.Emit("", event.RunStart, map[string]any{
-		"play":       file + ":" + entry,
+		"course":     file + ":" + entry,
 		"mode":       "apply",
 		"params":     params,
 		"limit":      c.Limit,
@@ -180,7 +176,7 @@ func (c *Run) Execute([]string) error {
 }
 
 // override puts the options given in place of the settings of the project.
-func (c *Run) override(cfg *config.Config) error {
+func (c *Apply) override(cfg *config.Config) error {
 	for _, d := range []struct {
 		option, value string
 		to            *time.Duration
@@ -203,7 +199,7 @@ func (c *Run) override(cfg *config.Config) error {
 	return nil
 }
 
-func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (code int, result any, runErr error) {
+func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, cfg *config.Config, root, runID, file, entry string, params map[string]string) (code int, result any, runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
@@ -235,7 +231,7 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
-	_ = bus.Emit("", event.InventoryBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
+	_ = bus.Emit("", event.FleetBuilt, map[string]any{"hosts": inv.All().Len(), "groups": inv.Groups(), "sources": sources, "limit": inv.LimitExpr()})
 	// Wait for runtime secret registration before writing any snapshot.
 	defer func() {
 		if err := snapshot(rec, red, inv, params, plugins.Info()); err != nil {
@@ -257,16 +253,16 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 		return exitcode.Usage, nil, err
 	}
 	v, err := p.Run(ctx, lang.RunOptions{
-		RunID:     runID,
-		Now:       time.Now(),
-		Params:    params,
-		Inventory: inv,
-		Events:    bus,
-		MaxSteps:  c.MaxSteps,
-		Resolve:   reveal,
-		Reach:     hosts.Wait,
-		Protect:   red.Add,
-		Sched:     sched.Options{Forks: cfg.Forks, OpTimeout: cfg.OpTimeout},
+		RunID:    runID,
+		Now:      time.Now(),
+		Params:   params,
+		Fleet:    inv,
+		Events:   bus,
+		MaxSteps: c.MaxSteps,
+		Resolve:  reveal,
+		Reach:    hosts.Wait,
+		Protect:  red.Add,
+		Sched:    sched.Options{Forks: cfg.Forks, OpTimeout: cfg.OpTimeout},
 	})
 	switch {
 	case err == nil:
@@ -282,8 +278,8 @@ func (c *Run) run(bus *event.Bus, red *redact.Redactor, rec *record.Writer, cfg 
 	}
 }
 
-// snapshot keeps the redacted inventory, parameters and plugins in the run record.
-func snapshot(rec *record.Writer, red *redact.Redactor, inv *inventory.Inventory, params map[string]string, plugins []plugin.Info) error {
+// snapshot keeps the redacted fleet, parameters and plugins in the run record.
+func snapshot(rec *logbook.Writer, red *redact.Redactor, inv *fleet.Fleet, params map[string]string, plugins []plugin.Info) error {
 	cleanParams := make(map[string]string, len(params))
 	for k, v := range params {
 		cleanParams[k] = red.Field(k, v)
@@ -295,7 +291,7 @@ func snapshot(rec *record.Writer, red *redact.Redactor, inv *inventory.Inventory
 			hosts[i].Vars[k] = v
 		}
 	}
-	for name, v := range map[string]any{"inventory.json": hosts, "params.json": cleanParams, "plugins.json": plugins} {
+	for name, v := range map[string]any{"fleet.json": hosts, "params.json": cleanParams, "plugins.json": plugins} {
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
@@ -356,15 +352,15 @@ func parseParams(kvs []string) (map[string]string, error) {
 	return out, nil
 }
 
-// Lint loads a play and checks it without running it: the load graph, the
+// Preflight loads a course and checks it without running it: the load graph, the
 // entry function and the parameter declarations.
-type Lint struct {
+type Preflight struct {
 	Target
 	MaxSteps uint64 `long:"max-steps" description:"Step budget of each module's top level" default:"10000000"`
 }
 
-// Execute loads the play and prints what it found.
-func (c *Lint) Execute([]string) error {
+// Execute loads the course and prints what it found.
+func (c *Preflight) Execute([]string) error {
 	file, entry := c.split()
 	root, err := plugin.Root(filepath.Dir(file))
 	if err != nil {

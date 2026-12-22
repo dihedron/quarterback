@@ -23,7 +23,7 @@ import (
 
 	"github.com/dihedron/sidereal/internal/durability"
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 )
 
 // DefaultForks is the default cap on concurrently executing operations.
@@ -122,7 +122,7 @@ func orDefault(v, def int) int {
 type Func func(ctx context.Context, t *Task) (any, error)
 
 // Body is the body of a fan-out, run once per host.
-type Body func(ctx context.Context, t *Task, h *inventory.Host) (any, error)
+type Body func(ctx context.Context, t *Task, h *fleet.Host) (any, error)
 
 // Run runs main as the root task. A Scheduler runs one run.
 func (s *Scheduler) Run(ctx context.Context, spec durability.RunSpec, main Func) (any, error) {
@@ -243,7 +243,7 @@ func (t *Task) reap() error {
 // Call describes an operation call to the scheduler.
 type Call struct {
 	// Host is the target; nil for operations that touch no host.
-	Host *inventory.Host
+	Host *fleet.Host
 	// Op is namespace.name, for errors and events.
 	Op string
 	// Shared opts out of the per-host lock (host_concurrent: true).
@@ -309,7 +309,7 @@ func (t *Task) opErr(c Call, err error) error {
 	return fmt.Errorf("task %s: host %s: %s: %w", t.id, hostName(c.Host), c.Op, err)
 }
 
-func hostName(h *inventory.Host) string {
+func hostName(h *fleet.Host) string {
 	if h == nil {
 		return "-"
 	}

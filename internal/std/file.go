@@ -67,7 +67,7 @@ func look(ctx sdk.Ctx, h sdk.Host, p sdk.Path, sum bool) (state, error) {
 }
 
 // regular refuses what is neither a file nor nothing. A link is not followed:
-// the play should name the file that changes.
+// the course should name the file that changes.
 func (s state) regular(p sdk.Path) error {
 	switch s.Type {
 	case "file", "absent":
@@ -93,7 +93,7 @@ func (s state) place(p sdk.Path) error {
 
 var modePattern = regexp.MustCompile(`^0?[0-7]{3,4}$`)
 
-// attributes are the permissions a play asks for; empty ones stay as they are.
+// attributes are the permissions a course asks for; empty ones stay as they are.
 type attributes struct{ mode, owner, group string }
 
 func attrsOf(mode, owner, group string) (attributes, error) {
@@ -413,7 +413,7 @@ func (e Env) fileCopy(ctx sdk.Ctx, h sdk.Host, in copyIn) (p sdk.Plan[fileOut], 
 }
 
 func localSum(file string) (string, int64, error) {
-	f, err := os.Open(file) //nolint:gosec // the play names its files
+	f, err := os.Open(file) //nolint:gosec // the course names its files
 	if err != nil {
 		return "", 0, sdk.Errorf("local_file", "%v", err)
 	}
@@ -427,7 +427,7 @@ func localSum(file string) (string, int64, error) {
 }
 
 func put(ctx sdk.Ctx, h sdk.Host, src, dest string, a attributes) error {
-	f, err := os.Open(src) //nolint:gosec // the play names its files
+	f, err := os.Open(src) //nolint:gosec // the course names its files
 	if err != nil {
 		return sdk.Errorf("local_file", "%v", err)
 	}
@@ -566,7 +566,7 @@ func (e Env) fileFetch(ctx sdk.Ctx, h sdk.Host, in fetchIn) (p sdk.Plan[fileOut]
 		return p, nil, err
 	}
 	p.Out = fileOut{Path: dest, SHA256: checksum(b)}
-	old, err := os.ReadFile(dest) //nolint:gosec // the play names its files
+	old, err := os.ReadFile(dest) //nolint:gosec // the course names its files
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return p, nil, sdk.Errorf("local_file", "%v", err)
 	}

@@ -42,7 +42,7 @@ func TestDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.Forks != 50 || c.Timeout != 4*time.Hour || c.OpTimeout != 10*time.Minute || c.SSH.ConnectTimeout != 15*time.Second || c.Inventory != nil {
+		if c.Forks != 50 || c.Timeout != 4*time.Hour || c.OpTimeout != 10*time.Minute || c.SSH.ConnectTimeout != 15*time.Second || c.Fleet != nil {
 			t.Errorf("%+v", c)
 		}
 		if c.Sources(nil) != nil || !slices.Equal(c.Sources([]string{"x"}), []string{"x"}) {
@@ -55,7 +55,7 @@ func TestDefaults(t *testing.T) {
 		}
 	}
 	c, _ := load(t, "")
-	def := filepath.Join(c.root, DefaultInventory)
+	def := filepath.Join(c.root, DefaultFleet)
 	if err := os.WriteFile(def, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-const full = `inventory:
+const full = `fleet:
   - hosts/prod.star
   - plugin:cloud
 forks: 08
@@ -147,11 +147,11 @@ func TestRefuses(t *testing.T) {
 		"forks: [1]":                 "want",
 		"forks:":                     "it has no value",
 		"timeout: 5":                 "yaml:1: timeout: invalid duration",
-		"inventory: x":               "inventory: want a list",
-		"inventory: [a, [b]]":        "inventory[1]: want string",
+		"fleet: x":                   "fleet: want a list",
+		"fleet: [a, [b]]":            "fleet[1]: want string",
 		"forks: 1\nforks: 2":         "yaml:2: forks is set twice",
 		"forks: &a 1":                "anchors and aliases",
-		"inventory: &a [x]\nssh: *a": "anchors and aliases",
+		"fleet: &a [x]\nssh: *a":     "anchors and aliases",
 		"forks: !!int 1":             "tags are not allowed",
 		"forks: 1\n---\nforks: 2":    "more than one document",
 		"- a":                        "want settings",

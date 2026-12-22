@@ -9,9 +9,9 @@ import (
 	"time"
 
 	showconfig "github.com/dihedron/sidereal/internal/command/config"
-	"github.com/dihedron/sidereal/internal/command/inventory"
+	"github.com/dihedron/sidereal/internal/command/course"
+	"github.com/dihedron/sidereal/internal/command/fleet"
 	"github.com/dihedron/sidereal/internal/command/operation"
-	"github.com/dihedron/sidereal/internal/command/play"
 	"github.com/dihedron/sidereal/internal/config"
 	"github.com/dihedron/sidereal/internal/exitcode"
 	"github.com/dihedron/sidereal/internal/plugin"
@@ -54,8 +54,8 @@ func TestMain(m *testing.M) {
 			return nil
 		}),
 		Name: "say", Version: "0.1.0",
-		Inventory: sdk.InventoryList[source](func(_ context.Context, s source) (*sdk.Inventory, error) {
-			return &sdk.Inventory{Hosts: []sdk.InventoryHost{{Name: s.Host, Address: "127.0.0.1", Port: 1}}}, nil
+		Fleet: sdk.FleetList[source](func(_ context.Context, s source) (*sdk.Fleet, error) {
+			return &sdk.Fleet{Hosts: []sdk.FleetHost{{Name: s.Host, Address: "127.0.0.1", Port: 1}}}, nil
 		}),
 		Namespaces: []sdk.Namespace{{
 			Name:    "say",
@@ -78,10 +78,10 @@ PARAMS = params(text = param.string(default = "hello"))
 
 def main(ctx):
     r = say.say(text = ctx.params.text, token = secret("env:SR_TEST_TOKEN"))
-    return {"hosts": [h.name for h in ctx.inventory.all()], "text": r.out.text}
+    return {"hosts": [h.name for h in ctx.fleet.all()], "text": r.out.text}
 
 def reach(ctx):
-    cmd.run(ctx.inventory.host("listed"), argv = ["true"])
+    cmd.run(ctx.fleet.host("listed"), argv = ["true"])
 `
 
 // TestCommands walks through a project: install, list, show, run.
@@ -94,9 +94,9 @@ func TestCommands(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("SR_TEST_TOKEN", "t0k3n-value")
 	var b bytes.Buffer
-	Stdout, operation.Stdout, play.Stdout, inventory.Stdout, showconfig.Stdout = &b, &b, &b, &b, &b
+	Stdout, operation.Stdout, course.Stdout, fleet.Stdout, showconfig.Stdout = &b, &b, &b, &b, &b
 	t.Cleanup(func() {
-		Stdout, operation.Stdout, play.Stdout, inventory.Stdout, showconfig.Stdout = os.Stdout, os.Stdout, os.Stdout, os.Stdout, os.Stdout
+		Stdout, operation.Stdout, course.Stdout, fleet.Stdout, showconfig.Stdout = os.Stdout, os.Stdout, os.Stdout, os.Stdout, os.Stdout
 	})
 	type command interface{ Execute([]string) error }
 	ok := func(c command, want ...string) {
@@ -159,18 +159,18 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the plugin needs a setting: installing it did not, running it does
-	fails(&inventory.Show{Inventory: []string{"plugin:say"}}, exitcode.Usage, "plugins.say: missing field prefix")
-	yaml := "inventory: [plugin:say]\nop_timeout: 30s\nplugins:\n  say:\n    prefix: no\n    key: env:SR_TEST_KEY\n"
+	fails(&fleet.Show{Fleet: []string{"plugin:say"}}, exitcode.Usage, "plugins.say: missing field prefix")
+	yaml := "fleet: [plugin:say]\nop_timeout: 30s\nplugins:\n  say:\n    prefix: no\n    key: env:SR_TEST_KEY\n"
 	if err := os.WriteFile(config.File, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SR_TEST_KEY", "k3y-value")
 	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "sidereal.yaml:2", "plugins.say.prefix", "no ", "env:SR_TEST_KEY", "sources.say.host", "listed")
 	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "sidereal.yaml:6"`)
-	ok(&inventory.Show{}, "listed 127.0.0.1 port 1")
-	run := func(target string, params ...string) *play.Run {
-		c := &play.Run{Params: params, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}
-		c.Args.Play = target
+	ok(&fleet.Show{}, "listed 127.0.0.1 port 1")
+	run := func(target string, params ...string) *course.Apply {
+		c := &course.Apply{Params: params, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}
+		c.Args.Course = target
 		return c
 	}
 	ok(run("site.star"), `"hosts":["listed"]`, `"text":"no *** hello ***"`, `"op_timeout":"1m0s"`)
@@ -185,12 +185,12 @@ func TestCommands(t *testing.T) {
 	// the error goes to the terminal, not through the event bus
 	fails(run("site.star", "text=fail"), exitcode.Failed, "bad token ***")
 	fails(run("site.star:reach"), exitcode.Failed, "host listed: cmd.run: dial tcp 127.0.0.1:1")
-	lint := &play.Lint{}
-	lint.Args.Play = "site.star"
+	lint := &course.Preflight{}
+	lint.Args.Course = "site.star"
 	ok(lint, "ok", "@op//say")
-	inv := &inventory.Show{Inventory: []string{"plugin:say"}}
+	inv := &fleet.Show{Fleet: []string{"plugin:say"}}
 	ok(inv, "listed")
-	inv.Inventory = []string{"plugin:nope"}
+	inv.Fleet = []string{"plugin:nope"}
 	fails(inv, exitcode.Usage, `no plugin "nope"`)
 
 	if err := os.WriteFile(config.File, []byte("plugins: {sya: {}}"), 0o600); err != nil {

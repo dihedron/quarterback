@@ -277,7 +277,7 @@ func unwireRecord(rt *RecordType, m *pluginv1.Map, secrets map[string][]byte) (*
 	return rt.build(given, rt.name)
 }
 
-// PlainMap converts variables from an inventory plugin into plain data.
+// PlainMap converts variables from a fleet plugin into plain data.
 func PlainMap(m *pluginv1.Map) (map[string]any, error) {
 	v, err := unwire(nil, &pluginv1.Value{Kind: &pluginv1.Value_Map{Map: m}}, "", nil, "", 0)
 	if err != nil {

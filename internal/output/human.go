@@ -18,7 +18,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/record"
+	"github.com/dihedron/sidereal/internal/logbook"
 )
 
 // maxStderr is how many lines of a failed scriptlet's stderr are shown; the
@@ -36,7 +36,7 @@ type human struct {
 	color  bool
 	now    func() time.Time
 
-	sum   record.Summary
+	sum   logbook.Summary
 	tasks []*task               // in progress, in the order they started
 	execs map[opKey]event.Event // the last scriptlet that failed, of the operations in progress
 	drawn int                   // lines of the live region on the screen
@@ -179,7 +179,7 @@ func (h *human) live(rows int) []string {
 	if n := len(lines) - (rows - 2); n > 0 {
 		lines = append(lines[:rows-2], h.paint(dim, fmt.Sprintf("... and %d more", n)))
 	}
-	var t record.Totals
+	var t logbook.Totals
 	for _, x := range h.sum.Hosts {
 		t.OK, t.Changed, t.Failed, t.Unreachable, t.Skipped = t.OK+x.OK, t.Changed+x.Changed, t.Failed+x.Failed, t.Unreachable+x.Unreachable, t.Skipped+x.Skipped
 	}
@@ -219,7 +219,7 @@ func (h *human) event(e event.Event) string {
 		} else {
 			mode = "  " + safe(mode)
 		}
-		return h.paint(bold, safe(str("play"))) + mode + "  " + h.paint(dim, e.RunID) + "\n"
+		return h.paint(bold, safe(str("course"))) + mode + "  " + h.paint(dim, e.RunID) + "\n"
 	case event.TaskStart:
 		h.tasks = append(h.tasks, &task{id: e.TaskID, parent: str("parent")})
 	case event.TaskEnd:
@@ -268,7 +268,7 @@ func (h *human) end(e event.Event, o op, exec event.Event) string {
 	if ms, ok := number(e.Attrs["duration_ms"]); ok {
 		took = "  " + h.paint(dim, seconds(time.Duration(ms)*time.Millisecond))
 	}
-	switch outcome := record.Outcome(e); outcome {
+	switch outcome := logbook.Outcome(e); outcome {
 	case "changed":
 		diff, _ := e.Attrs["diff"].(string)
 		return h.paint(yellow, "~") + " " + o.title() + took + "\n" + h.diff(diff)
@@ -359,7 +359,7 @@ func (h *human) recap(e event.Event) string {
 		b.WriteString("\n" + h.paint(red, safe(msg)) + "\n")
 	}
 	style := green
-	if h.sum.Status != record.StatusOK {
+	if h.sum.Status != logbook.StatusOK {
 		style = red
 	}
 	fmt.Fprintf(&b, "\n%s in %s\n", h.paint(style, "run "+h.sum.Status), seconds(time.Duration(h.sum.DurationMS)*time.Millisecond))

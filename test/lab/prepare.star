@@ -37,7 +37,7 @@ def main(ctx):
         mode("enforcing")
         cmd.ensure(h, check = '[ "$(getenforce)" = Enforcing ]', script = "setenforce 1", _become = True)
 
-    parallel(ctx.inventory.all(), tools)
-    parallel(ctx.inventory.group("selinux"), selinux)
-    parallel(ctx.inventory.group("systemd"), unit)
-    parallel(ctx.inventory.group("openrc"), script)
+    parallel(ctx.fleet.all(), tools)
+    parallel(ctx.fleet.group("selinux"), selinux)
+    parallel(ctx.fleet.group("systemd"), unit)
+    parallel(ctx.fleet.group("openrc"), script)

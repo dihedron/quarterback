@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/remote"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
@@ -27,10 +27,10 @@ import (
 // Transport acts on hosts for the plugins; remote.Pool is the one over SSH. become is the user to act as, empty for the login user.
 // Every method returns once ctx ends.
 type Transport interface {
-	Exec(ctx context.Context, h *inventory.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error)
-	Put(ctx context.Context, h *inventory.Host, become string, f *pluginv1.PutHeader, data io.Reader) error
-	Get(ctx context.Context, h *inventory.Host, become, path string, w io.Writer) error
-	Features(ctx context.Context, h *inventory.Host, names []string) (map[string]string, error)
+	Exec(ctx context.Context, h *fleet.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error)
+	Put(ctx context.Context, h *fleet.Host, become string, f *pluginv1.PutHeader, data io.Reader) error
+	Get(ctx context.Context, h *fleet.Host, become, path string, w io.Writer) error
+	Features(ctx context.Context, h *fleet.Host, names []string) (map[string]string, error)
 }
 
 // noTransport is the Transport of commands that reach no host.
@@ -38,19 +38,19 @@ type noTransport struct{}
 
 var errNoTransport = &lang.OpError{Kind: "unreachable", Message: "hosts cannot be reached here"}
 
-func (noTransport) Exec(context.Context, *inventory.Host, string, *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (noTransport) Exec(context.Context, *fleet.Host, string, *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	return nil, errNoTransport
 }
 
-func (noTransport) Put(context.Context, *inventory.Host, string, *pluginv1.PutHeader, io.Reader) error {
+func (noTransport) Put(context.Context, *fleet.Host, string, *pluginv1.PutHeader, io.Reader) error {
 	return errNoTransport
 }
 
-func (noTransport) Get(context.Context, *inventory.Host, string, string, io.Writer) error {
+func (noTransport) Get(context.Context, *fleet.Host, string, string, io.Writer) error {
 	return errNoTransport
 }
 
-func (noTransport) Features(context.Context, *inventory.Host, []string) (map[string]string, error) {
+func (noTransport) Features(context.Context, *fleet.Host, []string) (map[string]string, error) {
 	return nil, errNoTransport
 }
 

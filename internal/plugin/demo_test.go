@@ -96,10 +96,10 @@ func demo() *sdk.Plugin {
 	)
 	return &sdk.Plugin{
 		Name: "demo", Version: "1.2.3",
-		Inventory: sdk.InventoryList[none](func(context.Context, none) (*sdk.Inventory, error) {
-			return &sdk.Inventory{
-				Groups: []sdk.InventoryGroup{{Name: "found", Vars: map[string]any{"env": "prod", "ports": []any{80, 443}}}},
-				Hosts:  []sdk.InventoryHost{{Name: "vm-1", Address: "10.0.0.1", Port: 2222, User: "u", Groups: []string{"found"}, Vars: map[string]any{"x": map[string]any{"y": true}, "z": nil}}},
+		Fleet: sdk.FleetList[none](func(context.Context, none) (*sdk.Fleet, error) {
+			return &sdk.Fleet{
+				Groups: []sdk.FleetGroup{{Name: "found", Vars: map[string]any{"env": "prod", "ports": []any{80, 443}}}},
+				Hosts:  []sdk.FleetHost{{Name: "vm-1", Address: "10.0.0.1", Port: 2222, User: "u", Groups: []string{"found"}, Vars: map[string]any{"x": map[string]any{"y": true}, "z": nil}}},
 			}, nil
 		}),
 		Namespaces: []sdk.Namespace{

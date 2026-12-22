@@ -19,4 +19,4 @@ def work(h, n):
         cmd.query(h, script = "true", _become = True)
 
 def main(ctx):
-    parallel(ctx.inventory.all(), lambda h: work(h, ctx.params.n))
+    parallel(ctx.fleet.all(), lambda h: work(h, ctx.params.n))

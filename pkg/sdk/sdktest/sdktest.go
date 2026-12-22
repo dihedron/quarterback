@@ -17,7 +17,7 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
 	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/internal/remote"
@@ -31,7 +31,7 @@ type Target = plugin.Transport
 
 // Idempotent runs call twice and checks the contract of an idempotent
 // operation: the first run changes something, the second nothing. call is
-// the operation call as a play writes it, with h as the host:
+// the operation call as a course writes it, with h as the host:
 //
 //	sdktest.Idempotent(t, p, sdktest.Shell{Argv: []string{"docker", "exec", "-i", "debian"}},
 //		`file.content(h, path = "/etc/motd", data = "hello")`)
@@ -57,7 +57,7 @@ func idempotent(ctx context.Context, dir string, p *sdk.Plugin, target Target, c
 	return nil
 }
 
-// once runs call in a play of its own and says whether it reports a change.
+// once runs call in a course of its own and says whether it reports a change.
 func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call string) (bool, error) {
 	set, err := plugin.Embed(ctx, p, plugin.Options{Transport: target})
 	if err != nil {
@@ -68,13 +68,13 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call st
 	for _, ns := range p.Namespaces {
 		fmt.Fprintf(&src, "load(%q, %q)\n", "@op//"+ns.Name, ns.Name)
 	}
-	fmt.Fprintf(&src, "def main(ctx):\n    h = ctx.inventory.host(\"target\")\n    return (%s).changed\n", call)
+	fmt.Fprintf(&src, "def main(ctx):\n    h = ctx.fleet.host(\"target\")\n    return (%s).changed\n", call)
 	file := filepath.Join(dir, "site.star")
 	if err := os.WriteFile(file, []byte(src.String()), 0o600); err != nil {
 		return false, err
 	}
-	b := inventory.NewBuilder()
-	if err := b.AddHost(inventory.Spec{Name: "target"}); err != nil {
+	b := fleet.NewBuilder()
+	if err := b.AddHost(fleet.Spec{Name: "target"}); err != nil {
 		return false, err
 	}
 	inv, err := b.Build()
@@ -90,7 +90,7 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call st
 	if err != nil {
 		return false, err
 	}
-	v, err := prog.Run(ctx, lang.RunOptions{Now: time.Now(), Inventory: inv, Resolve: secret.Resolver{Root: dir}.Resolve})
+	v, err := prog.Run(ctx, lang.RunOptions{Now: time.Now(), Fleet: inv, Resolve: secret.Resolver{Root: dir}.Resolve})
 	return v == starlark.True, err
 }
 
@@ -117,21 +117,21 @@ func (s Shell) target() *remote.Target {
 }
 
 // Exec runs a scriptlet.
-func (s Shell) Exec(ctx context.Context, _ *inventory.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+func (s Shell) Exec(ctx context.Context, _ *fleet.Host, _ string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
 	return s.target().Exec(ctx, "", r)
 }
 
 // Put writes a file atomically.
-func (s Shell) Put(ctx context.Context, _ *inventory.Host, _ string, f *pluginv1.PutHeader, data io.Reader) error {
+func (s Shell) Put(ctx context.Context, _ *fleet.Host, _ string, f *pluginv1.PutHeader, data io.Reader) error {
 	return s.target().Put(ctx, "", f, data)
 }
 
 // Get reads a file.
-func (s Shell) Get(ctx context.Context, _ *inventory.Host, _, path string, w io.Writer) error {
+func (s Shell) Get(ctx context.Context, _ *fleet.Host, _, path string, w io.Writer) error {
 	return s.target().Get(ctx, "", path, w)
 }
 
 // Features looks the names up in the PATH.
-func (s Shell) Features(ctx context.Context, _ *inventory.Host, names []string) (map[string]string, error) {
+func (s Shell) Features(ctx context.Context, _ *fleet.Host, names []string) (map[string]string, error) {
 	return s.target().Features(ctx, names)
 }

@@ -35,7 +35,7 @@ type localWriteOut struct {
 	Path string `sidereal:"path" doc:"the file, relative to the project"`
 }
 
-// localOps read the controller's files: a play sees them only through an
+// localOps read the controller's files: a course sees them only through an
 // operation, whose result replay returns (spec §3 and §6).
 func localOps(e Env) []sdk.Operation {
 	read := func(_ sdk.Ctx, in localReadIn) (localReadOut, error) {
@@ -69,7 +69,7 @@ func localOps(e Env) []sdk.Operation {
 	}
 }
 
-// planWrite compares the file at in.Dest with what the play wants there.
+// planWrite compares the file at in.Dest with what the course wants there.
 func (e Env) planWrite(in localWriteIn) (sdk.Plan[localWriteOut], error) {
 	name := filepath.Clean(filepath.FromSlash(in.Dest))
 	p := sdk.Plan[localWriteOut]{Out: localWriteOut{Path: filepath.ToSlash(name)}}

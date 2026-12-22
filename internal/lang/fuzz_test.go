@@ -33,7 +33,7 @@ func FuzzParseType(f *testing.F) {
 	})
 }
 
-// FuzzDecodeYAML: yaml.decode reads documents a play is given (untrusted).
+// FuzzDecodeYAML: yaml.decode reads documents a course is given (untrusted).
 // It never panics, and what it accepts converts to Starlark.
 func FuzzDecodeYAML(f *testing.F) {
 	for _, s := range []string{"a: 1\n", "- [x, {y: 2.5}]\n", "a: &x 1\nb: *x\n", "!!binary aGk=", "? [a]\n: b\n", "--- 1\n--- 2\n"} {

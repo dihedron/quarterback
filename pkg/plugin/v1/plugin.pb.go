@@ -1,6 +1,6 @@
 // The plugin protocol of spec §9, version 1. The engine starts a plugin with
 // HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
-// list hosts, InventorySource. Plugins call back Executor and Events, which
+// list hosts, FleetSource. Plugins call back Executor and Events, which
 // the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
 //
 // Regenerate with "make proto".
@@ -719,8 +719,8 @@ type Manifest struct {
 	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"` // MAJOR.MINOR.PATCH
 	Doc           string                 `protobuf:"bytes,3,opt,name=doc,proto3" json:"doc,omitempty"`
 	Operations    []*Operation           `protobuf:"bytes,4,rep,name=operations,proto3" json:"operations,omitempty"`
-	Config        *Schema                `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`       // settings, plugins.<name> in sidereal.yaml
-	Inventory     *Schema                `protobuf:"bytes,6,opt,name=inventory,proto3" json:"inventory,omitempty"` // set if the plugin implements InventorySource
+	Config        *Schema                `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"` // settings, plugins.<name> in sidereal.yaml
+	Fleet         *Schema                `protobuf:"bytes,6,opt,name=fleet,proto3" json:"fleet,omitempty"`   // set if the plugin implements FleetSource
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -790,9 +790,9 @@ func (x *Manifest) GetConfig() *Schema {
 	return nil
 }
 
-func (x *Manifest) GetInventory() *Schema {
+func (x *Manifest) GetFleet() *Schema {
 	if x != nil {
-		return x.Inventory
+		return x.Fleet
 	}
 	return nil
 }
@@ -2525,7 +2525,7 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\adefault\x18\x04 \x01(\v2\x19.sidereal.plugin.v1.ValueR\adefault\x12*\n" +
 	"\x11known_after_apply\x18\x05 \x01(\bR\x0fknownAfterApply\x12\x10\n" +
 	"\x03doc\x18\x06 \x01(\tR\x03doc\"\x14\n" +
-	"\x12GetManifestRequest\"\xf7\x01\n" +
+	"\x12GetManifestRequest\"\xef\x01\n" +
 	"\bManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x10\n" +
@@ -2533,8 +2533,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\n" +
 	"operations\x18\x04 \x03(\v2\x1d.sidereal.plugin.v1.OperationR\n" +
 	"operations\x122\n" +
-	"\x06config\x18\x05 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x06config\x128\n" +
-	"\tinventory\x18\x06 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\tinventory\"\xa8\x03\n" +
+	"\x06config\x18\x05 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x06config\x120\n" +
+	"\x05fleet\x18\x06 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x05fleet\"\xa8\x03\n" +
 	"\tOperation\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x125\n" +
@@ -2718,8 +2718,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\aConnect\x12\".sidereal.plugin.v1.ConnectRequest\x1a#.sidereal.plugin.v1.ConnectResponse\x12[\n" +
 	"\n" +
 	"Disconnect\x12%.sidereal.plugin.v1.DisconnectRequest\x1a&.sidereal.plugin.v1.DisconnectResponse\x12U\n" +
-	"\bShutdown\x12#.sidereal.plugin.v1.ShutdownRequest\x1a$.sidereal.plugin.v1.ShutdownResponse2\\\n" +
-	"\x0fInventorySource\x12I\n" +
+	"\bShutdown\x12#.sidereal.plugin.v1.ShutdownRequest\x1a$.sidereal.plugin.v1.ShutdownResponse2X\n" +
+	"\vFleetSource\x12I\n" +
 	"\x04List\x12\x1f.sidereal.plugin.v1.ListRequest\x1a .sidereal.plugin.v1.ListResponse2\xc0\x02\n" +
 	"\bExecutor\x12I\n" +
 	"\x04Exec\x12\x1f.sidereal.plugin.v1.ExecRequest\x1a .sidereal.plugin.v1.ExecResponse\x12H\n" +
@@ -2806,7 +2806,7 @@ var file_pkg_plugin_v1_plugin_proto_depIdxs = []int32{
 	3,  // 9: sidereal.plugin.v1.Field.default:type_name -> sidereal.plugin.v1.Value
 	11, // 10: sidereal.plugin.v1.Manifest.operations:type_name -> sidereal.plugin.v1.Operation
 	7,  // 11: sidereal.plugin.v1.Manifest.config:type_name -> sidereal.plugin.v1.Schema
-	7,  // 12: sidereal.plugin.v1.Manifest.inventory:type_name -> sidereal.plugin.v1.Schema
+	7,  // 12: sidereal.plugin.v1.Manifest.fleet:type_name -> sidereal.plugin.v1.Schema
 	1,  // 13: sidereal.plugin.v1.Operation.kind:type_name -> sidereal.plugin.v1.OperationKind
 	7,  // 14: sidereal.plugin.v1.Operation.input:type_name -> sidereal.plugin.v1.Schema
 	7,  // 15: sidereal.plugin.v1.Operation.output:type_name -> sidereal.plugin.v1.Schema
@@ -2841,7 +2841,7 @@ var file_pkg_plugin_v1_plugin_proto_depIdxs = []int32{
 	17, // 44: sidereal.plugin.v1.Provider.Connect:input_type -> sidereal.plugin.v1.ConnectRequest
 	19, // 45: sidereal.plugin.v1.Provider.Disconnect:input_type -> sidereal.plugin.v1.DisconnectRequest
 	21, // 46: sidereal.plugin.v1.Provider.Shutdown:input_type -> sidereal.plugin.v1.ShutdownRequest
-	23, // 47: sidereal.plugin.v1.InventorySource.List:input_type -> sidereal.plugin.v1.ListRequest
+	23, // 47: sidereal.plugin.v1.FleetSource.List:input_type -> sidereal.plugin.v1.ListRequest
 	27, // 48: sidereal.plugin.v1.Executor.Exec:input_type -> sidereal.plugin.v1.ExecRequest
 	30, // 49: sidereal.plugin.v1.Executor.Put:input_type -> sidereal.plugin.v1.PutRequest
 	33, // 50: sidereal.plugin.v1.Executor.Get:input_type -> sidereal.plugin.v1.GetRequest
@@ -2854,7 +2854,7 @@ var file_pkg_plugin_v1_plugin_proto_depIdxs = []int32{
 	18, // 57: sidereal.plugin.v1.Provider.Connect:output_type -> sidereal.plugin.v1.ConnectResponse
 	20, // 58: sidereal.plugin.v1.Provider.Disconnect:output_type -> sidereal.plugin.v1.DisconnectResponse
 	22, // 59: sidereal.plugin.v1.Provider.Shutdown:output_type -> sidereal.plugin.v1.ShutdownResponse
-	24, // 60: sidereal.plugin.v1.InventorySource.List:output_type -> sidereal.plugin.v1.ListResponse
+	24, // 60: sidereal.plugin.v1.FleetSource.List:output_type -> sidereal.plugin.v1.ListResponse
 	28, // 61: sidereal.plugin.v1.Executor.Exec:output_type -> sidereal.plugin.v1.ExecResponse
 	32, // 62: sidereal.plugin.v1.Executor.Put:output_type -> sidereal.plugin.v1.PutResponse
 	34, // 63: sidereal.plugin.v1.Executor.Get:output_type -> sidereal.plugin.v1.GetResponse

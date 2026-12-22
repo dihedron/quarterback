@@ -1,4 +1,4 @@
-package record
+package logbook
 
 import (
 	"bytes"
@@ -8,8 +8,8 @@ import (
 
 	"github.com/dihedron/sidereal/internal/event"
 	"github.com/dihedron/sidereal/internal/exitcode"
+	rec "github.com/dihedron/sidereal/internal/logbook"
 	"github.com/dihedron/sidereal/internal/output"
-	rec "github.com/dihedron/sidereal/internal/record"
 	"github.com/dihedron/sidereal/internal/redact"
 	"github.com/jessevdk/go-flags"
 )
@@ -27,7 +27,7 @@ func run(t *testing.T, args ...string) (string, error) {
 	Stdout = &out
 	t.Cleanup(func() { Stdout = was })
 	var cmds struct {
-		Record Record `command:"record"`
+		Logbook Logbook `command:"logbook"`
 	}
 	_, err := flags.NewParser(&cmds, flags.HelpFlag|flags.PassDoubleDash).ParseArgs(args)
 	return out.String(), err
@@ -46,7 +46,7 @@ func makeRun(t *testing.T, root, id string, web02 map[string]any) string {
 	r.Add("hunter22-secret")
 	clock := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
 	b := event.NewBus(id, r, func() time.Time { clock = clock.Add(time.Second); return clock }, plain, w)
-	_ = b.Emit("", event.RunStart, map[string]any{"play": "site.star:main", "mode": "apply"})
+	_ = b.Emit("", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"})
 	_ = b.Emit("main/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "pkg.package", "ok": true, "changed": true, "stderr": "using hunter22-secret"})
 	_ = b.Emit("main/web-02", event.OpEnd, web02)
 	_ = b.Emit("", event.RunEnd, map[string]any{"exit_code": 0})
@@ -60,7 +60,7 @@ func makeRun(t *testing.T, root, id string, web02 map[string]any) string {
 func TestShow(t *testing.T) {
 	root := t.TempDir()
 	live := makeRun(t, root, runA, map[string]any{"host": "web-02", "op": "pkg.package", "ok": true})
-	got, err := run(t, "record", "show", "--dir", root, runA)
+	got, err := run(t, "logbook", "show", "--dir", root, runA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,29 +70,29 @@ func TestShow(t *testing.T) {
 	if strings.Contains(got, "hunter22") {
 		t.Error("a secret leaks")
 	}
-	js, err := run(t, "record", "show", "--dir", root, "-o", "json", runA)
+	js, err := run(t, "logbook", "show", "--dir", root, "-o", "json", runA)
 	if err != nil || strings.Count(js, "\n") != 4 || !strings.Contains(js, `"seq":4`) {
 		t.Errorf("%v\n%s", err, js)
 	}
-	if _, err := run(t, "record", "show", "--dir", root, "../../etc"); err == nil {
+	if _, err := run(t, "logbook", "show", "--dir", root, "../../etc"); err == nil {
 		t.Error("a path was accepted as a run ID")
 	}
-	if _, err := run(t, "record", "show", "--dir", root, runB); err == nil {
+	if _, err := run(t, "logbook", "show", "--dir", root, runB); err == nil {
 		t.Error("a missing run was shown")
 	}
-	if _, err := run(t, "record", "show", "--dir", root, "-o", "xml", runA); err == nil {
+	if _, err := run(t, "logbook", "show", "--dir", root, "-o", "xml", runA); err == nil {
 		t.Error("an unknown output was accepted")
 	}
 }
 
 func TestList(t *testing.T) {
 	root := t.TempDir()
-	got, err := run(t, "record", "list", "--dir", root)
+	got, err := run(t, "logbook", "list", "--dir", root)
 	if err != nil || !strings.HasPrefix(got, "no run records") {
 		t.Fatalf("%v %q", err, got)
 	}
 	makeRun(t, root, runA, map[string]any{"host": "web-02", "op": "pkg.package", "ok": true})
-	got, err = run(t, "record", "list", "--dir", root)
+	got, err = run(t, "logbook", "list", "--dir", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestDiff(t *testing.T) {
 	root := t.TempDir()
 	makeRun(t, root, runA, map[string]any{"host": "web-02", "op": "pkg.package", "ok": true})
 	makeRun(t, root, runB, map[string]any{"host": "web-02", "op": "pkg.package", "ok": false, "error_kind": "timeout"})
-	got, err := run(t, "record", "diff", "--dir", root, runA, runB)
+	got, err := run(t, "logbook", "diff", "--dir", root, runA, runB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,17 +120,17 @@ func TestDiff(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
 	}
-	if _, err := run(t, "record", "diff", "--dir", root, "--exit-code", runA, runB); exitcode.Of(err) != exitcode.Failed || exitcode.Message(err) != "" {
+	if _, err := run(t, "logbook", "diff", "--dir", root, "--exit-code", runA, runB); exitcode.Of(err) != exitcode.Failed || exitcode.Message(err) != "" {
 		t.Errorf("--exit-code: %v", err)
 	}
-	same, err := run(t, "record", "diff", "--dir", root, "--exit-code", runA, runA)
+	same, err := run(t, "logbook", "diff", "--dir", root, "--exit-code", runA, runA)
 	if err != nil || same != "no differences\n" {
 		t.Errorf("%v %q", err, same)
 	}
-	if _, err := run(t, "record", "diff", "--dir", root, runA, "bad"); err == nil {
+	if _, err := run(t, "logbook", "diff", "--dir", root, runA, "bad"); err == nil {
 		t.Error("an invalid run ID was accepted")
 	}
-	if _, err := run(t, "record", "diff", "--dir", root, "bad", runA); err == nil {
+	if _, err := run(t, "logbook", "diff", "--dir", root, "bad", runA); err == nil {
 		t.Error("an invalid run ID was accepted")
 	}
 }

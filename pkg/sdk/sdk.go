@@ -38,8 +38,8 @@ type Plugin struct {
 	Doc     string
 	// Config receives the plugin's settings, if it has any.
 	Config Configurer
-	// Inventory lists hosts, if the plugin is an inventory source.
-	Inventory  InventoryLister
+	// Fleet lists hosts, if the plugin is a fleet source.
+	Fleet      FleetLister
 	Namespaces []Namespace
 }
 
@@ -75,10 +75,10 @@ type Configurer interface {
 	configure(ctx context.Context, config *pluginv1.Map, secrets map[string][]byte) error
 }
 
-// InventoryLister is an InventoryList.
-type InventoryLister interface {
+// FleetLister is an FleetList.
+type FleetLister interface {
 	schema() (*pluginv1.Schema, error)
-	list(ctx context.Context, config *pluginv1.Map, secrets map[string][]byte) (*Inventory, error)
+	list(ctx context.Context, config *pluginv1.Map, secrets map[string][]byte) (*Fleet, error)
 }
 
 // TargetOp is an operation on a host.
@@ -299,12 +299,12 @@ func (f Settings[In]) configure(ctx context.Context, m *pluginv1.Map, secrets ma
 	return f(ctx, in)
 }
 
-// InventoryList lists hosts, given the settings of the source.
-type InventoryList[In any] func(ctx context.Context, in In) (*Inventory, error)
+// FleetList lists hosts, given the settings of the source.
+type FleetList[In any] func(ctx context.Context, in In) (*Fleet, error)
 
-func (InventoryList[In]) schema() (*pluginv1.Schema, error) { return schemaOf[In](false) }
+func (FleetList[In]) schema() (*pluginv1.Schema, error) { return schemaOf[In](false) }
 
-func (f InventoryList[In]) list(ctx context.Context, m *pluginv1.Map, secrets map[string][]byte) (*Inventory, error) {
+func (f FleetList[In]) list(ctx context.Context, m *pluginv1.Map, secrets map[string][]byte) (*Fleet, error) {
 	in, err := decode[In](m, secrets)
 	if err != nil {
 		return nil, err
@@ -312,21 +312,21 @@ func (f InventoryList[In]) list(ctx context.Context, m *pluginv1.Map, secrets ma
 	return f(ctx, in)
 }
 
-// Inventory is what an inventory source found.
-type Inventory struct {
-	Groups []InventoryGroup
-	Hosts  []InventoryHost
+// Fleet is what a fleet source found.
+type Fleet struct {
+	Groups []FleetGroup
+	Hosts  []FleetHost
 }
 
-// InventoryGroup is a group and its variables: plain data (nil, bool, int64,
+// FleetGroup is a group and its variables: plain data (nil, bool, int64,
 // float64, string, []any, map[string]any).
-type InventoryGroup struct {
+type FleetGroup struct {
 	Name string
 	Vars map[string]any
 }
 
-// InventoryHost is a host; Vars as for InventoryGroup.
-type InventoryHost struct {
+// FleetHost is a host; Vars as for FleetGroup.
+type FleetHost struct {
 	Name, Address, User, Become string
 	Port                        int32
 	Groups                      []string

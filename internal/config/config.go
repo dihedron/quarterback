@@ -1,5 +1,5 @@
 // Package config reads sidereal.yaml, the configuration of a project
-// (spec §13): inventory sources, limits, the SSH transport and the settings
+// (spec §13): fleet sources, limits, the SSH transport and the settings
 // of plugins. It decodes strictly: every value has the type its setting
 // declares, and an unknown name is an error.
 package config
@@ -25,12 +25,12 @@ import (
 // File is the name of the configuration file, in the project root.
 const File = "sidereal.yaml"
 
-// DefaultInventory is the inventory read when none is named.
-const DefaultInventory = "inventory.star"
+// DefaultFleet is the fleet read when none is named.
+const DefaultFleet = "fleet.star"
 
 // Config is the configuration of a project, with the defaults filled in.
 type Config struct {
-	Inventory []string // sources; none: DefaultInventory, if it exists
+	Fleet     []string // sources; none: DefaultFleet, if it exists
 	Forks     int
 	Timeout   time.Duration // of a run
 	OpTimeout time.Duration // of an operation that sets none
@@ -84,7 +84,7 @@ func schema() *pluginv1.Schema {
 		field("connect_timeout", duration, text("15s")),
 	}}
 	return &pluginv1.Schema{Fields: []*pluginv1.Field{
-		field("inventory", list, nil),
+		field("fleet", list, nil),
 		field("forks", kind(pluginv1.Kind_KIND_INT), &pluginv1.Value{Kind: &pluginv1.Value_Int{Int: 50}}),
 		field("timeout", duration, text("4h")),
 		field("op_timeout", duration, text("10m")),
@@ -162,7 +162,7 @@ func (c *Config) fill(m *pluginv1.Map) error {
 		return fmt.Errorf("%s: forks %d out of range (1 to 10000)", c.file, forks)
 	}
 	ssh := f["ssh"].GetMap().GetFields()
-	c.Inventory, c.Forks = texts(f["inventory"]), int(forks)
+	c.Fleet, c.Forks = texts(f["fleet"]), int(forks)
 	c.SSH = SSH{User: ssh["user"].GetString_(), Identities: c.paths(texts(ssh["identities"])), KnownHosts: c.paths(texts(ssh["known_hosts"]))}
 	for _, d := range []struct {
 		v  *pluginv1.Value
@@ -173,9 +173,9 @@ func (c *Config) fill(m *pluginv1.Map) error {
 			return fmt.Errorf("%s: %w", c.file, err)
 		}
 	}
-	for i, s := range c.Inventory {
+	for i, s := range c.Fleet {
 		if !strings.HasPrefix(s, lang.PluginSource) {
-			c.Inventory[i] = c.path(s)
+			c.Fleet[i] = c.path(s)
 		}
 	}
 	return nil
@@ -204,16 +204,16 @@ func (c *Config) paths(ps []string) []string {
 	return ps
 }
 
-// Sources is the inventory to load: the sources given on the command line,
-// those of the file, or inventory.star if the project has one.
+// Sources is the fleet to load: the sources given on the command line,
+// those of the file, or fleet.star if the project has one.
 func (c *Config) Sources(given []string) []string {
 	if len(given) > 0 {
 		return given
 	}
-	if len(c.Inventory) > 0 {
-		return c.Inventory
+	if len(c.Fleet) > 0 {
+		return c.Fleet
 	}
-	def := filepath.Join(c.root, DefaultInventory)
+	def := filepath.Join(c.root, DefaultFleet)
 	if _, err := os.Stat(def); err != nil {
 		return nil
 	}
@@ -246,7 +246,7 @@ func (c *Config) Plugin(name string, s *pluginv1.Schema) (*pluginv1.Map, map[str
 	return lang.Settings(s, c.section(plugins, name), c.file, plugins+"."+name)
 }
 
-// Source is the settings of an inventory plugin as a source.
+// Source is the settings of a fleet plugin as a source.
 func (c *Config) Source(name string, s *pluginv1.Schema) (*pluginv1.Map, map[string]secret.Ref, error) {
 	if c == nil {
 		c = &Config{}

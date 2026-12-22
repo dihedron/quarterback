@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The sidereal lab: LXD virtual machines, one of each family, that plays and
+# The sidereal lab: LXD virtual machines, one of each family, that courses and
 # tests act on over SSH. See .specs/sidereal-lab.md and "lab.sh help". The
-# plays lab.star, baseline.star, reset.star and down.star make and remove the
+# courses lab.star, baseline.star, reset.star and down.star make and remove the
 # lab with the LXD plugin; this script checks the host and calls them.
 # Borrowed from the labs of ligo, veho and lxd-spiffe: the settings, the output
 # helpers, the LXD objects and their tag, the preflight and the snapshots.
@@ -23,7 +23,7 @@ usage: lab.sh <command> [options]
   down               destroy the lab, after confirmation
   status             show the machines
   test [-run REGEX]  reset, then run the engine's tests against the machines
-  play ARGS          sidereal play ARGS in this directory
+  course ARGS        sidereal course ARGS in this directory
   reset [NAME...]    return the machines, or some, to the baseline: those with
                      a snapshot in machines.star from it, the others made again
   stop / start       stop the machines cleanly / start them as they were
@@ -110,7 +110,7 @@ preflight() {
 network $LAB_NETWORK
 project $LAB_PROJECT"
 	if ! ours network "$LAB_NETWORK" && grep -qx "$LAB_SUBNET" < <(ip -4 route | awk '{ print $1 }'); then
-		fail "$LAB_SUBNET is already routed on this host: set LAB_SUBNET, and the addresses of inventory.star"
+		fail "$LAB_SUBNET is already routed on this host: set LAB_SUBNET, and the addresses of fleet.star"
 	fi
 	if ! ours project "$LAB_PROJECT"; then
 		mem=$(($(awk '/MemAvailable/ { print $2 }' /proc/meminfo) / 1024))
@@ -125,10 +125,10 @@ project $LAB_PROJECT"
 	fi
 	if command -v sidereal >/dev/null; then
 		what="$(sidereal version | awk 'NF { print $2; exit }')"
-		[[ "$(printf '%s\nv0.0.3\n' "$what" | sort -V | head -1)" == v0.0.3 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's plays need v0.0.3 or later"
+		[[ "$(printf '%s\nv0.0.4\n' "$what" | sort -V | head -1)" == v0.0.4 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's courses need v0.0.4 or later"
 		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidereal plugin list 2>/dev/null) &&
 			ok "the LXD plugin of sidereal.lock" ||
-			fail "the lab's plays do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
+			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
 	fi
 	((CHECK_FAILS == 0)) || die "preflight: $CHECK_FAILS check(s) failed"
 }
@@ -140,21 +140,21 @@ stop_all() {
 	done
 }
 
-# lab_play PLAY [ARGS]: one of the lab's plays, by the sidereal on the PATH
+# lab_course COURSE [ARGS]: one of the lab's courses, by the sidereal on the PATH
 # (a release, not the code under test), with the settings of lab.env.
-lab_play() {
-	local play="$1"
+lab_course() {
+	local course="$1"
 	shift
-	(cd "$LAB_DIR" && sidereal play run -o human "$play" -p project="$LAB_PROJECT" -p network="$LAB_NETWORK" \
+	(cd "$LAB_DIR" && sidereal course apply -o human "$course" -p project="$LAB_PROJECT" -p network="$LAB_NETWORK" \
 		-p subnet="${LAB_SUBNET%.*}" -p pool="$LAB_STORAGE_POOL" -p storage="$LAB_STORAGE_SOURCE" \
 		-p cpus="$LAB_CPUS" -p memory="$LAB_MEMORY" -p disk="$LAB_DISK" "$@")
 }
 
 require_lab() { [[ -f "$LAB_STATE_DIR/known_hosts" ]] || die "the lab is not built: run lab.sh up"; }
 
-play() {
+course() {
 	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/sidereal" ./cmd/sidereal)
-	(cd "$LAB_DIR" && "$LAB_STATE_DIR/sidereal" play "$@")
+	(cd "$LAB_DIR" && "$LAB_STATE_DIR/sidereal" course "$@")
 }
 
 # --- Commands -----------------------------------------------------------------
@@ -164,11 +164,11 @@ cmd_up() {
 	mkdir -p "$LAB_STATE_DIR" && chmod 700 "$LAB_STATE_DIR"
 	[[ -f "$LAB_STATE_DIR/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C sidereal-lab -f "$LAB_STATE_DIR/id_ed25519"
 	section "Machines"
-	lab_play lab.star
+	lab_course lab.star
 	section "Preparation"
-	play run -o human prepare.star
-	lab_play baseline.star
-	lab_play lab.star
+	course apply -o human prepare.star
+	lab_course baseline.star
+	lab_course lab.star
 	section "The lab is up"
 }
 
@@ -176,7 +176,7 @@ cmd_reset() {
 	require_lab
 	local only
 	only="$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(. != ""))')"
-	lab_play reset.star -p only="$only"
+	lab_course reset.star -p only="$only"
 	cmd_up
 	info "${*:-the machines} back to the baseline"
 }
@@ -193,7 +193,7 @@ cmd_down() {
 		read -r -p "Destroy the sidereal lab (machines, network, project, pool, state)? [y/N] " answer
 		[[ "$answer" == [yY]* ]] || die "cancelled"
 	fi
-	lab_play down.star -p destroy="$LAB_PROJECT"
+	lab_course down.star -p destroy="$LAB_PROJECT"
 	rm -rf "$LAB_STATE_DIR"
 	info "the lab is gone"
 }
@@ -209,10 +209,10 @@ main() {
 	down) cmd_down ;;
 	status) lxd list -c nsN4 -f compact ;;
 	test) cmd_test "$@" ;;
-	play) require_lab && play "$@" ;;
+	course) require_lab && course "$@" ;;
 	reset) cmd_reset "$@" ;;
 	stop) stop_all ;;
-	start) require_lab && lab_play lab.star ;;
+	start) require_lab && lab_course lab.star ;;
 	ssh)
 		name="${1:?ssh: which machine?}"
 		shift

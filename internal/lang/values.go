@@ -10,7 +10,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/sched"
 	"github.com/dihedron/sidereal/internal/secret"
 )
@@ -55,7 +55,7 @@ func (s *Secret) CompareSameType(syntax.Token, starlark.Value, int) (bool, error
 
 // Host is one target.
 type Host struct {
-	h    *inventory.Host
+	h    *fleet.Host
 	vars *starlark.Dict
 }
 
@@ -64,8 +64,8 @@ var (
 	_ starlark.Comparable = (*Host)(nil)
 )
 
-// NewHost wraps an inventory host.
-func NewHost(h *inventory.Host) (*Host, error) {
+// NewHost wraps a fleet host.
+func NewHost(h *fleet.Host) (*Host, error) {
 	v, err := ToStarlark(h.Vars)
 	if err != nil {
 		return nil, fmt.Errorf("host %s: %w", h.Name, err)
@@ -73,8 +73,8 @@ func NewHost(h *inventory.Host) (*Host, error) {
 	return &Host{h: h, vars: v.(*starlark.Dict)}, nil
 }
 
-// Inventory returns the host it wraps.
-func (h *Host) Inventory() *inventory.Host { return h.h }
+// Fleet returns the host it wraps.
+func (h *Host) Fleet() *fleet.Host { return h.h }
 
 func (h *Host) String() string       { return fmt.Sprintf("host(%q)", h.h.Name) }
 func (h *Host) Type() string         { return "host" }
@@ -132,7 +132,7 @@ func (h *Host) CompareSameType(op syntax.Token, y starlark.Value, _ int) (bool, 
 
 // HostSet is an ordered, de-duplicated set of hosts.
 type HostSet struct {
-	set   inventory.HostSet
+	set   fleet.HostSet
 	hosts []*Host
 }
 
@@ -144,11 +144,11 @@ var (
 	_ starlark.HasAttrs  = (*HostSet)(nil)
 )
 
-// hostCache keeps one Host value per inventory host, so that the same host
+// hostCache keeps one Host value per fleet host, so that the same host
 // is the same value wherever it appears.
-type hostCache map[*inventory.Host]*Host
+type hostCache map[*fleet.Host]*Host
 
-func (c hostCache) get(h *inventory.Host) (*Host, error) {
+func (c hostCache) get(h *fleet.Host) (*Host, error) {
 	if v, ok := c[h]; ok {
 		return v, nil
 	}
@@ -160,7 +160,7 @@ func (c hostCache) get(h *inventory.Host) (*Host, error) {
 	return v, nil
 }
 
-func (r *runtime) hostSet(s inventory.HostSet) (*HostSet, error) {
+func (r *runtime) hostSet(s fleet.HostSet) (*HostSet, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	hs := s.Hosts()
@@ -175,8 +175,8 @@ func (r *runtime) hostSet(s inventory.HostSet) (*HostSet, error) {
 	return out, nil
 }
 
-// Set returns the inventory set.
-func (s *HostSet) Set() inventory.HostSet { return s.set }
+// Set returns the fleet set.
+func (s *HostSet) Set() fleet.HostSet { return s.set }
 
 func (s *HostSet) String() string {
 	names := make([]string, len(s.hosts))
@@ -218,7 +218,7 @@ func (s *HostSet) filter(thr *starlark.Thread, b *starlark.Builtin, args starlar
 	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &fn); err != nil {
 		return nil, err
 	}
-	keep := map[*inventory.Host]bool{}
+	keep := map[*fleet.Host]bool{}
 	for _, h := range s.hosts {
 		v, err := starlark.Call(thr, fn, starlark.Tuple{h}, nil)
 		if err != nil {
@@ -226,7 +226,7 @@ func (s *HostSet) filter(thr *starlark.Thread, b *starlark.Builtin, args starlar
 		}
 		keep[h.h] = bool(v.Truth())
 	}
-	return derive(s.set.Filter(func(h *inventory.Host) bool { return keep[h] }), s), nil
+	return derive(s.set.Filter(func(h *fleet.Host) bool { return keep[h] }), s), nil
 }
 
 func (s *HostSet) Has(y starlark.Value) (bool, error) {
@@ -246,7 +246,7 @@ func (s *HostSet) Binary(op syntax.Token, y starlark.Value, side starlark.Side) 
 	if side == starlark.Right {
 		a, b = o, s
 	}
-	var r inventory.HostSet
+	var r fleet.HostSet
 	switch op {
 	case syntax.PIPE:
 		r = a.set.Union(b.set)
@@ -261,8 +261,8 @@ func (s *HostSet) Binary(op syntax.Token, y starlark.Value, side starlark.Side) 
 }
 
 // derive builds the HostSet of r from the Host values of a and b.
-func derive(r inventory.HostSet, from ...*HostSet) *HostSet {
-	byHost := map[*inventory.Host]*Host{}
+func derive(r fleet.HostSet, from ...*HostSet) *HostSet {
+	byHost := map[*fleet.Host]*Host{}
 	for _, f := range from {
 		for _, h := range f.hosts {
 			byHost[h.h] = h
@@ -370,12 +370,12 @@ func outcome(v starlark.Value, err error) *object {
 	return attrs("outcome", map[string]starlark.Value{"ok": starlark.True, "value": v, "error": starlark.None})
 }
 
-// PerHost is the result of a fan-out: an Outcome per host, in inventory
+// PerHost is the result of a fan-out: an Outcome per host, in fleet
 // order.
 type PerHost struct {
 	fan   sched.Fanout
 	hosts *HostSet
-	outs  map[*inventory.Host]*object
+	outs  map[*fleet.Host]*object
 }
 
 var (
@@ -385,7 +385,7 @@ var (
 )
 
 func newPerHost(f sched.Fanout, hosts *HostSet) *PerHost {
-	p := &PerHost{fan: f, hosts: hosts, outs: map[*inventory.Host]*object{}}
+	p := &PerHost{fan: f, hosts: hosts, outs: map[*fleet.Host]*object{}}
 	for _, o := range f.Outcomes() {
 		v, _ := o.Value.(starlark.Value)
 		var err error
@@ -436,8 +436,8 @@ func (p *PerHost) Attr(name string) (starlark.Value, error) {
 		})
 	}
 	// the hosts whose body returned a Result with changed = True
-	changed := func() inventory.HostSet {
-		return p.fan.OK().Filter(func(h *inventory.Host) bool {
+	changed := func() fleet.HostSet {
+		return p.fan.OK().Filter(func(h *fleet.Host) bool {
 			r, ok := p.outs[h].fields["value"].(*object)
 			return ok && r.typ == resultType && r.fields["changed"] == starlark.True
 		})

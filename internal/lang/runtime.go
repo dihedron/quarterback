@@ -12,7 +12,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/inventory"
+	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/sched"
 	"github.com/dihedron/sidereal/internal/secret"
 )
@@ -38,7 +38,7 @@ type runtime struct {
 	log      *slog.Logger
 	maxSteps uint64
 	sleep    func(context.Context, time.Duration) error
-	inv      *inventory.Inventory
+	inv      *fleet.Fleet
 
 	mu    sync.Mutex
 	hosts hostCache
@@ -47,7 +47,7 @@ type runtime struct {
 
 	resolve func(context.Context, secret.Ref) ([]byte, error)
 	protect func(string)
-	reach   func(context.Context, *inventory.Host, Condition) error
+	reach   func(context.Context, *fleet.Host, Condition) error
 
 	lastEndpoint atomic.Int64
 	endpoints    []*Endpoint // opened ones, under mu
@@ -162,7 +162,7 @@ func taskOf(thr *starlark.Thread) (*sched.Task, context.Context, error) {
 	tk, _ := thr.Local(localTask).(*sched.Task)
 	ctx, _ := thr.Local(localContext).(context.Context)
 	if tk == nil || ctx == nil {
-		return nil, nil, errors.New("only available while the play runs, not when a module loads")
+		return nil, nil, errors.New("only available while the course applys, not when a module loads")
 	}
 	return tk, ctx, nil
 }
