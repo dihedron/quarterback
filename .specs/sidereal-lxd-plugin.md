@@ -76,6 +76,42 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 
 `lxd.object(lx, path = "network-acls", name, body, state)` manages any collection whose objects are created with `POST`, changed with `PATCH` and deleted with `DELETE`, comparing only the fields of `body`. It covers the long tail (network ACLs, forwards, zones, buckets) without an operation for each, at the price of no schema. `lxd.query(lx, path)` is a `GET` of any path.
 
+### 4.4 Fleet source
+
+The plugin is also a fleet source (spec §5): with `fleet: [fleet.star, "plugin:lxd"]` in `sidereal.yaml`, or `-f plugin:lxd`, the instances of a project are hosts of the fleet. The source reads; it never changes an instance. Its settings are under `sources.lxd`:
+
+```yaml
+sources:
+  lxd:
+    socket: /var/snap/lxd/common/lxd/unix.socket   # or url, client_cert, client_key, server_cert
+    project: sidereal-lab
+    select: user.sidereal-lab                      # only the instances where this key is "yes"
+    user: deploy
+    become: sudo
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `socket`, `url`, `client_cert`, `client_key`, `server_cert`, `project`, `timeout` | As the arguments of `lxd.connect` (§3); `client_key` is a secret |
+| `select` | A config key: only the instances where it is `yes` are hosts. Default: every instance of the project |
+| `status` | The statuses of the instances that are hosts. Default `[Running]` |
+| `user`, `become` | Of every host, unless the instance says otherwise (below) |
+| `host_keys` | Read each instance's host keys (below). Default `true` |
+
+Each instance that passes `select` and `status` becomes one host:
+
+| Field of the host | From |
+| --- | --- |
+| `name` | The instance's name |
+| `address` | `user.sidereal.address`, else the instance's first global IPv4 address, as `lxd.instance` gives it (§4.1). An instance with neither fails `List`, naming it: an instance still booting is a fleet that is not ready, not a smaller fleet |
+| `port` | `user.sidereal.port`, else the default |
+| `user`, `become` | `user.sidereal.user` and `user.sidereal.become`, else the settings |
+| `groups` | Those of `user.sidereal.groups` (comma-separated), then the instance's profiles, then its type (`container` or `virtual-machine`) |
+| `vars` | One string per key `user.sidereal.var.<name>`, as `<name>`, which must be an identifier; and `lxd_project`, `lxd_type`, `lxd_architecture`, `lxd_os` and `lxd_release` (from `image.os` and `image.release`) |
+| `host_keys` | The files `/etc/ssh/ssh_host_*_key.pub` of a running instance, read through LXD's file API (through the agent in a virtual machine), at most 16 KiB each. None when `host_keys` is `false`, or when the instance has none, or no agent: the host is then checked against `known_hosts` |
+
+The source declares every group its hosts name, without variables; a group of the same name in `fleet.star` fails the fleet build ("declared twice"), so that it is never unclear where a group comes from. Hosts and groups are sorted by name. A setting or a key with a value that does not parse (a port that is not a number, a name that is not an identifier) fails `List`, naming the instance and the key. No secret travels through `user.sidereal.*`: config keys are readable by anyone with access to LXD, and B-9 keeps passwords in `fleet.star`.
+
 ## 5. Courses (target)
 
 `template.render`, `read` and `zip` stand for what the language offers; check their names when the code is written.
@@ -193,12 +229,15 @@ def main(ctx):
 | The client key, or a secret given to `exec` or `file_put`, leaks | Secrets in `secret_env`, `secret_data` and `client_key` go to the redactor; they never appear in results or events; the key stays in the plugin's memory | `exec` output that transforms a secret is not recognised (spec §9) |
 | A hostile or broken server sends huge or malformed answers | LXD's client decodes the API; the plugin bounds what it reads itself (`exec` output, files) and has fuzz targets for it | The client's own limits |
 | A long operation hangs a run | Every wait has the operation's deadline; on cancel, the plugin cancels the LXD operation (`DELETE /1.0/operations/{id}`) when it can | Some LXD operations cannot be cancelled: they finish after the run |
+| Someone with access to LXD changes an instance's `user.sidereal.*` keys, to send a course to another address or another user | Spec §5: the fleet is frozen and shown by `sidereal fleet show`; host keys read through LXD bind the name to the instance they were read from | Access to LXD is root on the LXD host already (first row) |
+| The source vouches for the wrong host key | Keys are read through LXD's API, never over the network SSH uses; spec §10, a fleet source's keys | Root inside an instance can put any key in its own files: it is that instance's key |
 | A course's instance is built from an image someone replaced | `image` takes a fingerprint as well as an alias; images come from the server the course names, over HTTPS | An alias trusts that server |
 
 ## 7. Tests
 
 - **Unit**: an `httptest` fake of the API answers the plugin's requests, both sync and async, with `ETag`s and errors. Every operation passes the idempotency harness of `pkg/sdk/sdktest` against it.
 - **Fuzz**: whatever the plugin parses itself, such as `exec` output and files read from instances (AGENTS rule 9); LXD's client parses the API.
+- **Fleet source**: the fake of the API gives instances of every kind (no address, a bad port, a key that is not a public key, a stopped VM without agent), and the answers are compared with goldens; `List` passes twice, with the same answer.
 - **Lab** (`make lab-lxd`, needs LXD): a project of its own, `sidereal-plugin-test`, with the tag, created and destroyed by the test; every operation twice, the second changing nothing; `owner` refusing an untagged object; a container and a virtual machine. It never touches another project.
 - **Acceptance**: `test/lab/lab.star` builds the lab of `sidereal-lab.md` and `make lab-vms` passes on it, as on `lab.sh`.
 
@@ -218,8 +257,10 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the course built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
 | 8 | Core: `host_keys` of a host from a fleet source (spec §5, §9 and §10): a field of `Host` in the protocol and of `sdk.FleetHost`; sidereal 0.2.0 | A test plugin's keys are checked strictly in `make lab`; a bad key fails the fleet build, naming the plugin and the host |
+| 9 | The fleet source of §4.4; plugin 0.0.2, whose descriptions and errors say "course", not "play" | `sidereal fleet show -f plugin:lxd` in the plugin's lab test lists its instances with their keys, and a course logs in to them with strict checking and no `known_hosts` |
+| 10 | The sidereal lab takes its fleet from the plugin: `fleet: [plugin:lxd]`, without `fleet.star` and `.state/known_hosts` | A night run of `make lab-vms` passes, as in step 6 |
 
-Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not.
+Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not. Step 9 depends on step 8 (sidereal 0.2.0), and step 10 on step 9 (plugin 0.0.2).
 
 ### Step 6 in detail
 
