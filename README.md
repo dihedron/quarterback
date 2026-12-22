@@ -8,7 +8,11 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.0.2, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.0.3, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+
+New in 0.0.3:
+
+- **`local.write`**: writes text to a file of the project, such as the host keys of machines a play has made, for later runs and tools. It stays inside the project, writes atomically, takes no secrets, and replaces a file that differs only with `overwrite = True`.
 
 New in 0.0.2:
 

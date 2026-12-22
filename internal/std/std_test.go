@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -748,4 +749,62 @@ func TestLocalRead(t *testing.T) {
 		`local.read(src = "cloud/user-data.yaml").out.content`,
 		`local.read(src = "cloud/user-data.yaml").changed`,
 		`kind(local.read, src = "missing")`)
+}
+
+func TestLocalWrite(t *testing.T) {
+	b := newBench(t)
+	root := b.env.Root
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "kept"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.want(`[True, "+++ .state/x", False, "local_file", "mine\n", "local_file", True, "new\n", False, "local_file", True, "local_file", "local_file", "local_file", "local_file", "invalid_argument", "invalid_argument"]`,
+		`local.write(dest = ".state/known_hosts", content = "a key\n", mode = "0600").changed`,
+		`[l for l in local.write(dest = ".state/x", content = "x\n").diff.splitlines() if l.startswith("+++")][0].split("\t")[0]`,
+		`local.write(dest = ".state/known_hosts", content = "a key\n", mode = "0600").changed`,
+		`kind(local.write, dest = "kept", content = "new\n")`,
+		`local.read(src = "kept").out.content`,
+		`kind(local.write, dest = "kept", content = "mine\n", mode = "0600")`,
+		`local.write(dest = "kept", content = "new\n", overwrite = True).changed`,
+		`local.read(src = "kept").out.content`,
+		`local.write(dest = "kept", content = "new\n").changed`,
+		`kind(local.write, dest = ".state", content = "x", overwrite = True)`,
+		`local.write(dest = "sub/../kept", content = "new\n", mode = "0600", overwrite = True).changed`,
+		`kind(local.write, dest = "../escape", content = "x")`,
+		`kind(local.write, dest = "/tmp/escape", content = "x")`,
+		`kind(local.write, dest = "out/escape", content = "x")`,
+		`kind(local.write, dest = "", content = "x")`,
+		`kind(local.write, dest = "f", content = "x", mode = "4755")`,
+		`kind(local.write, dest = "f", content = "x", mode = "rw")`)
+	if err := os.WriteFile(filepath.Join(root, "s"), []byte("hush"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.want(`["local.write.content: want string, got secret"]`,
+		`attempt(local.write, dest = "w", content = secret("file:`+root+`/s")).error.message`)
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		if err := os.Mkdir(filepath.Join(root, "ro"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		b.want(`["local_file"]`, `kind(local.write, dest = "ro/f", content = "x")`)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("written outside the project: %v", entries)
+	}
+	fi, err := os.Stat(filepath.Join(root, ".state", "known_hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	di, err := os.Stat(filepath.Join(root, ".state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && (fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700) {
+		t.Errorf("modes %v and %v, want 0600 and 0700", fi.Mode().Perm(), di.Mode().Perm())
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, ".state", ".*.sidereal-*")); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
+	}
 }
