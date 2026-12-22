@@ -3,6 +3,8 @@ package std
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -24,6 +26,7 @@ type getIn struct {
 	Headers map[string]string     `sidereal:"headers"`
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
+	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
 }
 
 type requestIn struct {
@@ -33,6 +36,7 @@ type requestIn struct {
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	Body    []byte                `sidereal:"body"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
+	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
 }
 
 type responseOut struct {
@@ -41,9 +45,9 @@ type responseOut struct {
 	Body    string            `sidereal:"body" doc:"as text; bytes that are not UTF-8 are replaced"`
 }
 
-func httpOps() []sdk.Operation {
+func httpOps(e Env) []sdk.Operation {
 	get := func(ctx sdk.Ctx, in getIn) (responseOut, error) {
-		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK})
+		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK, CA: e.ca(in.CA)})
 	}
 	return []sdk.Operation{
 		sdk.LocalOp[getIn, responseOut]{
@@ -57,9 +61,20 @@ func httpOps() []sdk.Operation {
 		},
 		sdk.LocalOp[requestIn, responseOut]{
 			Name: "request", Doc: "Send a request from the controller; it always counts as a change",
-			Apply: func(ctx sdk.Ctx, in requestIn, _ sdk.Plan[responseOut]) (responseOut, error) { return request(ctx, in) },
+			Apply: func(ctx sdk.Ctx, in requestIn, _ sdk.Plan[responseOut]) (responseOut, error) {
+				in.CA = e.ca(in.CA)
+				return request(ctx, in)
+			},
 		},
 	}
+}
+
+// ca is the path of a file of the project, or empty.
+func (e Env) ca(path string) string {
+	if path == "" {
+		return ""
+	}
+	return e.local(path)
 }
 
 func checkURL(raw string) error {
@@ -86,6 +101,19 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 		r.Header.Set(k, string(v))
 	}
 	client := &http.Client{CheckRedirect: checkRedirect(in.Secrets)}
+	if in.CA != "" {
+		b, err := readLocal(in.CA)
+		if err != nil {
+			return nil, err
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(b) {
+			return nil, invalid("ca: no PEM certificate in %s", in.CA)
+		}
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		client.Transport = t
+	}
 	resp, err := client.Do(r) //nolint:bodyclose // the caller does
 	if err != nil {
 		return nil, sdk.Errorf("http", "%v", err)
