@@ -259,7 +259,7 @@ func templateRender(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	data := map[string]any{}
 	for _, kv := range kwargs {
 		k := string(kv[0].(starlark.String))
-		v, err := FromStarlark(kv[1], RefuseSecrets)
+		v, err := FromStarlark(kv[1], HoldSecrets)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", b.Name(), k, err)
 		}
@@ -269,11 +269,57 @@ func templateRender(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
-	out := &capped{max: MaxTemplateSize}
-	if err := t.Execute(out, data); err != nil {
+	// with secrets, the result is a secret, rendered when it is used; this
+	// rendering, with the secrets masked, reports a broken template here
+	masked, held := withSecrets(data, func(*Secret) (any, error) { return "<secret>", nil })
+	out, err := execute(t, masked.(map[string]any))
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
-	return starlark.String(out.String()), nil
+	if held {
+		return &Secret{ref: secret.Ref{Backend: "template", Location: "template.render"}, tmpl: &secretTemplate{t: t, data: data}}, nil
+	}
+	return starlark.String(out), nil
+}
+
+func execute(t *template.Template, data map[string]any) (string, error) {
+	out := &capped{max: MaxTemplateSize}
+	if err := t.Execute(out, data); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+// withSecrets copies plain data with each *Secret replaced by what f gives,
+// and says whether there was one. An error of f stops it, as the value.
+func withSecrets(v any, f func(*Secret) (any, error)) (any, bool) {
+	switch x := v.(type) {
+	case *Secret:
+		r, err := f(x)
+		if err != nil {
+			return err, true
+		}
+		return r, true
+	case []any:
+		out, held := make([]any, len(x)), false
+		for i, e := range x {
+			var h bool
+			if out[i], h = withSecrets(e, f); h {
+				held = true
+			}
+		}
+		return out, held
+	case map[string]any:
+		out, held := make(map[string]any, len(x)), false
+		for k, e := range x {
+			var h bool
+			if out[k], h = withSecrets(e, f); h {
+				held = true
+			}
+		}
+		return out, held
+	}
+	return v, false
 }
 
 // builtinAttempt is attempt(fn, *args, **kwargs): runs fn and returns an
@@ -667,10 +713,21 @@ func builtinJoin(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 // groups=, vars=): a host made by the program (spec §5). It is not added
 // to ctx.fleet.
 func builtinRuntimeHost(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	spec, err := hostSpec(b.Name(), args, kwargs)
+	// jump may be a Host value too, such as another host made at run time
+	var through *fleet.Host
+	rest := make([]starlark.Tuple, 0, len(kwargs))
+	for _, kv := range kwargs {
+		if h, ok := kv[1].(*Host); ok && kv[0] == starlark.String("jump") {
+			through = h.h
+			continue
+		}
+		rest = append(rest, kv)
+	}
+	spec, err := hostSpec(b.Name(), args, rest)
 	if err != nil {
 		return nil, err
 	}
+	spec.JumpHost = through
 	if _, _, err := taskOf(thr); err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
@@ -704,7 +761,7 @@ func (a *access) Access() (fleet.Access, error) {
 		if f.from == nil {
 			continue
 		}
-		if f.from.value != nil {
+		if f.from.value != nil || f.from.tmpl != nil {
 			// shortcut: references only, until an operation that returns a login password needs more
 			return out, fmt.Errorf("%s: want secret(...), not a secret that an operation returned", f.name)
 		}

@@ -56,6 +56,9 @@ type runtime struct {
 // reveal returns the value of a secret, registered with the redactor first.
 func (r *runtime) reveal(ctx context.Context, s *Secret) ([]byte, error) {
 	v := s.value
+	if s.tmpl != nil {
+		return r.render(ctx, s.tmpl)
+	}
 	if v == nil {
 		if r.resolve == nil {
 			return nil, fmt.Errorf("secret %s: no secret store", s.ref)
@@ -67,6 +70,28 @@ func (r *runtime) reveal(ctx context.Context, s *Secret) ([]byte, error) {
 	}
 	r.hide(v)
 	return v, nil
+}
+
+// render renders a template whose data holds secrets, each revealed (and so
+// registered with the redactor) first; the result is registered too.
+func (r *runtime) render(ctx context.Context, st *secretTemplate) ([]byte, error) {
+	var failed error
+	data, _ := withSecrets(st.data, func(s *Secret) (any, error) {
+		v, err := r.reveal(ctx, s)
+		if err != nil && failed == nil {
+			failed = err
+		}
+		return string(v), err
+	})
+	if failed != nil {
+		return nil, failed
+	}
+	out, err := execute(st.t, data.(map[string]any))
+	if err != nil {
+		return nil, fmt.Errorf("template.render: %w", err)
+	}
+	r.hide([]byte(out))
+	return []byte(out), nil
 }
 
 func (r *runtime) hide(v []byte) {

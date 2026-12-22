@@ -191,6 +191,15 @@ A `Secret` is resolved by the engine at the moment it is sent to a plugin field 
 
 A secret reference names its backend: `env:` and `file:` are built in; `vault:` (Vault and OpenBao, KV and dynamic secrets) and `sops:` (SOPS-encrypted files in the project) are first-party plugins implementing a `SecretSource` gRPC service. Whatever the backend, the engine performs the resolution and registers the value with the redactor; operation plugins only ever receive resolved values in fields typed `secret`.
 
+`template.render` takes secrets among its data. Then its result is a secret too: the text is rendered only when an operation needs the value, with the secrets resolved, and the result is registered with the redactor before it is used. It goes where a secret goes, such as `secret_data` of `file.content`:
+
+```python
+conf = template.render(PATRONI_YML, name = h.name, password = secret("file:.state/passwords/postgres"))
+file.content(h, path = "/etc/patroni/veho.yml", secret_data = conf, mode = "0600")
+```
+
+Without secrets, `template.render` returns a string, as before. A secret cannot become a string: there is no way back from the result to plain text.
+
 ## 5. Fleet
 
 The fleet is an immutable value built before `main` runs and passed in as `ctx.fleet`. Programs select from it explicitly; nothing runs against "all hosts" unless the program says so.
@@ -264,6 +273,13 @@ new = host("web-03", address = ipv4, user = "debian", host_key = key)
 ```
 
 `host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the fleet as well as at runtime, never of `group()`: a key belongs to one host. `sidereal fleet show` prints the SHA256 fingerprints.
+
+`jump` of a runtime `host()` names a host of the fleet, or is a `Host` value, such as another host made at runtime: a lab VM made by the course, then the containers inside it, reached through it.
+
+```python
+vm = host("lxd", address = "10.254.0.20", user = "deploy", host_key = vm_key)
+db = host("db-a", address = "10.60.1.10", user = "deploy", host_key = db_key, jump = vm)
+```
 
 A fleet source may supply a host's keys too: `host_keys` of a host in its answer to `List` (section 9), in the same format, under the same rules and the same limit on their number. They are checked when the fleet is built: a line that is not a key fails the build, naming the plugin and the host. A source supplies them only when it reads them through a channel other than the network SSH uses, such as a hypervisor's API; a source that has no such channel leaves them empty, and the host is checked against `known_hosts`.
 

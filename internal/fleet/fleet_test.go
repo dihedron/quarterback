@@ -241,6 +241,12 @@ func TestAccess(t *testing.T) {
 	if h, err := inv.NewHost(Spec{Name: "new", Access: Access{Jump: "web"}}); err != nil || h.Jump != web {
 		t.Errorf("%+v, %v", h, err)
 	}
+	if h, err := inv.NewHost(Spec{Name: "inner", JumpHost: web}); err != nil || h.Jump != web {
+		t.Errorf("a jump host value: %v %v", h, err)
+	}
+	if err := NewBuilder().AddHost(Spec{Name: "x", JumpHost: web}); err == nil {
+		t.Error("a jump host value in the fleet")
+	}
 	if _, err := inv.NewHost(Spec{Name: "new", Access: Access{Jump: "gone"}}); err == nil {
 		t.Error("an unknown jump host")
 	}

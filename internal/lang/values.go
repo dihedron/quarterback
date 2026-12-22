@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"sort"
 	"strings"
+	"text/template"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
@@ -22,7 +23,15 @@ import (
 // names the output field, and the program can only pass it on.
 type Secret struct {
 	ref   secret.Ref
-	value []byte // set for a secret an operation returned
+	value []byte          // set for a secret an operation returned
+	tmpl  *secretTemplate // set for one template.render returned
+}
+
+// secretTemplate is a template whose data holds secrets: it is rendered when
+// an operation needs the value (spec §4, Secrets).
+type secretTemplate struct {
+	t    *template.Template
+	data map[string]any // plain data, and *Secret where secrets go
 }
 
 var _ starlark.Comparable = (*Secret)(nil)
@@ -88,7 +97,7 @@ func (h *Host) Hash() (uint32, error) {
 }
 
 func (h *Host) AttrNames() []string {
-	return []string{"address", "become", "groups", "name", "port", "runtime", "transport", "user", "vars"}
+	return []string{"address", "become", "groups", "jump", "name", "port", "runtime", "transport", "user", "vars"}
 }
 
 func (h *Host) Attr(name string) (starlark.Value, error) {
@@ -111,6 +120,11 @@ func (h *Host) Attr(name string) (starlark.Value, error) {
 		return t, nil
 	case "vars":
 		return h.vars, nil
+	case "jump":
+		if h.h.Jump == nil {
+			return starlark.String(""), nil
+		}
+		return starlark.String(h.h.Jump.Name), nil
 	case "runtime":
 		return starlark.Bool(h.h.Runtime), nil
 	case "transport":

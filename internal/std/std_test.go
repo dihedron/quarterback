@@ -252,6 +252,21 @@ func TestSecretContent(t *testing.T) {
 	}
 	b.twice(`file.content(h, path = "W/s", secret_data = secret("file:` + b.env.Root + `/s"), mode = "0600")`)
 	b.has("s", "hush")
+	// a template with a secret among its data is a secret (spec §4)
+	conf := `template.render("user: {{.user}}\npassword: {{.pw}}\n", user = "app", pw = secret("file:` + b.env.Root + `/s"))`
+	b.twice(`file.content(h, path = "W/conf", secret_data = ` + conf + `, mode = "0600")`)
+	b.has("conf", "user: app\npassword: hush\n")
+	b.want(`["secret", "string"]`, `type(`+conf+`)`, `type(template.render("{{.a}}", a = 1))`)
+	for expr, want := range map[string]string{
+		`template.render("{{.nope}}", pw = secret("env:X"))`: `map has no entry for key "nope"`,
+		conf + ` + "x"`: "unknown binary op",
+		`file.content(h, path = "W/x", data = ` + conf + `)`: "want string, got secret",
+		`host("x", password = ` + conf + `)`:                 "want secret(...)",
+	} {
+		if _, err := b.course(sdktest.Shell{}, strings.ReplaceAll(expr, "W/", b.work+"/")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", expr, err)
+		}
+	}
 }
 
 func TestFileCopyAndFetch(t *testing.T) {

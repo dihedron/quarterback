@@ -47,6 +47,9 @@ type Spec struct {
 	// HostKeysFrom says who supplied HostKeys, such as "plugin lxd";
 	// empty for host_key of host().
 	HostKeysFrom string
+	// JumpHost, for NewHost only, is the host to connect through, instead
+	// of Jump: a host made at run time, which has no name in the fleet.
+	JumpHost *Host
 	Access
 }
 
@@ -124,6 +127,9 @@ func (b *Builder) AddGroup(name string, vars map[string]any, access Access) erro
 // AddHost declares a host. Its groups may be declared before or after it;
 // Build checks that they all exist.
 func (b *Builder) AddHost(s Spec) error {
+	if s.JumpHost != nil {
+		return fmt.Errorf("fleet: host %s: a jump host value is for hosts made at run time", s.Name)
+	}
 	if err := check(s); err != nil {
 		return err
 	}
@@ -359,9 +365,11 @@ func (inv *Fleet) NewHost(s Spec) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fleet: host %s: %w", s.Name, err)
 	}
-	jump := inv.byName[s.Jump]
-	if s.Jump != "" && jump == nil {
-		return nil, fmt.Errorf("fleet: host %s: unknown jump host %q", s.Name, s.Jump)
+	jump := s.JumpHost
+	if jump == nil {
+		if jump = inv.byName[s.Jump]; s.Jump != "" && jump == nil {
+			return nil, fmt.Errorf("fleet: host %s: unknown jump host %q", s.Name, s.Jump)
+		}
 	}
 	h := &Host{Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
 		Jump: jump, Password: s.Password, BecomePassword: s.BecomePassword, HostKeys: slices.Clone(s.HostKeys),

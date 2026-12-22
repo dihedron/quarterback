@@ -247,7 +247,7 @@ func TestRefused(t *testing.T) {
 		`cloud.connect(url = "u", password = "plain")`:                 "cloud.connect.password: want secret, got string",
 		`cloud.connect(url = "u", password = secret("env:PW")) == ep`:  "endpoints cannot be compared",
 		`[demo.keep(h, _become = True), demo.reuse(h)]`:                "invalid handle",
-		`host("z", vars = {"k": demo.keypair().out.private})`:          "a secret made by an operation cannot be kept here",
+		`host("z", vars = {"k": demo.keypair().out.private})`:          "a secret made by an operation or a template cannot be kept here",
 		`demo.content(host("z"), path = "/x", _check = False).out.nop`: "no .nop",
 	} {
 		_, _, err := run(t, &files{m: map[string]string{}}, "def main(ctx):\n    h = ctx.fleet.host(\"a\")\n    ep = cloud.connect(url = \"v\", password = secret(\"env:PW\"))\n    return "+src+"\n")
