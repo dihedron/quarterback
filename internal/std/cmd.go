@@ -40,10 +40,12 @@ type queryIn struct {
 }
 
 type ensureIn struct {
-	Check  string   `sidereal:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
-	Script string   `sidereal:"script" doc:"the script that makes the change; check must succeed after it"`
-	Src    string   `sidereal:"src" doc:"a file of the project that defines both, as the functions check and apply"`
-	Args   []string `sidereal:"args" doc:"the arguments of both"`
+	Check     string                `sidereal:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
+	Script    string                `sidereal:"script" doc:"the script that makes the change; check must succeed after it"`
+	Src       string                `sidereal:"src" doc:"a file of the project that defines both, as the functions check and apply"`
+	Args      []string              `sidereal:"args" doc:"the arguments of both"`
+	Env       map[string]string     `sidereal:"env" doc:"environment variables of both"`
+	SecretEnv map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables of both that are secrets"`
 }
 
 type rawIn struct {
@@ -117,7 +119,7 @@ func (e Env) ensure(ctx sdk.Ctx, h sdk.Host, in ensureIn) (p sdk.Plan[none], _ f
 		return p, nil, invalid("want check and script, or src")
 	}
 	for _, s := range []*sdk.Script{&look, &change} {
-		s.Text, s.Args = text("cmd_sh")+s.Text, append([]string{""}, in.Args...)
+		s.Text, s.Args, s.Env = text("cmd_sh")+s.Text, append([]string{""}, in.Args...), environment(in.Env, in.SecretEnv)
 	}
 
 	o, err := h.Exec(ctx, look)
