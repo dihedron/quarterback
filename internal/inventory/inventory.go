@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dihedron/sidereal/internal/secret"
+	"golang.org/x/crypto/ssh"
 )
 
 // DefaultPort is the SSH port of a host that names none.
@@ -40,6 +41,9 @@ type Spec struct {
 	Become  string // privilege escalation: "", "sudo" or "doas"
 	Groups  []string
 	Vars    map[string]any
+	// HostKeys, when set, are the only keys the host may present (spec §5):
+	// known_hosts is not used for it.
+	HostKeys []ssh.PublicKey
 	Access
 }
 
@@ -57,6 +61,8 @@ type Host struct {
 	// Password and BecomePassword are zero when there is none.
 	Password       secret.Ref
 	BecomePassword secret.Ref
+	// HostKeys, when set, replace known_hosts for this host.
+	HostKeys []ssh.PublicKey
 	// Runtime is true for a host made by the program (spec §5), not loaded
 	// from the inventory.
 	Runtime bool
@@ -166,7 +172,7 @@ func (b *Builder) Build() (*Inventory, error) {
 	for _, s := range b.hosts {
 		h := &Host{
 			Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
-			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, origins: map[string]string{}, ord: ord,
+			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, HostKeys: slices.Clone(s.HostKeys), origins: map[string]string{}, ord: ord,
 		}
 		if h.Address == "" {
 			h.Address = h.Name
@@ -353,7 +359,7 @@ func (inv *Inventory) NewHost(s Spec) (*Host, error) {
 		return nil, fmt.Errorf("inventory: host %s: unknown jump host %q", s.Name, s.Jump)
 	}
 	h := &Host{Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
-		Jump: jump, Password: s.Password, BecomePassword: s.BecomePassword,
+		Jump: jump, Password: s.Password, BecomePassword: s.BecomePassword, HostKeys: slices.Clone(s.HostKeys),
 		Groups: slices.Clone(s.Groups), Vars: v, Runtime: true, origins: map[string]string{}, ord: inv.next.Add(1)}
 	if h.Address == "" {
 		h.Address = h.Name
@@ -465,10 +471,12 @@ type HostView struct {
 	Become  string `json:"become,omitempty"`
 	Jump    string `json:"jump,omitempty"`
 	// references, never values
-	Password       string         `json:"password,omitempty"`
-	BecomePassword string         `json:"become_password,omitempty"`
-	Groups         []string       `json:"groups"`
-	Vars           map[string]Var `json:"vars"`
+	Password       string `json:"password,omitempty"`
+	BecomePassword string `json:"become_password,omitempty"`
+	// SHA256 fingerprints of host_key
+	HostKeys []string       `json:"host_keys,omitempty"`
+	Groups   []string       `json:"groups"`
+	Vars     map[string]Var `json:"vars"`
 }
 
 // Describe returns the hosts within the limit, in inventory order, with
@@ -486,6 +494,9 @@ func (inv *Inventory) Describe() []HostView {
 		}
 		if h.BecomePassword != (secret.Ref{}) {
 			v.BecomePassword = h.BecomePassword.String()
+		}
+		for _, k := range h.HostKeys {
+			v.HostKeys = append(v.HostKeys, ssh.FingerprintSHA256(k))
 		}
 		for k, val := range h.Vars {
 			v.Vars[k] = Var{Value: val, Origin: h.Origin(k)}

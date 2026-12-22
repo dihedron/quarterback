@@ -262,18 +262,24 @@ func (p *Pool) dial(ctx context.Context, h *inventory.Host) (*ssh.Client, error)
 		}
 		return nil, err
 	}
-	p.keysMu.Lock()
-	algorithms := p.keys.algorithms(addr)
-	p.keysMu.Unlock()
 	var keyErr error
-	cfg := &ssh.ClientConfig{
-		User: login, Auth: auth, HostKeyAlgorithms: algorithms, ClientVersion: "SSH-2.0-sidereal",
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	cfg := &ssh.ClientConfig{User: login, Auth: auth, ClientVersion: "SSH-2.0-sidereal"}
+	if len(h.HostKeys) > 0 {
+		cfg.HostKeyAlgorithms = pinnedAlgorithms(h.HostKeys)
+		cfg.HostKeyCallback = func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			keyErr = verifyPinned(h.HostKeys, addr, key)
+			return keyErr
+		}
+	} else {
+		p.keysMu.Lock()
+		cfg.HostKeyAlgorithms = p.keys.algorithms(addr)
+		p.keysMu.Unlock()
+		cfg.HostKeyCallback = func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			p.keysMu.Lock()
 			defer p.keysMu.Unlock()
 			keyErr = p.keys.verify(h.Name, addr, key)
 			return keyErr
-		},
+		}
 	}
 	// the handshake knows no context: closing the connection ends it
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })

@@ -720,12 +720,22 @@ func hostSpec(fname string, args starlark.Tuple, kwargs []starlark.Tuple) (inven
 		groups *starlark.List
 		vars   *starlark.Dict
 		access access
+		keys   starlark.Value = starlark.None
 	)
 	if err := starlark.UnpackArgs(fname, args, kwargs, append([]any{"name", &s.Name, "address?", &s.Address, "port?", &s.Port,
-		"user?", &s.User, "become?", &s.Become, "groups?", &groups, "vars?", &vars}, access.args()...)...); err != nil {
+		"user?", &s.User, "become?", &s.Become, "groups?", &groups, "vars?", &vars, "host_key?", &keys}, access.args()...)...); err != nil {
 		return s, err
 	}
 	var err error
+	if keys != starlark.None {
+		text, ok := keys.(starlark.String)
+		if !ok {
+			return s, fmt.Errorf("%s: host %s: host_key: want a string, got %s", fname, s.Name, keys.Type())
+		}
+		if s.HostKeys, err = inventory.ParseHostKeys(string(text)); err != nil {
+			return s, fmt.Errorf("%s: host %s: %w", fname, s.Name, err)
+		}
+	}
 	if s.Access, err = access.Access(); err != nil {
 		return s, fmt.Errorf("%s: %w", fname, err)
 	}

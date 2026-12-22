@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -161,6 +162,35 @@ func (k *hostKeys) verify(host, addr string, key ssh.PublicKey) error {
 		return &hostKeyError{fmt.Sprintf("the host key %s of %s is unknown: add it to %s, or accept it with --accept-new-hostkeys", print, addr, k.files[0])}
 	}
 	return k.accept(host, addr, key)
+}
+
+// pinnedAlgorithms are the host key algorithms of the keys a host_key gives:
+// the server may show no other.
+func pinnedAlgorithms(keys []ssh.PublicKey) []string {
+	var out []string
+	for _, k := range keys {
+		algos := []string{k.Type()}
+		if k.Type() == ssh.KeyAlgoRSA {
+			algos = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256} // never SHA-1
+		}
+		for _, a := range algos {
+			if !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// verifyPinned checks the key of a host that has a host_key; known_hosts
+// plays no part.
+func verifyPinned(keys []ssh.PublicKey, addr string, key ssh.PublicKey) error {
+	for _, k := range keys {
+		if bytes.Equal(k.Marshal(), key.Marshal()) {
+			return nil
+		}
+	}
+	return &hostKeyError{fmt.Sprintf("the host key %s of %s is not one of its host_key: the key given is stale, or someone is between you and it", ssh.FingerprintSHA256(key), addr)}
 }
 
 // accept records a new key in the first file and says so.
