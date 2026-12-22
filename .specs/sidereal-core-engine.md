@@ -203,7 +203,7 @@ A fleet is assembled from one or more sources listed on the command line or in `
 | --- | --- | --- |
 | Static | `fleet.star` | Starlark with only the `host()`, `group()` and `secret()` builtins; no operations, no `load("@op//...")` |
 | Static (interop) | `inventory.yaml` / INI | Read-only import of Ansible-style inventories to ease migration |
-| Dynamic | Fleet plugin | A plugin implementing the `Fleet` gRPC service, e.g. OpenStack, Proxmox, LXD, a CMDB; called once per run, result frozen |
+| Dynamic | Fleet plugin | A plugin implementing the `FleetSource` gRPC service, e.g. OpenStack, Proxmox, LXD, a CMDB; called once per run, result frozen. It may supply host keys (below) |
 
 Example static fleet:
 
@@ -264,6 +264,8 @@ new = host("web-03", address = ipv4, user = "debian", host_key = key)
 ```
 
 `host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the fleet as well as at runtime, never of `group()`: a key belongs to one host. `sidereal fleet show` prints the SHA256 fingerprints.
+
+A fleet source may supply a host's keys too: `host_keys` of a host in its answer to `List` (section 9), in the same format, under the same rules and the same limit on their number. They are checked when the fleet is built: a line that is not a key fails the build, naming the plugin and the host. A source supplies them only when it reads them through a channel other than the network SSH uses, such as a hypervisor's API; a source that has no such channel leaves them empty, and the host is checked against `known_hosts`.
 
 ## 6. Operations
 
@@ -502,7 +504,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 | Service | Implemented by | RPCs |
 | --- | --- | --- |
 | `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, Connect, Disconnect, `Shutdown` |
-| `FleetSource` | Plugin (optional) | `List(config) → hosts, groups` |
+| `FleetSource` | Plugin (optional) | `List(config) → hosts, groups`; a host may carry its keys (section 5) |
 | `Executor` | Engine, exposed to the plugin through the `go-plugin` `GRPCBroker` | `Exec`, `Put`, `Get`, `Features` |
 | `Events` | Engine, via broker | `Emit(progress / log / warning)` |
 
@@ -609,7 +611,7 @@ The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptle
 - Go `golang.org/x/crypto/ssh`, no dependency on a local OpenSSH client.
 - Authentication: key files with the OpenSSH certificates next to them (`FILE-cert.pub`), then ssh-agent. A key with a passphrase goes through the agent. Passwords only as `password = secret(...)` in the fleet, never on the command line.
 - Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag, every accepted key is recorded in the first `known_hosts` file and is a warning event; a key that differs from the known one is never accepted.
-- A host with `host_key` (section 5) is checked against those keys only: the client offers only their algorithms, `known_hosts` is neither read nor written for it, and `--accept-new-hostkeys` does not apply to it. Any other key fails the connection with `kind = "unreachable"`, naming the host and the fingerprint it presented. A jump host is checked by its own `host_key`, or else by `known_hosts`.
+- A host with `host_key` (section 5), given to `host()` or supplied by a fleet source, is checked against those keys only: the client offers only their algorithms, `known_hosts` is neither read nor written for it, and `--accept-new-hostkeys` does not apply to it. Any other key fails the connection with `kind = "unreachable"`, naming the host and the fingerprint it presented. A jump host is checked by its own `host_key`, or else by `known_hosts`.
 - Jump hosts: `jump = "HOST"` on a host or a group of the fleet; the jump host may have one of its own. A group's jump host is itself reached directly. No scriptlet runs on a jump host and no lease is taken there.
 - One TCP connection per host, multiplexed into SSH channels; the per-host channel cap is 8, to stay under the common `MaxSessions 10`. A connection lost between two operations is opened again; one lost during an operation fails it with `kind = "unreachable"`, because its effect is not known.
 - A cancelled operation, or one past its deadline, gets SIGTERM and loses its channel. What it started as another user may outlive it.
@@ -692,6 +694,7 @@ Before its first operation on a host, a run takes a lease there, so that two con
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
 | A course writes outside its project, such as `~/.ssh/authorized_keys`, or replaces a file of it by mistake | `local.write` resolves `dest` inside the project's directory (Go's `os.Root`): absolute paths, `..` and symbolic links that lead out are refused; values typed `secret` are refused; an existing, different file is replaced only with `overwrite = True` | A course that says `overwrite = True` can replace any file of its own project, its programs included |
 | A course supplies the wrong key for a host it made | `host_key` replaces `known_hosts` for that host only, and only for the run; the key is read where the course says, typically through the hypervisor | The key is as trustworthy as the channel it was read from: one read over the same network as the session proves nothing |
+| A fleet source supplies the wrong key for a host | The keys replace `known_hosts` for that host only, and only for the run; the plugin is pinned by hash in `sidereal.lock`; `sidereal fleet show` prints the fingerprints and where they came from | A plugin that supplies keys vouches for its hosts: it can point a host's name at a machine of its choice. The keys are as trustworthy as the channel the plugin read them through |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
 | Other users of the target read arguments or passwords | Everything goes through standard input, nothing through argv or files | The `environ` of a process is readable by its own user and root |
