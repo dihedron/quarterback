@@ -10,7 +10,15 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.1.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.2.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+
+New in 0.2.0:
+
+- **Host keys from fleet sources** (spec §5): a fleet plugin may supply each host's public keys, read through a channel other than SSH's, such as a hypervisor's API. They replace `known_hosts` for that host, as `host_key` of `host()` does, so its first connection is checked strictly too; `fleet show` says which plugin supplied them.
+
+Before upgrading:
+
+- Nothing to change: the field is new in the protocol (`host_keys` of `Host`, `sdk.FleetHost.HostKeys`), and fleet plugins built against 0.1.0 keep working without it.
 
 New in 0.1.0:
 
