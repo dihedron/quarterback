@@ -210,10 +210,17 @@ func (s *Set) List(ctx context.Context, b *fleet.Builder, name string) error {
 		if err != nil {
 			return fmt.Errorf("host %s: %w", h.GetName(), err)
 		}
-		if err := b.AddHost(fleet.Spec{
+		s := fleet.Spec{
 			Name: h.GetName(), Address: h.GetAddress(), Port: int(h.GetPort()), User: h.GetUser(),
 			Become: h.GetBecome(), Groups: h.GetGroups(), Vars: vars,
-		}); err != nil {
+		}
+		if h.GetHostKeys() != "" {
+			if s.HostKeys, err = fleet.ParseHostKeys(h.GetHostKeys()); err != nil {
+				return fmt.Errorf("plugin %s: host %s: %w", name, h.GetName(), err)
+			}
+			s.HostKeysFrom = "plugin " + name
+		}
+		if err := b.AddHost(s); err != nil {
 			return err
 		}
 	}

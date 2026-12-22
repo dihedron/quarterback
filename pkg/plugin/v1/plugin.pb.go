@@ -1676,14 +1676,17 @@ func (x *Group) GetVars() *Map {
 }
 
 type Host struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Address       string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
-	Port          int32                  `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"` // 0: the default
-	User          string                 `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
-	Become        string                 `protobuf:"bytes,5,opt,name=become,proto3" json:"become,omitempty"`
-	Groups        []string               `protobuf:"bytes,6,rep,name=groups,proto3" json:"groups,omitempty"`
-	Vars          *Map                   `protobuf:"bytes,7,opt,name=vars,proto3" json:"vars,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Address string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	Port    int32                  `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"` // 0: the default
+	User    string                 `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
+	Become  string                 `protobuf:"bytes,5,opt,name=become,proto3" json:"become,omitempty"`
+	Groups  []string               `protobuf:"bytes,6,rep,name=groups,proto3" json:"groups,omitempty"`
+	Vars    *Map                   `protobuf:"bytes,7,opt,name=vars,proto3" json:"vars,omitempty"`
+	// host_keys are public keys in the format of authorized_keys, one per
+	// line, read through a channel other than SSH's (spec §5); empty: none.
+	HostKeys      string `protobuf:"bytes,8,opt,name=host_keys,json=hostKeys,proto3" json:"host_keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1765,6 +1768,13 @@ func (x *Host) GetVars() *Map {
 		return x.Vars
 	}
 	return nil
+}
+
+func (x *Host) GetHostKeys() string {
+	if x != nil {
+		return x.HostKeys
+	}
+	return ""
 }
 
 type ExecRequest struct {
@@ -2613,7 +2623,7 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x05hosts\x18\x02 \x03(\v2\x18.sidereal.plugin.v1.HostR\x05hosts\"H\n" +
 	"\x05Group\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12+\n" +
-	"\x04vars\x18\x02 \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\"\xb9\x01\n" +
+	"\x04vars\x18\x02 \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\"\xd6\x01\n" +
 	"\x04Host\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
@@ -2621,7 +2631,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x04user\x18\x04 \x01(\tR\x04user\x12\x16\n" +
 	"\x06become\x18\x05 \x01(\tR\x06become\x12\x16\n" +
 	"\x06groups\x18\x06 \x03(\tR\x06groups\x12+\n" +
-	"\x04vars\x18\a \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\"\xa8\x02\n" +
+	"\x04vars\x18\a \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\x12\x1b\n" +
+	"\thost_keys\x18\b \x01(\tR\bhostKeys\"\xa8\x02\n" +
 	"\vExecRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
