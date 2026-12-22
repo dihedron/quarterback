@@ -172,6 +172,11 @@ func TestCmd(t *testing.T) {
 func TestCmdEnsure(t *testing.T) {
 	b := newBench(t)
 	b.twice(`cmd.ensure(h, check = "test -e $1", script = "touch $1", args = ["W/made"])`)
+	if err := os.WriteFile(filepath.Join(b.env.Root, "pw"), []byte("hush\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.twice(`cmd.ensure(h, check = "test \"$(cat $1 2>/dev/null)\" = \"$A:$P\"", script = "printf %s \"$A:$P\" > $1", args = ["W/env"], env = {"A": "a"}, secret_env = {"P": secret("file:` + b.env.Root + `/pw")})`)
+	b.has("env", "a:hush")
 	b.want(`[(False, "x\n"), "exit_code", ("exit_code", "check, after the script: exit code 1"), "exit_code"]`,
 		`(lambda r: (r.changed, r.out.stdout))(cmd.query(h, script = "echo $1", args = ["x"]))`,
 		`kind(cmd.query, h, script = "false")`,
