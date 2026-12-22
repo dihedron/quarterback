@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "name": "lxd",
+      "version": "0.0.1",
+      "sha256": {
+        "linux_amd64": "1f1a41a7af6351454190c6bd4555f304e6ad5bbf2d6460d8bae79c8f5d8caf63"
+      }
+    }
+  ]
+}

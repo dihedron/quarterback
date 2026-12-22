@@ -1,0 +1,27 @@
+#cloud-config
+ssh_pwauth: false
+package_update: true
+{{- if .mirror}}
+bootcmd: ['echo "Server = https://fastly.mirror.pkgbuild.com/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist']
+{{- end}}
+packages: [{{.packages}}]
+users:
+  - name: deploy
+    shell: /bin/sh
+    lock_passwd: false
+    passwd: "*"
+    ssh_authorized_keys: ["{{.key}}"]
+runcmd:
+  - |
+    if command -v doas; then echo 'permit nopass deploy' >/etc/doas.conf; fi
+    if command -v sudo; then
+      mkdir -p /etc/sudoers.d
+      echo 'deploy ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/deploy
+      chmod 440 /etc/sudoers.d/deploy
+    fi
+    if command -v systemctl; then
+      systemctl enable --now ssh || systemctl enable --now sshd
+    else
+      rc-update add sshd default
+      rc-service sshd restart
+    fi
