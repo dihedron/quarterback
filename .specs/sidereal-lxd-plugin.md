@@ -217,6 +217,7 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 5b | Core: `local.write`, a file of the project written by a course (spec §6 and §10); sidereal 0.0.3 | A course writes `.state/known_hosts`; `dest` outside the project is refused, and so is a different file already there without `overwrite = True` |
 | 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the course built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
+| 8 | Core: `host_keys` of a host from a fleet source (spec §5, §9 and §10): a field of `Host` in the protocol and of `sdk.FleetHost`; sidereal 0.2.0 | A test plugin's keys are checked strictly in `make lab`; a bad key fails the fleet build, naming the plugin and the host |
 
 Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not.
 
