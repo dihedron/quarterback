@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -625,6 +626,22 @@ func TestDownloadAndHTTP(t *testing.T) {
 	b.want(`[("http_status", True), "too_large", "http", "invalid_argument"]`,
 		`(lambda e: (e.kind, e.message.endswith("410 Gone: gone away")))(attempt(http.get, url = "`+srv.URL+`/gone").error)`,
 		`kind(http.get, url = "`+srv.URL+`/big")`, `kind(http.get, url = "http://127.0.0.1:1/")`, `kind(http.get, url = "ftp://x/")`)
+
+	// a server of a private CA: trusted with ca only
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "private") }))
+	defer tlsSrv.Close()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsSrv.Certificate().Raw})
+	for name, data := range map[string][]byte{"ca.pem": ca, "none.pem": []byte("no")} {
+		if err := os.WriteFile(filepath.Join(b.env.Root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.want(`["private", (True, "private"), "http", "invalid_argument", "local_file"]`,
+		`http.get(url = "`+tlsSrv.URL+`", ca = "ca.pem").out.body`,
+		`(lambda r: (r.changed, r.out.body))(http.request(url = "`+tlsSrv.URL+`", method = "GET", ca = "ca.pem"))`,
+		`kind(http.get, url = "`+tlsSrv.URL+`")`,
+		`kind(http.get, url = "`+tlsSrv.URL+`", ca = "none.pem")`,
+		`kind(http.get, url = "`+tlsSrv.URL+`", ca = "nope.pem")`)
 }
 
 // What changes a system runs in the lab; here, what is refused before.
