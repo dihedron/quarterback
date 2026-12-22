@@ -59,7 +59,7 @@ Each takes the endpoint first, and `state = "present" | "absent"` (default `pres
 
 What can only be set at creation (an instance's type or image, a pool's driver) is never changed in place: a different value fails with `precondition`, naming the argument. A play that wants a new instance deletes the old one first, in sight.
 
-`lxd.instance` with `state = "absent"` stops the instance first. `wait_agent = True` waits until `lxd-agent` answers inside a virtual machine, so that `exec` and `file` work.
+`lxd.instance` with `state = "absent"` stops the instance first. `wait_agent = True` waits until `lxd-agent` answers inside a virtual machine, so that `exec` and `file` work. A running instance returns `ipv4`, its first global IPv4 address, and `addresses`, its global addresses by interface as the instance names them (`enp5s0` in a virtual machine); both are empty until it has an address, which a fixed `ipv4.address` on its `nic` device gives at once.
 
 ### 4.2 Inside instances, and snapshots
 
@@ -70,7 +70,7 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 | `lxd.exec(lx, instance, argv, env, secret_env, user, cwd)` | No | Run a command through LXD, not SSH; gives `rc`, `stdout`, `stderr`. Non-interactive, with recorded output, so no websocket |
 | `lxd.file_put(lx, instance, path, data, secret_data, mode, uid, gid)` | Yes | Write a file inside the instance, if its content differs |
 | `lxd.file_get(lx, instance, path)` | Read-only | Read a file, such as a host key |
-| `lxd.info(lx, kind, name)` | Read-only | An object as LXD returns it; for an instance, its state and addresses too |
+| `lxd.info(lx, kind, name)` | Read-only | An object as LXD returns it |
 
 ### 4.3 The rest of the API
 
@@ -84,6 +84,7 @@ The lab of `sidereal-lab.md`, `test/lab/lab.star`, instead of `lab.sh up`:
 
 ```python
 load("@op//lxd", "lxd")
+load("@op//local", "local")
 load("machines.star", "MACHINES")   # [{"name": "ubuntu", "image": "ubuntu:24.04", "snapshot": True, "data_disk": "6GiB"}, ...]
 
 PARAMS = params(storage = param.string(default = ""))   # a directory with room; empty: LXD's default
@@ -110,14 +111,14 @@ def machine(lx, m):
 
     vm = lxd.instance(lx, name = m["name"], image = m["image"], type = "virtual-machine",
                       profiles = ["lab"], devices = devices,
-                      config = {"cloud-init.user-data": template.render("user-data.yaml", key = read("../.state/id_ed25519.pub"))},
+                      config = {"cloud-init.user-data": template.render(local.read(src = "user-data.yaml").out.content, key = local.read(src = ".state/id_ed25519.pub").out.content)},
                       state = "running", wait_agent = True)
 
     if vm.changed:
         lxd.exec(lx, instance = m["name"], argv = ["cloud-init", "status", "--wait"])
 
     # the host key through the agent, not the network: no one in the middle
-    key = lxd.file_get(lx, instance = m["name"], path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
+    key = lxd.file_get(lx, instance = m["name"], path = "/etc/ssh/ssh_host_ed25519_key.pub").out.content
     if m.get("snapshot"):
         lxd.snapshot(lx, instance = m["name"], name = "baseline")
     return key
@@ -163,15 +164,19 @@ Provisioning, then configuring over SSH. `host_key` is the argument of `host()` 
 
 ```python
 load("@op//lxd", "lxd")
+load("@op//local", "local")
 load("@op//pkg", "pkg")
 
 def main(ctx):
     lx = lxd.connect(project = "web", owner = "user.managed-by-sidereal")
-    vm = lxd.instance(lx, name = "web-01", image = "images:debian/12/cloud", type = "virtual-machine",
-                      config = {"cloud-init.user-data": read("web-user-data.yaml")}, state = "running", wait_agent = True)
-    key = lxd.file_get(lx, instance = "web-01", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
+    lxd.instance(lx, name = "web-01", image = "images:debian/12/cloud", type = "virtual-machine",
+                      config = {"cloud-init.user-data": local.read(src = "web-user-data.yaml").out.content}, state = "running", wait_agent = True)
+    # the cloud images of Debian have no sshd: web-user-data.yaml has packages: [openssh-server]
+    lxd.exec(lx, instance = "web-01", argv = ["cloud-init", "status", "--wait"])
+    key = lxd.file_get(lx, instance = "web-01", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.content
 
-    web = host("web-01", address = vm.out.addresses["eth0"][0], user = "deploy", host_key = key)
+    ipv4 = lxd.instance(lx, name = "web-01", type = "virtual-machine").out.ipv4   # again: cloud-init is done, so is DHCP
+    web = host("web-01", address = ipv4, user = "deploy", host_key = key)
     wait_for(web, condition = "ssh", timeout = "5m")
     pkg.package(web, name = "nginx", _become = True)
 ```

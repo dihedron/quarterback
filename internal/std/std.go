@@ -60,6 +60,7 @@ func Plugin(e Env) *sdk.Plugin {
 			{Name: "conn", Operations: connOps()},
 			{Name: "system", Operations: systemOps()},
 			{Name: "http", Operations: httpOps()},
+			{Name: "local", Operations: localOps(e)},
 		},
 	}
 }
