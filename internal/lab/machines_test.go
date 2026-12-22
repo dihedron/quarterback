@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dihedron/sidereal/internal/config"
 	"github.com/dihedron/sidereal/internal/fleet"
 	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidereal/internal/plugin"
 	"github.com/dihedron/sidereal/internal/remote"
 	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
 )
@@ -62,15 +64,35 @@ func TestMachines(t *testing.T) {
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	inv, err := lang.LoadFleet([]string{"../../test/lab/fleet.star"}, 0)
+	// the fleet as sidereal builds it: the LXD plugin of sidereal.lock lists
+	// the machines with the host keys it read through LXD's agent
+	const project = "../../test/lab"
+	cfg, err := config.Load(project)
 	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := plugin.Open(t.Context(), plugin.Options{Root: project, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := lang.LoadFleetSources(cfg.Sources(nil), 0, func(b *fleet.Builder, name string) error { return set.List(t.Context(), b, name) })
+	set.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// no known host: SSH accepts only the keys of the fleet
+	empty := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f := newFixture(t, "10.247.0.1")
 	for _, h := range inv.All().Hosts() {
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
-			pool, err := remote.New(remote.Options{RunID: "lab-" + h.Name, Identities: []string{filepath.Join(state, "id_ed25519")}, KnownHosts: []string{filepath.Join(state, "known_hosts")}})
+			if len(h.HostKeys) == 0 {
+				t.Fatal("no host keys from the fleet source")
+			}
+			pool, err := remote.New(remote.Options{RunID: "lab-" + h.Name, Identities: []string{filepath.Join(state, "id_ed25519")}, KnownHosts: []string{empty}})
 			if err != nil {
 				t.Fatal(err)
 			}

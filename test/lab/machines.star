@@ -1,16 +1,18 @@
-"""The machines of the lab, as lab.env and fleet.star have them: the
-same names, and host parts of the addresses."""
+"""The machines of the lab, as lab.env has them: the same names, and host
+parts of the addresses. The fleet comes from the LXD plugin, which reads
+the user.sidereal.* keys instance() sets (sidereal.yaml)."""
 
 # packages: what cloud-init installs; mirror: Arch's own, as the one of the
-# image was out of reach (2026-12-19).
+# image was out of reach (2026-12-19); become and groups: of the host in the
+# fleet, by default sudo and systemd.
 MACHINES = [
     {"name": "ubuntu", "image": "ubuntu:24.04", "host": 10, "snapshot": True, "data_disk": "6GiB"},
     {"name": "debian", "image": "images:debian/12/cloud", "host": 11},
-    {"name": "alma", "image": "images:almalinux/9/cloud", "host": 12},
-    {"name": "alpine", "image": "images:alpine/3.23/cloud", "host": 13, "packages": "doas, openssh-server"},
+    {"name": "alma", "image": "images:almalinux/9/cloud", "host": 12, "groups": "systemd,selinux"},
+    {"name": "alpine", "image": "images:alpine/3.23/cloud", "host": 13, "packages": "doas, openssh-server", "become": "doas", "groups": "openrc"},
     {"name": "suse", "image": "images:opensuse/16.0/cloud", "host": 14, "packages": "sudo, openssh"},
     {"name": "arch", "image": "images:archlinux/cloud", "host": 15, "packages": "sudo, openssh", "mirror": True},
-    {"name": "rocky", "image": "images:rockylinux/9/cloud", "host": 16, "snapshot": True, "data_disk": "6GiB"},
+    {"name": "rocky", "image": "images:rockylinux/9/cloud", "host": 16, "snapshot": True, "data_disk": "6GiB", "groups": "systemd,selinux"},
 ]
 
 OWNER = "user.sidereal-lab"
@@ -27,7 +29,6 @@ def lab_params(**more):
         memory = param.string(default = "1GiB"),
         disk = param.string(default = "5GiB"),
         only = param.list(of = "string", default = []),  # some machines; empty: all
-        known_hosts = param.string(default = ".state/known_hosts"),
         **more
     )
 SNAPSHOT = "baseline"
@@ -53,5 +54,7 @@ def instance(p, m, user_data):
         "limits.memory": p.memory,
         "security.secureboot": "false",
         "cloud-init.user-data": user_data,
+        "user.sidereal.become": m.get("become", "sudo"),
+        "user.sidereal.groups": m.get("groups", "systemd"),
     }
     return config, devices

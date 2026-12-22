@@ -110,7 +110,7 @@ preflight() {
 network $LAB_NETWORK
 project $LAB_PROJECT"
 	if ! ours network "$LAB_NETWORK" && grep -qx "$LAB_SUBNET" < <(ip -4 route | awk '{ print $1 }'); then
-		fail "$LAB_SUBNET is already routed on this host: set LAB_SUBNET, and the addresses of fleet.star"
+		fail "$LAB_SUBNET is already routed on this host: set LAB_SUBNET, and the addresses of machines.star"
 	fi
 	if ! ours project "$LAB_PROJECT"; then
 		mem=$(($(awk '/MemAvailable/ { print $2 }' /proc/meminfo) / 1024))
@@ -125,7 +125,7 @@ project $LAB_PROJECT"
 	fi
 	if command -v sidereal >/dev/null; then
 		what="$(sidereal version | awk 'NF { print $2; exit }')"
-		[[ "$(printf '%s\nv0.1.0\n' "$what" | sort -V | head -1)" == v0.1.0 ]] && ok "sidereal $what" || fail "sidereal $what: the lab's courses need v0.1.0 or later"
+		[[ "$(printf '%s\nv0.2.0\n' "$what" | sort -V | head -1)" == v0.2.0 ]] && ok "sidereal $what" || fail "sidereal $what: the lab needs v0.2.0 or later"
 		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidereal plugin list 2>/dev/null) &&
 			ok "the LXD plugin of sidereal.lock" ||
 			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
@@ -150,7 +150,7 @@ lab_course() {
 		-p cpus="$LAB_CPUS" -p memory="$LAB_MEMORY" -p disk="$LAB_DISK" "$@")
 }
 
-require_lab() { [[ -f "$LAB_STATE_DIR/known_hosts" ]] || die "the lab is not built: run lab.sh up"; }
+require_lab() { [[ -f "$LAB_STATE_DIR/id_ed25519" ]] && lxc project show "$LAB_PROJECT" >/dev/null 2>&1 || die "the lab is not built: run lab.sh up"; }
 
 course() {
 	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/sidereal" ./cmd/sidereal)

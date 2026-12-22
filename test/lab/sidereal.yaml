@@ -1,5 +1,11 @@
-# The lab as a project of sidereal: lab.sh makes the key, lab.star writes
-# known_hosts with the host keys it reads through LXD's agent.
+# The lab as a project of sidereal: lab.sh makes the key; the LXD plugin
+# lists the machines, with the host keys it reads through LXD's agent, so
+# that SSH accepts only those. project must be LAB_PROJECT of lab.env.
+fleet: [plugin:lxd]
+sources:
+  lxd:
+    project: sidereal-lab
+    select: user.sidereal-lab
+    user: deploy
 ssh:
   identities: [.state/id_ed25519]
-  known_hosts: [.state/known_hosts]

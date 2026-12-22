@@ -33,7 +33,7 @@ The pool uses LXD's `dir` driver, which needs no privileges and no block device 
 
 ## 3. How it works
 
-`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then courses do the rest, run by the `sidereal` on the `PATH` (v0.0.3 or later) with the LXD plugin of `sidereal.lock`. `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), waits for cloud-init and `sshd`, and writes the host keys, read through LXD's agent, to `.state/known_hosts` with `local.write`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidereal-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
+`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then courses do the rest, run by the `sidereal` on the `PATH` (v0.2.0 or later) with the LXD plugin of `sidereal.lock` (0.1.0 or later). `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), and waits for cloud-init and `sshd`; it sets `user.sidereal.become` and `user.sidereal.groups` on each machine. The fleet is the LXD plugin's (`fleet: [plugin:lxd]` in `sidereal.yaml`): it lists the machines with the host keys it reads through LXD's agent, so that SSH accepts only those, with no `known_hosts`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidereal-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`, on the fleet the plugin lists, with an empty `known_hosts`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
 
 The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a broken snap wrapper, the tag on LXD objects, the preflight, the snapshots.
 
@@ -42,7 +42,7 @@ The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a 
 | Threat | Mitigation |
 | --- | --- |
 | `down` removes something that is not the lab's | Every object carries `user.sidereal-lab=yes`; the LXD plugin changes and removes only those, and `down.star` runs only with `-p destroy=` the name of the project, after the prompt |
-| A machine in the middle answers for a lab machine | Host keys are read through LXD's agent, not over the network; `known_hosts` is strict |
+| A machine in the middle answers for a lab machine | The LXD plugin reads the host keys through LXD's agent, not over the network, and SSH accepts only those |
 | The private key of the lab leaks | Made by `up`, mode 0600, in the git-ignored `.state`; it opens the lab machines only |
 | The lab fills the disk of the host | The preflight counts every disk and snapshot; disks are trimmed |
 
