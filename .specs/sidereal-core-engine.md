@@ -847,10 +847,10 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 ```
 site/
-  sidereal.yaml          # inventory sources, defaults (forks, timeouts), secret backends
+  sidereal.yaml          # fleet sources, defaults (forks, timeouts), secret backends
   sidereal.lock          # pinned plugins (name, version, sha256) and module hashes
-  inventory.star
-  site.star           # entry module: PARAMS, main(), other entry points
+  fleet.star
+  site.star           # a course: PARAMS, main(), other entry points
   lib/
     web.star
     db.star
@@ -865,7 +865,7 @@ site/
 - **Secrets are references** (`vault:...`, `env:...`, `file:...`), never literal values; a setting typed `secret` that holds a literal is an error.
 
 ```yaml
-inventory: [inventory.star, "plugin:openstack"]   # sources, merged in order
+fleet: [fleet.star, "plugin:openstack"]   # sources, merged in order
 forks: 50
 timeout: 4h
 op_timeout: 10m
@@ -876,7 +876,7 @@ ssh:
   connect_timeout: 15s
 plugins:                          # settings each plugin declares
   openstack: {ca_file: ca.pem}
-sources:                          # settings of plugins as inventory sources
+sources:                          # settings of plugins as fleet sources
   openstack: {cloud: prod, token: env:OS_TOKEN}
 ```
 
@@ -884,22 +884,37 @@ Relative paths start from the project root; a command line option overrides its 
 
 `sidereal config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
 
+### Names
+
+sidereal's words follow a star journey. They hold for the commands, the language, the files, the plugin protocol, the code and every document:
+
+| Word | What it is | Was |
+| --- | --- | --- |
+| **course** | A program: an entry module and the function it names (`main` unless given after a colon) | play |
+| **apply** | Running a course, which changes the hosts | run (the verb) |
+| **preflight** | Checking a course without running it | lint |
+| **simulate** | Running a course in check mode: it predicts changes and makes none | check |
+| **fleet** | The hosts and groups: `fleet.star`, the `fleet` setting, `ctx.fleet`, fleet sources (`FleetSource` in the protocol) | inventory |
+| **logbook** | The run records of a project, each one an entry | run records |
+
+One execution of a course is still a **run**: `run_id`, the events `run.start` and `run.end`, and the log key `run_id` keep their names, which log consumers depend on. Operations keep theirs (a check mode run calls each operation's check), and so do plugins, the configuration and `.sidereal/`.
+
 ### Commands
 
-Commands follow `sidereal <object> <verb>`. The object that runs a program is a **play**: an entry module and the function it names (`main` unless given after a colon).
+Commands follow `sidereal <object> <verb>`. The object that runs a program is a **course**.
 
 | Command | Purpose |
 | --- | --- |
-| `sidereal play run site.star[:entry] -p key=val --limit expr [--check]` | Run a play |
-| `sidereal play check site.star ...` | Same as `play run --check`: predict changes, make none |
-| `sidereal play lint site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
-| `sidereal play test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
-| `sidereal play resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
-| `sidereal inventory show [host]` | Print hosts, groups and merged vars with the origin of each key |
+| `sidereal course apply site.star[:entry] -p key=val --limit expr` | Apply a course |
+| `sidereal course simulate site.star ...` | Predict changes, make none: check mode |
+| `sidereal course preflight site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
+| `sidereal course test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `sidereal course resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
+| `sidereal fleet show [host]` | Print hosts, groups and merged vars with the origin of each key |
 | `sidereal operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
 | `sidereal plugin install / lock / list` | Manage plugins and `sidereal.lock` |
 | `sidereal module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
-| `sidereal record list / show <run_id> / diff <a> <b>` | Inspect run records |
+| `sidereal logbook list / show <run_id> / diff <a> <b>` | Inspect the logbook |
 | `sidereal version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
 | `sidereal completion <shell>` | Print a shell completion script |
 | `sidereal config show` | Print the effective configuration, with the file and line of each value and secrets masked |
