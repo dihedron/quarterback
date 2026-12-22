@@ -44,6 +44,17 @@ sha256sum --check --ignore-missing checksums.txt  # "OK" for your file
 
 The `.deb` and `.rpm` packages are also signed themselves, with the same key; `rpm --import signing-key.asc` lets `rpm` check them. The `.apk` packages are covered by the checksums only. [RELEASING.md](RELEASING.md) says how a release is made.
 
+### Plugins
+
+Plugins are released on their own, signed in the same way with keys of their own. The first is [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
+
+```bash
+tar xzf sidereal-lxd-plugin_0.0.1_Linux_x86_64.tar.gz sidereal-lxd
+sidereal plugin install lxd@0.0.1 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
+```
+
+Plays then `load("@op//lxd", "lxd")`.
+
 ## Build
 
 ```bash
