@@ -253,6 +253,16 @@ wait_for(new, condition = "ssh", timeout = "5m")
 
 The new `Host` is an ordinary value. It is not added to `ctx.inventory`; if later code needs a combined set, it builds one (`web = web | hostset([new])`). The run record lists runtime-created hosts separately.
 
+A host made at runtime is usually unknown to `known_hosts`. Its key can come with it, read through a channel that does not cross the network the SSH session will use, such as the agent of a virtual machine or the console of a cloud:
+
+```python
+vm = lxd.instance(lx, name = "web-03", image = "images:debian/12/cloud", type = "virtual-machine", state = "running", wait_agent = True)
+key = lxd.file_get(lx, instance = "web-03", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
+new = host("web-03", address = vm.out.addresses["eth0"][0], user = "debian", host_key = key)
+```
+
+`host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the inventory as well as at runtime, never of `group()`: a key belongs to one host. `sidereal inventory show` prints the SHA256 fingerprints.
+
 ## 6. Operations
 
 An operation is a typed, named effect exported by a plugin as `namespace.name`. Calling it from Starlark validates the arguments, routes the call to the plugin, waits for the result, validates the output and returns a `Result`. Operations are the only way a program changes or observes the world.
@@ -594,6 +604,7 @@ The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptle
 - Go `golang.org/x/crypto/ssh`, no dependency on a local OpenSSH client.
 - Authentication: key files with the OpenSSH certificates next to them (`FILE-cert.pub`), then ssh-agent. A key with a passphrase goes through the agent. Passwords only as `password = secret(...)` in the inventory, never on the command line.
 - Host keys: strict checking against `known_hosts` (or a CA via `@cert-authority`). `--accept-new-hostkeys` is an explicit flag, every accepted key is recorded in the first `known_hosts` file and is a warning event; a key that differs from the known one is never accepted.
+- A host with `host_key` (section 5) is checked against those keys only: the client offers only their algorithms, `known_hosts` is neither read nor written for it, and `--accept-new-hostkeys` does not apply to it. Any other key fails the connection with `kind = "unreachable"`, naming the host and the fingerprint it presented. A jump host is checked by its own `host_key`, or else by `known_hosts`.
 - Jump hosts: `jump = "HOST"` on a host or a group of the inventory; the jump host may have one of its own. A group's jump host is itself reached directly. No scriptlet runs on a jump host and no lease is taken there.
 - One TCP connection per host, multiplexed into SSH channels; the per-host channel cap is 8, to stay under the common `MaxSessions 10`. A connection lost between two operations is opened again; one lost during an operation fails it with `kind = "unreachable"`, because its effect is not known.
 - A cancelled operation, or one past its deadline, gets SIGTERM and loses its channel. What it started as another user may outlive it.
@@ -674,6 +685,7 @@ Before its first operation on a host, a run takes a lease there, so that two con
 | --- | --- | --- |
 | Another account controls a directory used by a root file operation | Before root writes content, uploads a file, makes a link, removes a path, or changes owner or mode, every directory of the path is checked from `/` down: it belongs to root, and no other account can write to it, else `precondition`. Links are followed if root made them. In a sticky directory such as `/tmp`, root may make or replace a file of its own and remove any file, but not give one to somebody else. Before `file.absent` removes a tree with an `rm` other than the one of GNU, root takes over its directories, from the top down, so that nobody can put a link in the place of one. For files in the directory of a user, `_become` takes the name of that user | A group of the system (number below 1000, except 100) may write to the directory, as `syslog` in `/var/log` on Ubuntu: its members are trusted. Access control lists are not read. Extraction needs a trusted archive and a trusted tree below the destination |
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
+| A play supplies the wrong key for a host it made | `host_key` replaces `known_hosts` for that host only, and only for the run; the key is read where the play says, typically through the hypervisor | The key is as trustworthy as the channel it was read from: one read over the same network as the session proves nothing |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
 | Other users of the target read arguments or passwords | Everything goes through standard input, nothing through argv or files | The `environ` of a process is readable by its own user and root |
