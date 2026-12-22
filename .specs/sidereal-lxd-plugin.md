@@ -85,7 +85,7 @@ The lab of `sidereal-lab.md`, `test/lab/lab.star`, instead of `lab.sh up`:
 ```python
 load("@op//lxd", "lxd")
 load("@op//local", "local")
-load("machines.star", "MACHINES")   # [{"name": "ubuntu", "image": "ubuntu:24.04", "snapshot": True, "data_disk": "6GiB"}, ...]
+load("machines.star", "MACHINES")   # [{"name": "ubuntu", "image": "ubuntu:24.04", "address": "10.247.0.10", "snapshot": True, "data_disk": "6GiB"}, ...]
 
 PARAMS = params(storage = param.string(default = ""))   # a directory with room; empty: LXD's default
 
@@ -100,8 +100,10 @@ def main(ctx):
         "eth0": {"type": "nic", "network": "srlab0"},
     })
 
-    keys = [spawn(machine, lx, m) for m in MACHINES]  # in parallel
-    return {m["name"]: k for m, k in zip(MACHINES, join(keys))}
+    keys = join([spawn(machine, lx, m) for m in MACHINES])  # in parallel
+    # what the tests and later plays trust: written once, read through the agent
+    local.write(dest = ".state/known_hosts", mode = "0600", overwrite = True,  # new keys after a rebuild
+                content = "".join(["%s %s\n" % (m["address"], k) for m, k in zip(MACHINES, keys)]))
 
 def machine(lx, m):
     devices = {}
@@ -212,10 +214,24 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 3 | `lxd.instance`: create from an image, config and devices, running, stopped and absent, `wait_agent` | A container and a VM go through every state twice |
 | 4 | `snapshot`, `restore`, `exec`, `file_put`, `file_get`, and `lxd.object` | The lab test covers them; secrets are absent from events |
 | 5 | Core: `host(..., host_key = ...)`, a host whose key a play supplies (spec §5 and §10) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
+| 5b | Core: `local.write`, a file of the project written by a play (spec §6 and §10); sidereal 0.0.3 | A play writes `.state/known_hosts`; `dest` outside the project is refused, and so is a different file already there without `overwrite = True` |
 | 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the play built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
 
-Step 6 depends on step 5. Steps 1 to 4 do not.
+Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 and the plugin 0.0.1. Steps 1 to 4 do not.
+
+### Step 6 in detail
+
+`lab.star`, `reset.star` and `down.star` do what `lab.sh up`, `reset` and `down` do, with the same results:
+
+- The objects of `lab.env`: project `sidereal-lab`, network `sr-lab` (`10.247.0.0/24`, `dns.domain=sidereal.lab`), pool `sidereal-lab` of driver `dir` on the directory of `LAB_STORAGE_SOURCE`, the root disk in the project's default profile, all tagged `user.sidereal-lab`.
+- The machines of `machines.star` (name, image, address, snapshot, data disk), as virtual machines with `limits.cpu`, `limits.memory` and `security.secureboot=false`, a fixed `ipv4.address` on `eth0`, and the cloud-init of `lab.sh`: user `deploy` with the lab's key, `sudo` or `doas` (Alpine), the Arch mirror, `openssh` where it is a package of its own.
+- Then `prepare.star`, a snapshot `baseline` of the stopped machines of `LAB_SNAPSHOTS`, and `fstrim` after each start. `reset` restores the snapshots, makes the data disks again, and makes the machines without a snapshot again.
+- The host keys, read through the agent, go to `.state/known_hosts` with `local.write`, where `TestMachines`, `sidereal.yaml` and `prepare.star` find them.
+
+`lab.sh` keeps what a play does not do: the preflight (`/dev/kvm`, memory, disk, the tag on existing objects), the lab's SSH key (`ssh-keygen`), `status`, `ssh`, `stop`, `start` and `test`; `up`, `reset` and `down` call the plays. `down` passes `-p destroy=sidereal-lab` after the prompt.
+
+The plays are developed against a project of their own, `sidereal-lab-dev` on `10.246.0.0/24`, with one machine with a snapshot and one without. The acceptance is a night run (AGENTS.md rules 14 and 15): `lab.sh down` of the lab `lab.sh` built, `lab.sh up` through the plays, `make lab-vms`.
 
 ## 9. Open questions
 
