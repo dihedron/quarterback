@@ -256,9 +256,11 @@ The new `Host` is an ordinary value. It is not added to `ctx.inventory`; if late
 A host made at runtime is usually unknown to `known_hosts`. Its key can come with it, read through a channel that does not cross the network the SSH session will use, such as the agent of a virtual machine or the console of a cloud:
 
 ```python
-vm = lxd.instance(lx, name = "web-03", image = "images:debian/12/cloud", type = "virtual-machine", state = "running", wait_agent = True)
-key = lxd.file_get(lx, instance = "web-03", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.text
-new = host("web-03", address = vm.out.addresses["eth0"][0], user = "debian", host_key = key)
+lxd.instance(lx, name = "web-03", image = "images:debian/12/cloud", type = "virtual-machine", state = "running", wait_agent = True)
+lxd.exec(lx, instance = "web-03", argv = ["cloud-init", "status", "--wait"])   # its user-data installs openssh-server
+key = lxd.file_get(lx, instance = "web-03", path = "/etc/ssh/ssh_host_ed25519_key.pub").out.content
+ipv4 = lxd.instance(lx, name = "web-03", type = "virtual-machine").out.ipv4    # once cloud-init is done, it has one
+new = host("web-03", address = ipv4, user = "debian", host_key = key)
 ```
 
 `host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the inventory as well as at runtime, never of `group()`: a key belongs to one host. `sidereal inventory show` prints the SHA256 fingerprints.
@@ -336,6 +338,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 | `conn` | `ping` | none |
 | `system` | `hostname`, `reboot` | none |
 | `http` | `get` (changes nothing), `request` | none: they run on the controller |
+| `local` | `read` (a file of the project, with `src`, as text; it changes nothing) | none: it runs on the controller |
 
 **Preflight.** An operation that needs something of the host (root, a tool, a group, a directory) checks it before the first change. If it is missing, the operation fails with `permission`, `missing_tool` or `precondition`, names what is missing and what provides it, and leaves the host as it was: on BusyBox, "changing the shell of user bea needs usermod, which is not installed: Alpine has it in the package shadow". In check mode the same finding is a warning, because an earlier step of the program may be what provides it.
 

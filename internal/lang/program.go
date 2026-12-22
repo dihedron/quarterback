@@ -280,7 +280,7 @@ func (l *Loader) sources(rel string) error {
 		if !ok {
 			return true
 		}
-		if ns, ok := fn.X.(*syntax.Ident); !ok || ns.Name != "cmd" && ns.Name != "file" {
+		if ns, ok := fn.X.(*syntax.Ident); !ok || ns.Name != "cmd" && ns.Name != "file" && ns.Name != "local" {
 			return true
 		}
 		for _, a := range call.Args {

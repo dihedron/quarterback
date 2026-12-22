@@ -52,6 +52,7 @@ load("@op//conn", "conn")
 load("@op//facts", "facts")
 load("@op//file", "file")
 load("@op//http", "http")
+load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//system", "system")
@@ -733,4 +734,18 @@ func TestUnpackCleansFailedUpload(t *testing.T) {
 	if _, err := os.Stat(u.dir); !os.IsNotExist(err) {
 		t.Fatalf("staging directory %q: %v", u.dir, err)
 	}
+}
+
+func TestLocalRead(t *testing.T) {
+	b := newBench(t)
+	if err := os.MkdirAll(filepath.Join(b.env.Root, "cloud"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.env.Root, "cloud", "user-data.yaml"), []byte("#cloud-config\n\xff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.want("[\"#cloud-config\\n\uFFFD\", False, \"local_file\"]",
+		`local.read(src = "cloud/user-data.yaml").out.content`,
+		`local.read(src = "cloud/user-data.yaml").changed`,
+		`kind(local.read, src = "missing")`)
 }
