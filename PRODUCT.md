@@ -32,7 +32,7 @@ Engineers write courses in a project directory (`fleet.star`, `site.star`, `side
 
 ## Brand Commitments
 
-- Name: sidereal (lower case in prose and commands).
+- Name: sidereal (lower case in prose and commands). Wordmark and tagline in Noto Sans (Bold and Regular, SIL Open Font License), as in `assets/logo/sidereal-social.png`.
 - Metaphor: a star journey. Courses, the fleet and the logbook are binding vocabulary.
 - The mark must work as the GitHub avatar and in the README, as a favicon and small icons (16 to 32 px), and in the terminal and docs (monochrome or one colour, PDF guides).
 - The mark (chosen 2026-12-22): a sidereal dial. A navy squircle with gently curved sides holds a 24-hour dial (long ticks every six hours); a yellow course sweeps clockwise round it from lower left to upper right and ends on a white four-pointed star. A dial is bounded, as every course ends. Files: `assets/logo/` (`sidereal.svg`; `sidereal-small.svg`, with the long ticks only, for 32 px and below; `sidereal-mono.svg`, in one ink, for the terminal and the guides; PNGs and `favicon.ico`). Canvas: https://claude.ai/artifact/9ZXkE93Gm9TccZBkPJigpL
