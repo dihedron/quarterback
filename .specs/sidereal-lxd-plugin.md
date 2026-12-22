@@ -68,6 +68,7 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 | `lxd.snapshot(lx, instance, name, state, stateful)` | Yes | Create or delete a snapshot |
 | `lxd.restore(lx, instance, snapshot)` | No | Return the instance to a snapshot |
 | `lxd.exec(lx, instance, argv, env, secret_env, user, cwd)` | No | Run a command through LXD, not SSH; gives `rc`, `stdout`, `stderr`. Non-interactive, with recorded output, so no websocket |
+| `lxd.exec_query(lx, instance, argv, ...)` | Yes | The same, for a command that only looks, such as `cloud-init status --wait`: it never counts as a change, and runs in check mode too |
 | `lxd.file_put(lx, instance, path, data, secret_data, mode, uid, gid)` | Yes | Write a file inside the instance, if its content differs |
 | `lxd.file_get(lx, instance, path)` | Read-only | Read a file, such as a host key |
 | `lxd.info(lx, kind, name)` | Read-only | An object as LXD returns it |
