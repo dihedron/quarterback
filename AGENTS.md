@@ -62,5 +62,5 @@ The command line arguments parsing is based on `github.com/jessevdk/go-flags`. W
 ```bash
 $> my-application <object> <verb>
 ```
-where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). The one verb that displays an object is `show`. Programs are run as the object `play` (`sidereal play run|check|lint|test`); the only exceptions are the process commands `version` and `completion`. The commands of spec §13 follow this convention.
+where the <object> is the type of resource to act upon and <verb> is the action. This is similar to how docker works (e.g. docker image list). The one verb that displays an object is `show`. Programs are courses, applied as the object `course` (`sidereal course apply|simulate|preflight|test`); the words of the star journey (course, fleet, logbook) are in spec §13, Names; the only exceptions are the process commands `version` and `completion`. The commands of spec §13 follow this convention.
 All applications should provide a version switch, with a one-liner compact mode and a verbose mode providing more detailed information at least about the application, its version, license, author, build and packaging environments; `-u` asks GitHub for the latest release and says when it is newer.
