@@ -1,6 +1,6 @@
 """Builds the lab of virtual machines, or completes a partial one, and starts
-it: the LXD objects, the machines with cloud-init, and the host keys, read
-through LXD's agent, in known_hosts (.specs/sidereal-lab.md)."""
+it: the LXD objects and the machines with cloud-init (.specs/sidereal-lab.md).
+The fleet, host keys included, comes from the LXD plugin (sidereal.yaml)."""
 
 load("@op//local", "local")
 load("@op//lxd", "lxd")
@@ -24,10 +24,7 @@ def main(ctx):
     key = local.read(src = ".state/id_ed25519.pub").out.content.strip()
     cloud = local.read(src = "user-data.yaml").out.content
     listening = local.read(src = "files/listening.sh").out.content
-    machines = chosen(p.only)
-    keys = join([spawn(machine, lp, p, m, key, cloud, listening) for m in machines])
-    lines = ["%s.%d %s\n" % (p.subnet, m["host"], k) for m, k in zip(machines, keys)]
-    local.write(dest = p.known_hosts, content = "".join(lines), mode = "0600", overwrite = True)
+    join([spawn(machine, lp, p, m, key, cloud, listening) for m in chosen(p.only)])
 
 def machine(lx, p, m, key, cloud, listening):
     name = m["name"]
@@ -55,6 +52,3 @@ def machine(lx, p, m, key, cloud, listening):
         fail("%s: %s" % (name, up.stderr.strip()))
     # a restored disk takes its whole size in the pool until it is trimmed
     attempt(lxd.exec, lx, instance = name, argv = ["fstrim", "/"])
-
-    pub = lxd.file_get(lx, instance = name, path = "/etc/ssh/ssh_host_ed25519_key.pub").out.content
-    return " ".join(pub.split()[:2])
