@@ -102,7 +102,7 @@ def main(ctx):
 
     keys = join([spawn(machine, lx, m) for m in MACHINES])  # in parallel
     # what the tests and later plays trust: written once, read through the agent
-    local.write(dest = ".state/known_hosts", mode = "0600",
+    local.write(dest = ".state/known_hosts", mode = "0600", overwrite = True,  # new keys after a rebuild
                 content = "".join(["%s %s\n" % (m["address"], k) for m, k in zip(MACHINES, keys)]))
 
 def machine(lx, m):
@@ -214,7 +214,7 @@ Each step ends with its tests, lint, scans and docs, in a pull request of its ow
 | 3 | `lxd.instance`: create from an image, config and devices, running, stopped and absent, `wait_agent` | A container and a VM go through every state twice |
 | 4 | `snapshot`, `restore`, `exec`, `file_put`, `file_get`, and `lxd.object` | The lab test covers them; secrets are absent from events |
 | 5 | Core: `host(..., host_key = ...)`, a host whose key a play supplies (spec §5 and §10) | A play makes a VM, reads its key through the agent, and logs in over SSH with strict checking |
-| 5b | Core: `local.write`, a file of the project written by a play (spec §6 and §10); sidereal 0.0.3 | A play writes `.state/known_hosts`; `dest` outside the project is refused |
+| 5b | Core: `local.write`, a file of the project written by a play (spec §6 and §10); sidereal 0.0.3 | A play writes `.state/known_hosts`; `dest` outside the project is refused, and so is a different file already there without `overwrite = True` |
 | 6 | `test/lab/lab.star` replaces `lab.sh up`, `reset` and `down`; then the scripts of ligo and veho | `make lab-vms` passes on the lab the play built |
 | 7 | Release 0.0.1 of the plugin, `plugin install` documented in both READMEs | A signed release has `sidereal-lxd` for Linux |
 
