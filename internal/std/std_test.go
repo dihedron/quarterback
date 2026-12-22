@@ -652,6 +652,9 @@ func TestDownloadAndHTTP(t *testing.T) {
 		`http.get(url = "`+auth.URL+`/away", user = "app", password = secret("file:`+b.env.Root+`/tok")).out.body`,
 		`kind(http.get, url = "`+auth.URL+`", user = "app")`,
 		`kind(http.get, url = "`+auth.URL+`", password = secret("file:`+b.env.Root+`/tok"))`)
+	b.want(`[(201, "POST {\"pw\": \"T\"}"), "invalid_argument"]`,
+		`(lambda r: (r.out.status, r.out.body))(http.request(url = "`+srv.URL+`/echo", secret_body = template.render("{\"pw\": \"{{.pw}}\"}", pw = secret("file:`+b.env.Root+`/tok"))))`,
+		`kind(http.request, url = "`+srv.URL+`/echo", body = b"x", secret_body = secret("file:`+b.env.Root+`/tok"))`)
 
 	b.want(`["private", (True, "private"), "http", "invalid_argument", "local_file"]`,
 		`http.get(url = "`+tlsSrv.URL+`", ca = "ca.pem").out.body`,

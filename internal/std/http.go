@@ -38,6 +38,7 @@ type requestIn struct {
 	Headers map[string]string     `sidereal:"headers"`
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	Body    []byte                `sidereal:"body"`
+	SBody   sdk.Secret            `sidereal:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
 	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
 	User    string                `sidereal:"user" doc:"the user of HTTP basic authentication"`
@@ -67,6 +68,12 @@ func httpOps(e Env) []sdk.Operation {
 		sdk.LocalOp[requestIn, responseOut]{
 			Name: "request", Doc: "Send a request from the controller; it always counts as a change",
 			Apply: func(ctx sdk.Ctx, in requestIn, _ sdk.Plan[responseOut]) (responseOut, error) {
+				if in.SBody != nil {
+					if in.Body != nil {
+						return responseOut{}, invalid("body and secret_body: give one of them")
+					}
+					in.Body = in.SBody
+				}
 				in.CA = e.ca(in.CA)
 				return request(ctx, in)
 			},
