@@ -1,16 +1,27 @@
-<p align="center"><img src="assets/logo/sidera.svg" width="128" height="128" alt="sidera: a sidera dial with a yellow course ending on a white star"></p>
+<p align="center"><img src="assets/logo/sidera.svg" width="128" height="128" alt="sidera: a dial with a yellow course ending on a white star"></p>
 
 # sidera
 
 Agentless automation over SSH, scripted in Starlark.
 
-Sidera (• US /saɪˈdɪr.i.əl/ · UK /saɪˈdɪə.ri.əl/) runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
+Sidera runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
 
 The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md). [`showcases`](showcases) holds complete courses: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
 
 ## Status
 
-Version 0.3.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.4.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.4.0:
+
+- **sidera**: the product, until now *sidereal*, is **sidera**, Latin for "the stars" (spec §13, Names): the binary, the Go module `github.com/dihedron/sidera`, the project files, the user's directories, the environment, the plugin protocol's package `sidera.plugin.v1` and the plugins, starting with [sidera-lxd-plugin](https://github.com/dihedron/sidera-lxd-plugin) 0.2.0.
+- **The lab on ZFS**: the lab's pool can be a dataset of the host's ZFS pool (`LAB_STORAGE_DRIVER=zfs`), with copy-on-write disks and snapshots; it builds from scratch and a second `up` changes nothing.
+
+Before upgrading:
+
+- Install `sidera` and remove `sidereal`: nothing reads the old names. In each project, rename `sidereal.yaml` to `sidera.yaml`, `sidereal.lock` to `sidera.lock` and `.sidereal/` to `.sidera/`; move `~/.config/sidereal` to `~/.config/sidera` and `~/.local/share/sidereal` to `~/.local/share/sidera`; rename the `SIDEREAL_*` variables to `SIDERA_*`.
+- Plugins built for sidereal do not load: install sidera-lxd-plugin 0.2.0 (`sidera plugin install lxd@0.2.0 ./sidera-lxd`), and rebuild your own against `github.com/dihedron/sidera/pkg/sdk`.
+- Instance settings of the LXD fleet source are now `user.sidera.*` (`user.sidera.user`, `user.sidera.address`...).
 
 New in 0.3.1, from rebuilding ligo's lab with courses:
 
@@ -100,7 +111,7 @@ Plugins are released on their own, signed in the same way with keys of their own
 
 ```bash
 tar xzf sidera-lxd-plugin_0.1.4_Linux_x86_64.tar.gz sidera-lxd
-sidera plugin install lxd@0.1.4 ./sidera-lxd   # copies the binary and pins it in sidera.lock
+sidera plugin install lxd@0.2.0 ./sidera-lxd   # copies the binary and pins it in sidera.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.
