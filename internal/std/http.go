@@ -27,7 +27,8 @@ type getIn struct {
 	Headers map[string]string     `sidera:"headers"`
 	Secrets map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	OK      []int                 `sidera:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
-	CA      string                `sidera:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	CA      string                `sidera:"ca,project_file" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	CAPEM   string                `sidera:"ca_pem" doc:"the PEM certificates to trust for https, as text: instead of ca"`
 	User    string                `sidera:"user" doc:"the user of HTTP basic authentication"`
 	Pass    sdk.Secret            `sidera:"password" doc:"its password"`
 }
@@ -40,7 +41,8 @@ type requestIn struct {
 	Body    *string               `sidera:"body" doc:"as text"`
 	SBody   sdk.Secret            `sidera:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
 	OK      []int                 `sidera:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
-	CA      string                `sidera:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	CA      string                `sidera:"ca,project_file" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	CAPEM   string                `sidera:"ca_pem" doc:"the PEM certificates to trust for https, as text: instead of ca"`
 	User    string                `sidera:"user" doc:"the user of HTTP basic authentication"`
 	Pass    sdk.Secret            `sidera:"password" doc:"its password"`
 }
@@ -53,7 +55,7 @@ type responseOut struct {
 
 func httpOps(e Env) []sdk.Operation {
 	get := func(ctx sdk.Ctx, in getIn) (responseOut, error) {
-		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK, CA: e.ca(in.CA), User: in.User, Pass: in.Pass})
+		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK, CA: e.ca(in.CA), CAPEM: in.CAPEM, User: in.User, Pass: in.Pass})
 	}
 	return []sdk.Operation{
 		sdk.LocalOp[getIn, responseOut]{
@@ -131,14 +133,21 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 		secrets["Authorization"] = in.Pass
 	}
 	client := &http.Client{CheckRedirect: checkRedirect(secrets)}
-	if in.CA != "" {
-		b, err := readLocal(in.CA)
-		if err != nil {
-			return nil, err
+	if in.CA != "" && in.CAPEM != "" {
+		return nil, invalid("ca and ca_pem: give one of them")
+	}
+	if in.CA != "" || in.CAPEM != "" {
+		b, from := []byte(in.CAPEM), "ca_pem"
+		if in.CA != "" {
+			var err error
+			if b, err = readLocal(in.CA); err != nil {
+				return nil, err
+			}
+			from = "ca: " + in.CA
 		}
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(b) {
-			return nil, invalid("ca: no PEM certificate in %s", in.CA)
+			return nil, invalid("no PEM certificate in %s", from)
 		}
 		t := http.DefaultTransport.(*http.Transport).Clone()
 		t.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
