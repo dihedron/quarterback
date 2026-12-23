@@ -1,6 +1,6 @@
 # CIS hardening of Ubuntu 24.04
 
-A course that hardens Ubuntu 24.04 after the CIS Ubuntu Linux 24.04 LTS Benchmark v1.0.0, server profile, level 1 or 2. It is a benchmark of sidereal as much as an example: a large, real job, scored by a tool that shares nothing with it.
+A course that hardens Ubuntu 24.04 after the CIS Ubuntu Linux 24.04 LTS Benchmark v1.0.0, server profile, level 1 or 2. It is a benchmark of sidera as much as an example: a large, real job, scored by a tool that shares nothing with it.
 
 This is not a CIS product and has no certification. It cites the numbers of the recommendations; their text is in the document that CIS publishes.
 
@@ -8,9 +8,9 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 
 ```bash
 cd showcases/cis-ubuntu-24.04
-sidereal course apply -p level=1 site.star                    # level 1
-sidereal course apply -p level=2 -p reboot=true site.star     # both levels, restarting if needed
-sidereal course apply -p level=2 audit.star                   # score, with OpenSCAP
+sidera course apply -p level=1 site.star                    # level 1
+sidera course apply -p level=2 -p reboot=true site.star     # both levels, restarting if needed
+sidera course apply -p level=2 audit.star                   # score, with OpenSCAP
 ```
 
 For every rule of level 2, give it an empty disk and a password for `sudo`:
@@ -18,13 +18,13 @@ For every rule of level 2, give it an empty disk and a password for `sudo`:
 ```bash
 export SUDO_PASSWORD=...                                     # at least 14 characters of 4 classes
 export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
-sidereal course apply -f fleet-password.star -p level=2 -p reboot=true \
+sidera course apply -f fleet-password.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p grub_password_hash="$(cat grub.hash)" site.star
 ```
 
-`fleet.star` and `sidereal.yaml` point to the lab of this repository (`test/lab/lab.sh up`). `sidereal course preflight site.star` lists the parameters. Those to decide on:
+`fleet.star` and `sidera.yaml` point to the lab of this repository (`test/lab/lab.sh up`). `sidera course preflight site.star` lists the parameters. Those to decide on:
 
 - `keep`: packages the course would otherwise **remove**, such as `nginx`, `samba` or `rsync`.
 - `tcp_ports`: ports to open. The firewall drops everything else, except the SSH port of the connection.
@@ -56,7 +56,7 @@ The middle column was measured before the course learned to take out unused AppA
 
 ComplianceAsCode generates an Ansible playbook for the same profile. On the same machine, with ansible-core 2.22.1 and pipelining:
 
-| | sidereal | Ansible |
+| | sidera | Ansible |
 | --- | --- | --- |
 | First run | 185 s without the restart (one disk, no `sudo` password) | 634 s, no restart |
 | Second run | 7.2 s, 0 changes | 524 s, 20 changes |
@@ -77,7 +77,7 @@ The course returns these for each host, under `left_to_people`, if they apply:
 
 It sets up nftables and removes ufw: CIS wants one of them, and the profile that scores it expects nftables.
 
-## What it taught about sidereal
+## What it taught about sidera
 
 Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes. Both, and `cmd.sh`, also take a file of the project: the longer scripts of this course are next to the program that uses them (`cis/setup_apparmor.sh` for `cis/setup.star`).
 

@@ -12,7 +12,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // Param is one declared parameter: param.string(...) and friends.

@@ -17,11 +17,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/secret"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/secret"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 const (
@@ -31,7 +31,7 @@ const (
 	// DefaultConnectTimeout bounds the connection and the login.
 	DefaultConnectTimeout = 15 * time.Second
 
-	leaseDir     = "/tmp/.sidereal-lease"
+	leaseDir     = "/tmp/.sidera-lease"
 	deadAfter    = 45 * time.Second // a keepalive without an answer
 	cancelGrace  = 5 * time.Second  // a cancelled session, before its connection is cut
 	leaseTTL     = 10 * time.Minute
@@ -263,7 +263,7 @@ func (p *Pool) dial(ctx context.Context, h *fleet.Host) (*ssh.Client, error) {
 		return nil, err
 	}
 	var keyErr error
-	cfg := &ssh.ClientConfig{User: login, Auth: auth, ClientVersion: "SSH-2.0-sidereal"}
+	cfg := &ssh.ClientConfig{User: login, Auth: auth, ClientVersion: "SSH-2.0-sidera"}
 	if len(h.HostKeys) > 0 {
 		cfg.HostKeyAlgorithms = pinnedAlgorithms(h.HostKeys)
 		cfg.HostKeyCallback = func(_ string, _ net.Addr, key ssh.PublicKey) error {

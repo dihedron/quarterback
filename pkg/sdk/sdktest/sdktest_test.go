@@ -9,17 +9,17 @@ import (
 	"strings"
 	"testing"
 
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
-	"github.com/dihedron/sidereal/pkg/sdk"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 type in struct {
-	Path sdk.Path `sidereal:"path,required"`
-	Data string   `sidereal:"data,required"`
+	Path sdk.Path `sidera:"path,required"`
+	Data string   `sidera:"data,required"`
 }
 
 type out struct {
-	Size int `sidereal:"size"`
+	Size int `sidera:"size"`
 }
 
 // content writes a file; broken makes it report a change every time.

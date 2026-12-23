@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidera/internal/event"
 )
 
 var at = time.Date(2026, 12, 19, 8, 0, 0, 123456789, time.UTC)

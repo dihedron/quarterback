@@ -6,9 +6,9 @@
 // Regenerate with "make proto".
 syntax = "proto3";
 
-package sidereal.plugin.v1;
+package sidera.plugin.v1;
 
-option go_package = "github.com/dihedron/sidereal/pkg/plugin/v1;pluginv1";
+option go_package = "github.com/dihedron/sidera/pkg/plugin/v1;pluginv1";
 
 // Provider is implemented by every plugin.
 service Provider {
@@ -130,7 +130,7 @@ message Manifest {
   string version = 2; // MAJOR.MINOR.PATCH
   string doc = 3;
   repeated Operation operations = 4;
-  Schema config = 5;    // settings, plugins.<name> in sidereal.yaml
+  Schema config = 5;    // settings, plugins.<name> in sidera.yaml
   Schema fleet = 6; // set if the plugin implements FleetSource
 }
 

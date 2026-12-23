@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/durability"
-	"github.com/dihedron/sidereal/internal/fleet"
+	"github.com/dihedron/sidera/internal/durability"
+	"github.com/dihedron/sidera/internal/fleet"
 )
 
 func hosts(t testing.TB, n int) fleet.HostSet {

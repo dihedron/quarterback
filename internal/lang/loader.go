@@ -144,7 +144,7 @@ func (l *Loader) load(label string) (starlark.StringDict, error) {
 		g.Freeze()
 		return g, nil
 	case strings.HasPrefix(label, "@git//"):
-		return nil, fmt.Errorf("load %q: Git modules need a lockfile made by \"sidereal module lock\", which is not available yet", label)
+		return nil, fmt.Errorf("load %q: Git modules need a lockfile made by \"sidera module lock\", which is not available yet", label)
 	case strings.HasPrefix(label, "@std//"):
 		rel, err := modulePath(label, "@std//")
 		if err != nil {

@@ -5,58 +5,58 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // maxLocal caps a file of the controller that is read into memory.
 const maxLocal = 16 << 20
 
 type runIn struct {
-	Argv      []string              `sidereal:"argv,required" doc:"the command and its arguments, run without a shell"`
-	Dir       sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
-	Stdin     []byte                `sidereal:"stdin" doc:"what the command reads on its standard input"`
-	Env       map[string]string     `sidereal:"env" doc:"environment variables"`
-	SecretEnv map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
-	OK        []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Argv      []string              `sidera:"argv,required" doc:"the command and its arguments, run without a shell"`
+	Dir       sdk.Path              `sidera:"dir" doc:"directory to run it in"`
+	Stdin     []byte                `sidera:"stdin" doc:"what the command reads on its standard input"`
+	Env       map[string]string     `sidera:"env" doc:"environment variables"`
+	SecretEnv map[string]sdk.Secret `sidera:"secret_env" doc:"environment variables that are secrets"`
+	OK        []int                 `sidera:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type shIn struct {
-	Script      string                `sidereal:"script" doc:"the script, if it is one line; it stops at the first error, and has srlib"`
-	Src         string                `sidereal:"src" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
-	Args        []string              `sidereal:"args" doc:"its arguments"`
-	Interpreter string                `sidereal:"interpreter,enum=sh|bash,default=sh"`
-	Dir         sdk.Path              `sidereal:"dir" doc:"directory to run it in"`
-	Stdin       []byte                `sidereal:"stdin" doc:"what the script reads on its standard input"`
-	Env         map[string]string     `sidereal:"env" doc:"environment variables"`
-	SecretEnv   map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables that are secrets"`
-	OK          []int                 `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Script      string                `sidera:"script" doc:"the script, if it is one line; it stops at the first error, and has srlib"`
+	Src         string                `sidera:"src" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
+	Args        []string              `sidera:"args" doc:"its arguments"`
+	Interpreter string                `sidera:"interpreter,enum=sh|bash,default=sh"`
+	Dir         sdk.Path              `sidera:"dir" doc:"directory to run it in"`
+	Stdin       []byte                `sidera:"stdin" doc:"what the script reads on its standard input"`
+	Env         map[string]string     `sidera:"env" doc:"environment variables"`
+	SecretEnv   map[string]sdk.Secret `sidera:"secret_env" doc:"environment variables that are secrets"`
+	OK          []int                 `sidera:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type queryIn struct {
-	Script string   `sidereal:"script" doc:"a script that only looks: it runs in check mode too"`
-	Src    string   `sidereal:"src" doc:"the script, a file of the project, instead of script"`
-	Args   []string `sidereal:"args" doc:"its arguments"`
-	OK     []int    `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Script string   `sidera:"script" doc:"a script that only looks: it runs in check mode too"`
+	Src    string   `sidera:"src" doc:"the script, a file of the project, instead of script"`
+	Args   []string `sidera:"args" doc:"its arguments"`
+	OK     []int    `sidera:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type ensureIn struct {
-	Check     string                `sidereal:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
-	Script    string                `sidereal:"script" doc:"the script that makes the change; check must succeed after it"`
-	Src       string                `sidereal:"src" doc:"a file of the project that defines both, as the functions check and apply"`
-	Args      []string              `sidereal:"args" doc:"the arguments of both"`
-	Env       map[string]string     `sidereal:"env" doc:"environment variables of both"`
-	SecretEnv map[string]sdk.Secret `sidereal:"secret_env" doc:"environment variables of both that are secrets"`
+	Check     string                `sidera:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
+	Script    string                `sidera:"script" doc:"the script that makes the change; check must succeed after it"`
+	Src       string                `sidera:"src" doc:"a file of the project that defines both, as the functions check and apply"`
+	Args      []string              `sidera:"args" doc:"the arguments of both"`
+	Env       map[string]string     `sidera:"env" doc:"environment variables of both"`
+	SecretEnv map[string]sdk.Secret `sidera:"secret_env" doc:"environment variables of both that are secrets"`
 }
 
 type rawIn struct {
-	Line string `sidereal:"line,required" doc:"a command line for the login shell, without srlib or _become"`
-	OK   []int  `sidereal:"ok_codes" doc:"exit codes that are a success (default: 0)"`
+	Line string `sidera:"line,required" doc:"a command line for the login shell, without srlib or _become"`
+	OK   []int  `sidera:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
 
 type runOut struct {
-	ExitCode int    `sidereal:"exit_code"`
-	Stdout   string `sidereal:"stdout"`
-	Stderr   string `sidereal:"stderr"`
+	ExitCode int    `sidera:"exit_code"`
+	Stdout   string `sidera:"stdout"`
+	Stderr   string `sidera:"stderr"`
 }
 
 func cmdOps(e Env) []sdk.Operation {

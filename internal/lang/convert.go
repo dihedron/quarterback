@@ -9,7 +9,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // maxDepth bounds the nesting of converted values.

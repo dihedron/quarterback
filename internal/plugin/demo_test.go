@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // The test binary is also the plugin of the tests: installed under the data
@@ -28,31 +28,31 @@ func TestMain(m *testing.M) {
 }
 
 type contentIn struct {
-	Path  sdk.Path   `sidereal:"path,required" doc:"file to write"`
-	Data  string     `sidereal:"data"`
-	State string     `sidereal:"state,enum=present|absent,default=present"`
-	Mode  int        `sidereal:"mode,default=420"`
-	Token sdk.Secret `sidereal:"token"`
+	Path  sdk.Path   `sidera:"path,required" doc:"file to write"`
+	Data  string     `sidera:"data"`
+	State string     `sidera:"state,enum=present|absent,default=present"`
+	Mode  int        `sidera:"mode,default=420"`
+	Token sdk.Secret `sidera:"token"`
 	Auth  *struct {
-		User string     `sidereal:"user,required"`
-		Key  sdk.Secret `sidereal:"key"`
-	} `sidereal:"auth"`
-	Keys  map[string]sdk.Secret `sidereal:"keys"`
-	Wait  time.Duration         `sidereal:"wait,default=1s"`
-	Ratio float64               `sidereal:"ratio,default=0.5"`
-	Tags  []string              `sidereal:"tags"`
+		User string     `sidera:"user,required"`
+		Key  sdk.Secret `sidera:"key"`
+	} `sidera:"auth"`
+	Keys  map[string]sdk.Secret `sidera:"keys"`
+	Wait  time.Duration         `sidera:"wait,default=1s"`
+	Ratio float64               `sidera:"ratio,default=0.5"`
+	Tags  []string              `sidera:"tags"`
 }
 
 type contentOut struct {
-	Size  int    `sidereal:"size"`
-	Inode string `sidereal:"inode,known_after_apply"`
+	Size  int    `sidera:"size"`
+	Inode string `sidera:"inode,known_after_apply"`
 }
 
 type none struct{}
 
 type connectIn struct {
-	URL      string     `sidereal:"url,required"`
-	Password sdk.Secret `sidereal:"password,required"`
+	URL      string     `sidera:"url,required"`
+	Password sdk.Secret `sidera:"password,required"`
 }
 
 type api struct {
@@ -63,28 +63,28 @@ type api struct {
 }
 
 type nameIn struct {
-	Name string `sidereal:"name,required"`
+	Name string `sidera:"name,required"`
 }
 
 type itemOut struct {
-	Connects int `sidereal:"connects"`
+	Connects int `sidera:"connects"`
 }
 
 type keyOut struct {
-	Public  string     `sidereal:"public"`
-	Private sdk.Secret `sidereal:"private"`
+	Public  string     `sidera:"public"`
+	Private sdk.Secret `sidera:"private"`
 }
 
 type modeOut struct {
-	Mode string `sidereal:"mode,enum=a|b"`
+	Mode string `sidera:"mode,enum=a|b"`
 }
 
 type sayIn struct {
-	Secret sdk.Secret `sidereal:"secret,required"`
+	Secret sdk.Secret `sidera:"secret,required"`
 }
 
 type textOut struct {
-	Text string `sidereal:"text"`
+	Text string `sidera:"text"`
 }
 
 // demo exercises every part of the protocol. Its state lives as long as it.

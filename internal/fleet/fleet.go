@@ -12,7 +12,7 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/secret"
 	"golang.org/x/crypto/ssh"
 )
 

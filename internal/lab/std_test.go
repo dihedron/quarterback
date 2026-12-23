@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/std"
-	"github.com/dihedron/sidereal/pkg/sdk"
-	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/std"
+	"github.com/dihedron/sidera/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk/sdktest"
 )
 
 // TestStd runs every idempotent operation that changes a host twice on each
@@ -32,9 +32,9 @@ func TestStd(t *testing.T) {
 	for _, family := range []string{"debian", "alma", "alpine"} {
 		t.Run(family, func(t *testing.T) {
 			t.Parallel()
-			image := "sidereal-lab-init-" + family
+			image := "sidera-lab-init-" + family
 			docker(t, "build", "-q", "-t", image, "-f", "testdata/init-"+family+".Dockerfile", "testdata")
-			id := docker(t, "run", "-d", "--label", "sidereal-lab", "--cgroupns=private", "--cap-add", "SYS_ADMIN",
+			id := docker(t, "run", "-d", "--label", "sidera-lab", "--cgroupns=private", "--cap-add", "SYS_ADMIN",
 				"--security-opt", "apparmor=unconfined", "--tmpfs", "/run", "--tmpfs", "/run/lock", image)
 			defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
 			in := func(script string) string { return docker(t, "exec", id, "sh", "-c", script) }
@@ -59,9 +59,9 @@ func TestAbsentRace(t *testing.T) {
 	p := std.Plugin(std.Env{Version: "1.0.0", Root: t.TempDir(), RunDir: t.TempDir()})
 	for _, family := range []string{"debian", "alma", "alpine"} {
 		t.Run(family, func(t *testing.T) {
-			image := "sidereal-lab-init-" + family
+			image := "sidera-lab-init-" + family
 			docker(t, "build", "-q", "-t", image, "-f", "testdata/init-"+family+".Dockerfile", "testdata")
-			id := docker(t, "run", "-d", "--rm", "--label", "sidereal-lab", "--entrypoint", "sleep", image, "600")
+			id := docker(t, "run", "-d", "--rm", "--label", "sidera-lab", "--entrypoint", "sleep", image, "600")
 			defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
 			in := func(script string) string { return docker(t, "exec", id, "sh", "-c", script) }
 			docker(t, "cp", race, id+":/race")

@@ -1,5 +1,5 @@
 """Destroys the lab: its machines, volumes, project, network and pool. The
-confirmation is a parameter, the name of the project (-p destroy=sidereal-lab);
+confirmation is a parameter, the name of the project (-p destroy=sidera-lab);
 the owner key keeps the plugin from removing what the lab did not make."""
 
 load("@op//lxd", "lxd")

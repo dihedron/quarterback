@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/logbook"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/logbook"
 )
 
 // maxStderr is how many lines of a failed scriptlet's stderr are shown; the

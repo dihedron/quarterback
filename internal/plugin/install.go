@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidera/internal/lang"
 )
 
 // Install copies the binary in file to the plugin directory as name version

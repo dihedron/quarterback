@@ -26,13 +26,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Provider_GetManifest_FullMethodName = "/sidereal.plugin.v1.Provider/GetManifest"
-	Provider_Configure_FullMethodName   = "/sidereal.plugin.v1.Provider/Configure"
-	Provider_Check_FullMethodName       = "/sidereal.plugin.v1.Provider/Check"
-	Provider_Apply_FullMethodName       = "/sidereal.plugin.v1.Provider/Apply"
-	Provider_Connect_FullMethodName     = "/sidereal.plugin.v1.Provider/Connect"
-	Provider_Disconnect_FullMethodName  = "/sidereal.plugin.v1.Provider/Disconnect"
-	Provider_Shutdown_FullMethodName    = "/sidereal.plugin.v1.Provider/Shutdown"
+	Provider_GetManifest_FullMethodName = "/sidera.plugin.v1.Provider/GetManifest"
+	Provider_Configure_FullMethodName   = "/sidera.plugin.v1.Provider/Configure"
+	Provider_Check_FullMethodName       = "/sidera.plugin.v1.Provider/Check"
+	Provider_Apply_FullMethodName       = "/sidera.plugin.v1.Provider/Apply"
+	Provider_Connect_FullMethodName     = "/sidera.plugin.v1.Provider/Connect"
+	Provider_Disconnect_FullMethodName  = "/sidera.plugin.v1.Provider/Disconnect"
+	Provider_Shutdown_FullMethodName    = "/sidera.plugin.v1.Provider/Shutdown"
 )
 
 // ProviderClient is the client API for Provider service.
@@ -339,7 +339,7 @@ func _Provider_Shutdown_Handler(srv interface{}, ctx context.Context, dec func(i
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Provider_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "sidereal.plugin.v1.Provider",
+	ServiceName: "sidera.plugin.v1.Provider",
 	HandlerType: (*ProviderServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -376,7 +376,7 @@ var Provider_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	FleetSource_List_FullMethodName = "/sidereal.plugin.v1.FleetSource/List"
+	FleetSource_List_FullMethodName = "/sidera.plugin.v1.FleetSource/List"
 )
 
 // FleetSourceClient is the client API for FleetSource service.
@@ -471,7 +471,7 @@ func _FleetSource_List_Handler(srv interface{}, ctx context.Context, dec func(in
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var FleetSource_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "sidereal.plugin.v1.FleetSource",
+	ServiceName: "sidera.plugin.v1.FleetSource",
 	HandlerType: (*FleetSourceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -484,10 +484,10 @@ var FleetSource_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Executor_Exec_FullMethodName     = "/sidereal.plugin.v1.Executor/Exec"
-	Executor_Put_FullMethodName      = "/sidereal.plugin.v1.Executor/Put"
-	Executor_Get_FullMethodName      = "/sidereal.plugin.v1.Executor/Get"
-	Executor_Features_FullMethodName = "/sidereal.plugin.v1.Executor/Features"
+	Executor_Exec_FullMethodName     = "/sidera.plugin.v1.Executor/Exec"
+	Executor_Put_FullMethodName      = "/sidera.plugin.v1.Executor/Put"
+	Executor_Get_FullMethodName      = "/sidera.plugin.v1.Executor/Get"
+	Executor_Features_FullMethodName = "/sidera.plugin.v1.Executor/Features"
 )
 
 // ExecutorClient is the client API for Executor service.
@@ -679,7 +679,7 @@ func _Executor_Features_Handler(srv interface{}, ctx context.Context, dec func(i
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Executor_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "sidereal.plugin.v1.Executor",
+	ServiceName: "sidera.plugin.v1.Executor",
 	HandlerType: (*ExecutorServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -707,7 +707,7 @@ var Executor_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Events_Emit_FullMethodName = "/sidereal.plugin.v1.Events/Emit"
+	Events_Emit_FullMethodName = "/sidera.plugin.v1.Events/Emit"
 )
 
 // EventsClient is the client API for Events service.
@@ -800,7 +800,7 @@ func _Events_Emit_Handler(srv interface{}, ctx context.Context, dec func(interfa
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Events_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "sidereal.plugin.v1.Events",
+	ServiceName: "sidera.plugin.v1.Events",
 	HandlerType: (*EventsServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{

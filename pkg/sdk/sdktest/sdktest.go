@@ -17,13 +17,13 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/remote"
-	"github.com/dihedron/sidereal/internal/secret"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/remote"
+	"github.com/dihedron/sidera/internal/secret"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // Target is what operations on hosts act on; Shell is one.

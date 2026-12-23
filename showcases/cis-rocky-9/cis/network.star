@@ -31,7 +31,7 @@ SYSCTL_IPV6 = {"accept_ra": 0, "accept_redirects": 0, "accept_source_route": 0}
 
 # 4: everything else is dropped. lo is trusted, but not what claims to be lo.
 ZONE = """<?xml version="1.0" encoding="utf-8"?>
-<!-- CIS Rocky Linux 9: firewall. Managed by sidereal. -->
+<!-- CIS Rocky Linux 9: firewall. Managed by sidera. -->
 <zone>
   <short>Public</short>
   <service name="dhcpv6-client"/>
@@ -43,7 +43,7 @@ ZONE = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 TRUSTED = """<?xml version="1.0" encoding="utf-8"?>
-<!-- CIS Rocky Linux 9: firewall. Managed by sidereal. -->
+<!-- CIS Rocky Linux 9: firewall. Managed by sidera. -->
 <zone target="ACCEPT">
   <short>Trusted</short>
   <interface name="lo"/>

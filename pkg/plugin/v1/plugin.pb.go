@@ -479,7 +479,7 @@ func (x *Map) GetFields() map[string]*Value {
 
 type Type struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=sidereal.plugin.v1.Kind" json:"kind,omitempty"`
+	Kind          Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=sidera.plugin.v1.Kind" json:"kind,omitempty"`
 	Elem          *Type                  `protobuf:"bytes,2,opt,name=elem,proto3" json:"elem,omitempty"`     // list, map, optional
 	Values        []string               `protobuf:"bytes,3,rep,name=values,proto3" json:"values,omitempty"` // enum
 	Record        *Schema                `protobuf:"bytes,4,opt,name=record,proto3" json:"record,omitempty"` // record
@@ -719,7 +719,7 @@ type Manifest struct {
 	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"` // MAJOR.MINOR.PATCH
 	Doc           string                 `protobuf:"bytes,3,opt,name=doc,proto3" json:"doc,omitempty"`
 	Operations    []*Operation           `protobuf:"bytes,4,rep,name=operations,proto3" json:"operations,omitempty"`
-	Config        *Schema                `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"` // settings, plugins.<name> in sidereal.yaml
+	Config        *Schema                `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"` // settings, plugins.<name> in sidera.yaml
 	Fleet         *Schema                `protobuf:"bytes,6,opt,name=fleet,proto3" json:"fleet,omitempty"`   // set if the plugin implements FleetSource
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -801,7 +801,7 @@ type Operation struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Kind      OperationKind          `protobuf:"varint,3,opt,name=kind,proto3,enum=sidereal.plugin.v1.OperationKind" json:"kind,omitempty"`
+	Kind      OperationKind          `protobuf:"varint,3,opt,name=kind,proto3,enum=sidera.plugin.v1.OperationKind" json:"kind,omitempty"`
 	Input     *Schema                `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`
 	Output    *Schema                `protobuf:"bytes,5,opt,name=output,proto3" json:"output,omitempty"`
 	// Apply then Check reports no change. Otherwise the operation is applied
@@ -2399,7 +2399,7 @@ func (x *FeaturesResponse) GetFeatures() map[string]string {
 type EmitRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
-	Level         Level                  `protobuf:"varint,2,opt,name=level,proto3,enum=sidereal.plugin.v1.Level" json:"level,omitempty"`
+	Level         Level                  `protobuf:"varint,2,opt,name=level,proto3,enum=sidera.plugin.v1.Level" json:"level,omitempty"`
 	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	Fields        map[string]string      `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
@@ -2504,53 +2504,53 @@ var File_pkg_plugin_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\n" +
-	"\x1apkg/plugin/v1/plugin.proto\x12\x12sidereal.plugin.v1\"\xe0\x01\n" +
+	"\x1apkg/plugin/v1/plugin.proto\x12\x10sidera.plugin.v1\"\xdc\x01\n" +
 	"\x05Value\x12\x14\n" +
 	"\x04bool\x18\x01 \x01(\bH\x00R\x04bool\x12\x12\n" +
 	"\x03int\x18\x02 \x01(\x03H\x00R\x03int\x12\x16\n" +
 	"\x05float\x18\x03 \x01(\x01H\x00R\x05float\x12\x18\n" +
 	"\x06string\x18\x04 \x01(\tH\x00R\x06string\x12\x16\n" +
-	"\x05bytes\x18\x05 \x01(\fH\x00R\x05bytes\x12.\n" +
-	"\x04list\x18\x06 \x01(\v2\x18.sidereal.plugin.v1.ListH\x00R\x04list\x12+\n" +
-	"\x03map\x18\a \x01(\v2\x17.sidereal.plugin.v1.MapH\x00R\x03mapB\x06\n" +
-	"\x04kind\"7\n" +
-	"\x04List\x12/\n" +
-	"\x05items\x18\x01 \x03(\v2\x19.sidereal.plugin.v1.ValueR\x05items\"\x98\x01\n" +
-	"\x03Map\x12;\n" +
-	"\x06fields\x18\x01 \x03(\v2#.sidereal.plugin.v1.Map.FieldsEntryR\x06fields\x1aT\n" +
+	"\x05bytes\x18\x05 \x01(\fH\x00R\x05bytes\x12,\n" +
+	"\x04list\x18\x06 \x01(\v2\x16.sidera.plugin.v1.ListH\x00R\x04list\x12)\n" +
+	"\x03map\x18\a \x01(\v2\x15.sidera.plugin.v1.MapH\x00R\x03mapB\x06\n" +
+	"\x04kind\"5\n" +
+	"\x04List\x12-\n" +
+	"\x05items\x18\x01 \x03(\v2\x17.sidera.plugin.v1.ValueR\x05items\"\x94\x01\n" +
+	"\x03Map\x129\n" +
+	"\x06fields\x18\x01 \x03(\v2!.sidera.plugin.v1.Map.FieldsEntryR\x06fields\x1aR\n" +
 	"\vFieldsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.sidereal.plugin.v1.ValueR\x05value:\x028\x01\"\xae\x01\n" +
-	"\x04Type\x12,\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x18.sidereal.plugin.v1.KindR\x04kind\x12,\n" +
-	"\x04elem\x18\x02 \x01(\v2\x18.sidereal.plugin.v1.TypeR\x04elem\x12\x16\n" +
-	"\x06values\x18\x03 \x03(\tR\x06values\x122\n" +
-	"\x06record\x18\x04 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x06record\";\n" +
-	"\x06Schema\x121\n" +
-	"\x06fields\x18\x01 \x03(\v2\x19.sidereal.plugin.v1.FieldR\x06fields\"\xd8\x01\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.sidera.plugin.v1.ValueR\x05value:\x028\x01\"\xa8\x01\n" +
+	"\x04Type\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.sidera.plugin.v1.KindR\x04kind\x12*\n" +
+	"\x04elem\x18\x02 \x01(\v2\x16.sidera.plugin.v1.TypeR\x04elem\x12\x16\n" +
+	"\x06values\x18\x03 \x03(\tR\x06values\x120\n" +
+	"\x06record\x18\x04 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x06record\"9\n" +
+	"\x06Schema\x12/\n" +
+	"\x06fields\x18\x01 \x03(\v2\x17.sidera.plugin.v1.FieldR\x06fields\"\xd4\x01\n" +
 	"\x05Field\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12,\n" +
-	"\x04type\x18\x02 \x01(\v2\x18.sidereal.plugin.v1.TypeR\x04type\x12\x1a\n" +
-	"\brequired\x18\x03 \x01(\bR\brequired\x123\n" +
-	"\adefault\x18\x04 \x01(\v2\x19.sidereal.plugin.v1.ValueR\adefault\x12*\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12*\n" +
+	"\x04type\x18\x02 \x01(\v2\x16.sidera.plugin.v1.TypeR\x04type\x12\x1a\n" +
+	"\brequired\x18\x03 \x01(\bR\brequired\x121\n" +
+	"\adefault\x18\x04 \x01(\v2\x17.sidera.plugin.v1.ValueR\adefault\x12*\n" +
 	"\x11known_after_apply\x18\x05 \x01(\bR\x0fknownAfterApply\x12\x10\n" +
 	"\x03doc\x18\x06 \x01(\tR\x03doc\"\x14\n" +
-	"\x12GetManifestRequest\"\xef\x01\n" +
+	"\x12GetManifestRequest\"\xe9\x01\n" +
 	"\bManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x10\n" +
-	"\x03doc\x18\x03 \x01(\tR\x03doc\x12=\n" +
+	"\x03doc\x18\x03 \x01(\tR\x03doc\x12;\n" +
 	"\n" +
-	"operations\x18\x04 \x03(\v2\x1d.sidereal.plugin.v1.OperationR\n" +
-	"operations\x122\n" +
-	"\x06config\x18\x05 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x06config\x120\n" +
-	"\x05fleet\x18\x06 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x05fleet\"\xa8\x03\n" +
+	"operations\x18\x04 \x03(\v2\x1b.sidera.plugin.v1.OperationR\n" +
+	"operations\x120\n" +
+	"\x06config\x18\x05 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x06config\x12.\n" +
+	"\x05fleet\x18\x06 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x05fleet\"\xa2\x03\n" +
 	"\tOperation\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x125\n" +
-	"\x04kind\x18\x03 \x01(\x0e2!.sidereal.plugin.v1.OperationKindR\x04kind\x120\n" +
-	"\x05input\x18\x04 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x05input\x122\n" +
-	"\x06output\x18\x05 \x01(\v2\x1a.sidereal.plugin.v1.SchemaR\x06output\x12\x1e\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x123\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1f.sidera.plugin.v1.OperationKindR\x04kind\x12.\n" +
+	"\x05input\x18\x04 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x05input\x120\n" +
+	"\x06output\x18\x05 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x06output\x12\x1e\n" +
 	"\n" +
 	"idempotent\x18\x06 \x01(\bR\n" +
 	"idempotent\x12\x1f\n" +
@@ -2560,104 +2560,104 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x0frequires_become\x18\t \x01(\bR\x0erequiresBecome\x12'\n" +
 	"\x0fdefault_timeout\x18\n" +
 	" \x01(\tR\x0edefaultTimeout\x12\x10\n" +
-	"\x03doc\x18\v \x01(\tR\x03doc\"\x84\x02\n" +
+	"\x03doc\x18\v \x01(\tR\x03doc\"\x80\x02\n" +
 	"\x10ConfigureRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1f\n" +
 	"\vcallback_id\x18\x02 \x01(\rR\n" +
-	"callbackId\x12/\n" +
-	"\x06config\x18\x03 \x01(\v2\x17.sidereal.plugin.v1.MapR\x06config\x12K\n" +
-	"\asecrets\x18\x04 \x03(\v21.sidereal.plugin.v1.ConfigureRequest.SecretsEntryR\asecrets\x1a:\n" +
+	"callbackId\x12-\n" +
+	"\x06config\x18\x03 \x01(\v2\x15.sidera.plugin.v1.MapR\x06config\x12I\n" +
+	"\asecrets\x18\x04 \x03(\v2/.sidera.plugin.v1.ConfigureRequest.SecretsEntryR\asecrets\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\x13\n" +
-	"\x11ConfigureResponse\"\xdf\x02\n" +
+	"\x11ConfigureResponse\"\xd9\x02\n" +
 	"\vCallRequest\x12\x1c\n" +
-	"\toperation\x18\x01 \x01(\tR\toperation\x12+\n" +
-	"\x04args\x18\x02 \x01(\v2\x17.sidereal.plugin.v1.MapR\x04args\x12F\n" +
-	"\asecrets\x18\x03 \x03(\v2,.sidereal.plugin.v1.CallRequest.SecretsEntryR\asecrets\x12\x16\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12)\n" +
+	"\x04args\x18\x02 \x01(\v2\x15.sidera.plugin.v1.MapR\x04args\x12D\n" +
+	"\asecrets\x18\x03 \x03(\v2*.sidera.plugin.v1.CallRequest.SecretsEntryR\asecrets\x12\x16\n" +
 	"\x06handle\x18\x04 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04host\x18\x05 \x01(\tR\x04host\x12\x1f\n" +
 	"\vendpoint_id\x18\x06 \x01(\tR\n" +
-	"endpointId\x124\n" +
-	"\x04plan\x18\a \x01(\v2 .sidereal.plugin.v1.CallResponseR\x04plan\x1a:\n" +
+	"endpointId\x122\n" +
+	"\x04plan\x18\a \x01(\v2\x1e.sidera.plugin.v1.CallResponseR\x04plan\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\xa3\x02\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\x9d\x02\n" +
 	"\fCallResponse\x12\x18\n" +
 	"\achanged\x18\x01 \x01(\bR\achanged\x12\x12\n" +
-	"\x04diff\x18\x02 \x01(\tR\x04diff\x12/\n" +
-	"\x06output\x18\x03 \x01(\v2\x17.sidereal.plugin.v1.MapR\x06output\x12G\n" +
-	"\asecrets\x18\x04 \x03(\v2-.sidereal.plugin.v1.CallResponse.SecretsEntryR\asecrets\x12/\n" +
-	"\x05error\x18\x05 \x01(\v2\x19.sidereal.plugin.v1.ErrorR\x05error\x1a:\n" +
+	"\x04diff\x18\x02 \x01(\tR\x04diff\x12-\n" +
+	"\x06output\x18\x03 \x01(\v2\x15.sidera.plugin.v1.MapR\x06output\x12E\n" +
+	"\asecrets\x18\x04 \x03(\v2+.sidera.plugin.v1.CallResponse.SecretsEntryR\asecrets\x12-\n" +
+	"\x05error\x18\x05 \x01(\v2\x17.sidera.plugin.v1.ErrorR\x05error\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"5\n" +
 	"\x05Error\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\x87\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x83\x02\n" +
 	"\x0eConnectRequest\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x1f\n" +
 	"\vendpoint_id\x18\x02 \x01(\tR\n" +
-	"endpointId\x12/\n" +
-	"\x06config\x18\x03 \x01(\v2\x17.sidereal.plugin.v1.MapR\x06config\x12I\n" +
-	"\asecrets\x18\x04 \x03(\v2/.sidereal.plugin.v1.ConnectRequest.SecretsEntryR\asecrets\x1a:\n" +
+	"endpointId\x12-\n" +
+	"\x06config\x18\x03 \x01(\v2\x15.sidera.plugin.v1.MapR\x06config\x12G\n" +
+	"\asecrets\x18\x04 \x03(\v2-.sidera.plugin.v1.ConnectRequest.SecretsEntryR\asecrets\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"B\n" +
-	"\x0fConnectResponse\x12/\n" +
-	"\x05error\x18\x01 \x01(\v2\x19.sidereal.plugin.v1.ErrorR\x05error\"4\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"@\n" +
+	"\x0fConnectResponse\x12-\n" +
+	"\x05error\x18\x01 \x01(\v2\x17.sidera.plugin.v1.ErrorR\x05error\"4\n" +
 	"\x11DisconnectRequest\x12\x1f\n" +
 	"\vendpoint_id\x18\x01 \x01(\tR\n" +
 	"endpointId\"\x14\n" +
 	"\x12DisconnectResponse\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse\"\xc2\x01\n" +
-	"\vListRequest\x12/\n" +
-	"\x06config\x18\x01 \x01(\v2\x17.sidereal.plugin.v1.MapR\x06config\x12F\n" +
-	"\asecrets\x18\x02 \x03(\v2,.sidereal.plugin.v1.ListRequest.SecretsEntryR\asecrets\x1a:\n" +
+	"\x10ShutdownResponse\"\xbe\x01\n" +
+	"\vListRequest\x12-\n" +
+	"\x06config\x18\x01 \x01(\v2\x15.sidera.plugin.v1.MapR\x06config\x12D\n" +
+	"\asecrets\x18\x02 \x03(\v2*.sidera.plugin.v1.ListRequest.SecretsEntryR\asecrets\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"q\n" +
-	"\fListResponse\x121\n" +
-	"\x06groups\x18\x01 \x03(\v2\x19.sidereal.plugin.v1.GroupR\x06groups\x12.\n" +
-	"\x05hosts\x18\x02 \x03(\v2\x18.sidereal.plugin.v1.HostR\x05hosts\"H\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"m\n" +
+	"\fListResponse\x12/\n" +
+	"\x06groups\x18\x01 \x03(\v2\x17.sidera.plugin.v1.GroupR\x06groups\x12,\n" +
+	"\x05hosts\x18\x02 \x03(\v2\x16.sidera.plugin.v1.HostR\x05hosts\"F\n" +
 	"\x05Group\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12+\n" +
-	"\x04vars\x18\x02 \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\"\xd6\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
+	"\x04vars\x18\x02 \x01(\v2\x15.sidera.plugin.v1.MapR\x04vars\"\xd4\x01\n" +
 	"\x04Host\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\x05R\x04port\x12\x12\n" +
 	"\x04user\x18\x04 \x01(\tR\x04user\x12\x16\n" +
 	"\x06become\x18\x05 \x01(\tR\x06become\x12\x16\n" +
-	"\x06groups\x18\x06 \x03(\tR\x06groups\x12+\n" +
-	"\x04vars\x18\a \x01(\v2\x17.sidereal.plugin.v1.MapR\x04vars\x12\x1b\n" +
-	"\thost_keys\x18\b \x01(\tR\bhostKeys\"\xa8\x02\n" +
+	"\x06groups\x18\x06 \x03(\tR\x06groups\x12)\n" +
+	"\x04vars\x18\a \x01(\v2\x15.sidera.plugin.v1.MapR\x04vars\x12\x1b\n" +
+	"\thost_keys\x18\b \x01(\tR\bhostKeys\"\xa6\x02\n" +
 	"\vExecRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06script\x18\x03 \x01(\tR\x06script\x12\x12\n" +
 	"\x04args\x18\x04 \x03(\tR\x04args\x12 \n" +
 	"\vinterpreter\x18\x05 \x01(\tR\vinterpreter\x12\x14\n" +
-	"\x05stdin\x18\x06 \x01(\fR\x05stdin\x12:\n" +
-	"\x03env\x18\a \x03(\v2(.sidereal.plugin.v1.ExecRequest.EnvEntryR\x03env\x12\x15\n" +
+	"\x05stdin\x18\x06 \x01(\fR\x05stdin\x128\n" +
+	"\x03env\x18\a \x03(\v2&.sidera.plugin.v1.ExecRequest.EnvEntryR\x03env\x12\x15\n" +
 	"\x06at_end\x18\b \x01(\bR\x05atEnd\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xaf\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xad\x01\n" +
 	"\fExecResponse\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\fR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x03 \x01(\fR\x06stderr\x12\x1c\n" +
-	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x124\n" +
-	"\arecords\x18\x05 \x03(\v2\x1a.sidereal.plugin.v1.RecordR\arecords\"D\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x122\n" +
+	"\arecords\x18\x05 \x03(\v2\x18.sidera.plugin.v1.RecordR\arecords\"D\n" +
 	"\x06Record\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x03 \x01(\fR\x05value\"e\n" +
+	"\x05value\x18\x03 \x01(\fR\x05value\"c\n" +
 	"\n" +
-	"PutRequest\x127\n" +
-	"\x06header\x18\x01 \x01(\v2\x1d.sidereal.plugin.v1.PutHeaderH\x00R\x06header\x12\x16\n" +
+	"PutRequest\x125\n" +
+	"\x06header\x18\x01 \x01(\v2\x1b.sidera.plugin.v1.PutHeaderH\x00R\x06header\x12\x16\n" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
 	"\x04part\"a\n" +
 	"\tPutHeader\x12\x16\n" +
@@ -2674,17 +2674,17 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"?\n" +
 	"\x0fFeaturesRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x14\n" +
-	"\x05names\x18\x02 \x03(\tR\x05names\"\x9f\x01\n" +
-	"\x10FeaturesResponse\x12N\n" +
-	"\bfeatures\x18\x01 \x03(\v22.sidereal.plugin.v1.FeaturesResponse.FeaturesEntryR\bfeatures\x1a;\n" +
+	"\x05names\x18\x02 \x03(\tR\x05names\"\x9d\x01\n" +
+	"\x10FeaturesResponse\x12L\n" +
+	"\bfeatures\x18\x01 \x03(\v20.sidera.plugin.v1.FeaturesResponse.FeaturesEntryR\bfeatures\x1a;\n" +
 	"\rFeaturesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xec\x01\n" +
 	"\vEmitRequest\x12\x16\n" +
-	"\x06handle\x18\x01 \x01(\tR\x06handle\x12/\n" +
-	"\x05level\x18\x02 \x01(\x0e2\x19.sidereal.plugin.v1.LevelR\x05level\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\x12C\n" +
-	"\x06fields\x18\x04 \x03(\v2+.sidereal.plugin.v1.EmitRequest.FieldsEntryR\x06fields\x1a9\n" +
+	"\x06handle\x18\x01 \x01(\tR\x06handle\x12-\n" +
+	"\x05level\x18\x02 \x01(\x0e2\x17.sidera.plugin.v1.LevelR\x05level\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12A\n" +
+	"\x06fields\x18\x04 \x03(\v2).sidera.plugin.v1.EmitRequest.FieldsEntryR\x06fields\x1a9\n" +
 	"\vFieldsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x0e\n" +
@@ -2720,25 +2720,25 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"LEVEL_INFO\x10\x02\x12\x0e\n" +
 	"\n" +
 	"LEVEL_WARN\x10\x03\x12\x12\n" +
-	"\x0eLEVEL_PROGRESS\x10\x042\xd9\x04\n" +
-	"\bProvider\x12S\n" +
-	"\vGetManifest\x12&.sidereal.plugin.v1.GetManifestRequest\x1a\x1c.sidereal.plugin.v1.Manifest\x12X\n" +
-	"\tConfigure\x12$.sidereal.plugin.v1.ConfigureRequest\x1a%.sidereal.plugin.v1.ConfigureResponse\x12J\n" +
-	"\x05Check\x12\x1f.sidereal.plugin.v1.CallRequest\x1a .sidereal.plugin.v1.CallResponse\x12J\n" +
-	"\x05Apply\x12\x1f.sidereal.plugin.v1.CallRequest\x1a .sidereal.plugin.v1.CallResponse\x12R\n" +
-	"\aConnect\x12\".sidereal.plugin.v1.ConnectRequest\x1a#.sidereal.plugin.v1.ConnectResponse\x12[\n" +
+	"\x0eLEVEL_PROGRESS\x10\x042\xbd\x04\n" +
+	"\bProvider\x12O\n" +
+	"\vGetManifest\x12$.sidera.plugin.v1.GetManifestRequest\x1a\x1a.sidera.plugin.v1.Manifest\x12T\n" +
+	"\tConfigure\x12\".sidera.plugin.v1.ConfigureRequest\x1a#.sidera.plugin.v1.ConfigureResponse\x12F\n" +
+	"\x05Check\x12\x1d.sidera.plugin.v1.CallRequest\x1a\x1e.sidera.plugin.v1.CallResponse\x12F\n" +
+	"\x05Apply\x12\x1d.sidera.plugin.v1.CallRequest\x1a\x1e.sidera.plugin.v1.CallResponse\x12N\n" +
+	"\aConnect\x12 .sidera.plugin.v1.ConnectRequest\x1a!.sidera.plugin.v1.ConnectResponse\x12W\n" +
 	"\n" +
-	"Disconnect\x12%.sidereal.plugin.v1.DisconnectRequest\x1a&.sidereal.plugin.v1.DisconnectResponse\x12U\n" +
-	"\bShutdown\x12#.sidereal.plugin.v1.ShutdownRequest\x1a$.sidereal.plugin.v1.ShutdownResponse2X\n" +
-	"\vFleetSource\x12I\n" +
-	"\x04List\x12\x1f.sidereal.plugin.v1.ListRequest\x1a .sidereal.plugin.v1.ListResponse2\xc0\x02\n" +
-	"\bExecutor\x12I\n" +
-	"\x04Exec\x12\x1f.sidereal.plugin.v1.ExecRequest\x1a .sidereal.plugin.v1.ExecResponse\x12H\n" +
-	"\x03Put\x12\x1e.sidereal.plugin.v1.PutRequest\x1a\x1f.sidereal.plugin.v1.PutResponse(\x01\x12H\n" +
-	"\x03Get\x12\x1e.sidereal.plugin.v1.GetRequest\x1a\x1f.sidereal.plugin.v1.GetResponse0\x01\x12U\n" +
-	"\bFeatures\x12#.sidereal.plugin.v1.FeaturesRequest\x1a$.sidereal.plugin.v1.FeaturesResponse2S\n" +
-	"\x06Events\x12I\n" +
-	"\x04Emit\x12\x1f.sidereal.plugin.v1.EmitRequest\x1a .sidereal.plugin.v1.EmitResponseB5Z3github.com/dihedron/sidereal/pkg/plugin/v1;pluginv1b\x06proto3"
+	"Disconnect\x12#.sidera.plugin.v1.DisconnectRequest\x1a$.sidera.plugin.v1.DisconnectResponse\x12Q\n" +
+	"\bShutdown\x12!.sidera.plugin.v1.ShutdownRequest\x1a\".sidera.plugin.v1.ShutdownResponse2T\n" +
+	"\vFleetSource\x12E\n" +
+	"\x04List\x12\x1d.sidera.plugin.v1.ListRequest\x1a\x1e.sidera.plugin.v1.ListResponse2\xb0\x02\n" +
+	"\bExecutor\x12E\n" +
+	"\x04Exec\x12\x1d.sidera.plugin.v1.ExecRequest\x1a\x1e.sidera.plugin.v1.ExecResponse\x12D\n" +
+	"\x03Put\x12\x1c.sidera.plugin.v1.PutRequest\x1a\x1d.sidera.plugin.v1.PutResponse(\x01\x12D\n" +
+	"\x03Get\x12\x1c.sidera.plugin.v1.GetRequest\x1a\x1d.sidera.plugin.v1.GetResponse0\x01\x12Q\n" +
+	"\bFeatures\x12!.sidera.plugin.v1.FeaturesRequest\x1a\".sidera.plugin.v1.FeaturesResponse2O\n" +
+	"\x06Events\x12E\n" +
+	"\x04Emit\x12\x1d.sidera.plugin.v1.EmitRequest\x1a\x1e.sidera.plugin.v1.EmitResponseB3Z1github.com/dihedron/sidera/pkg/plugin/v1;pluginv1b\x06proto3"
 
 var (
 	file_pkg_plugin_v1_plugin_proto_rawDescOnce sync.Once
@@ -2755,122 +2755,122 @@ func file_pkg_plugin_v1_plugin_proto_rawDescGZIP() []byte {
 var file_pkg_plugin_v1_plugin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_pkg_plugin_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_pkg_plugin_v1_plugin_proto_goTypes = []any{
-	(Kind)(0),                  // 0: sidereal.plugin.v1.Kind
-	(OperationKind)(0),         // 1: sidereal.plugin.v1.OperationKind
-	(Level)(0),                 // 2: sidereal.plugin.v1.Level
-	(*Value)(nil),              // 3: sidereal.plugin.v1.Value
-	(*List)(nil),               // 4: sidereal.plugin.v1.List
-	(*Map)(nil),                // 5: sidereal.plugin.v1.Map
-	(*Type)(nil),               // 6: sidereal.plugin.v1.Type
-	(*Schema)(nil),             // 7: sidereal.plugin.v1.Schema
-	(*Field)(nil),              // 8: sidereal.plugin.v1.Field
-	(*GetManifestRequest)(nil), // 9: sidereal.plugin.v1.GetManifestRequest
-	(*Manifest)(nil),           // 10: sidereal.plugin.v1.Manifest
-	(*Operation)(nil),          // 11: sidereal.plugin.v1.Operation
-	(*ConfigureRequest)(nil),   // 12: sidereal.plugin.v1.ConfigureRequest
-	(*ConfigureResponse)(nil),  // 13: sidereal.plugin.v1.ConfigureResponse
-	(*CallRequest)(nil),        // 14: sidereal.plugin.v1.CallRequest
-	(*CallResponse)(nil),       // 15: sidereal.plugin.v1.CallResponse
-	(*Error)(nil),              // 16: sidereal.plugin.v1.Error
-	(*ConnectRequest)(nil),     // 17: sidereal.plugin.v1.ConnectRequest
-	(*ConnectResponse)(nil),    // 18: sidereal.plugin.v1.ConnectResponse
-	(*DisconnectRequest)(nil),  // 19: sidereal.plugin.v1.DisconnectRequest
-	(*DisconnectResponse)(nil), // 20: sidereal.plugin.v1.DisconnectResponse
-	(*ShutdownRequest)(nil),    // 21: sidereal.plugin.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),   // 22: sidereal.plugin.v1.ShutdownResponse
-	(*ListRequest)(nil),        // 23: sidereal.plugin.v1.ListRequest
-	(*ListResponse)(nil),       // 24: sidereal.plugin.v1.ListResponse
-	(*Group)(nil),              // 25: sidereal.plugin.v1.Group
-	(*Host)(nil),               // 26: sidereal.plugin.v1.Host
-	(*ExecRequest)(nil),        // 27: sidereal.plugin.v1.ExecRequest
-	(*ExecResponse)(nil),       // 28: sidereal.plugin.v1.ExecResponse
-	(*Record)(nil),             // 29: sidereal.plugin.v1.Record
-	(*PutRequest)(nil),         // 30: sidereal.plugin.v1.PutRequest
-	(*PutHeader)(nil),          // 31: sidereal.plugin.v1.PutHeader
-	(*PutResponse)(nil),        // 32: sidereal.plugin.v1.PutResponse
-	(*GetRequest)(nil),         // 33: sidereal.plugin.v1.GetRequest
-	(*GetResponse)(nil),        // 34: sidereal.plugin.v1.GetResponse
-	(*FeaturesRequest)(nil),    // 35: sidereal.plugin.v1.FeaturesRequest
-	(*FeaturesResponse)(nil),   // 36: sidereal.plugin.v1.FeaturesResponse
-	(*EmitRequest)(nil),        // 37: sidereal.plugin.v1.EmitRequest
-	(*EmitResponse)(nil),       // 38: sidereal.plugin.v1.EmitResponse
-	nil,                        // 39: sidereal.plugin.v1.Map.FieldsEntry
-	nil,                        // 40: sidereal.plugin.v1.ConfigureRequest.SecretsEntry
-	nil,                        // 41: sidereal.plugin.v1.CallRequest.SecretsEntry
-	nil,                        // 42: sidereal.plugin.v1.CallResponse.SecretsEntry
-	nil,                        // 43: sidereal.plugin.v1.ConnectRequest.SecretsEntry
-	nil,                        // 44: sidereal.plugin.v1.ListRequest.SecretsEntry
-	nil,                        // 45: sidereal.plugin.v1.ExecRequest.EnvEntry
-	nil,                        // 46: sidereal.plugin.v1.FeaturesResponse.FeaturesEntry
-	nil,                        // 47: sidereal.plugin.v1.EmitRequest.FieldsEntry
+	(Kind)(0),                  // 0: sidera.plugin.v1.Kind
+	(OperationKind)(0),         // 1: sidera.plugin.v1.OperationKind
+	(Level)(0),                 // 2: sidera.plugin.v1.Level
+	(*Value)(nil),              // 3: sidera.plugin.v1.Value
+	(*List)(nil),               // 4: sidera.plugin.v1.List
+	(*Map)(nil),                // 5: sidera.plugin.v1.Map
+	(*Type)(nil),               // 6: sidera.plugin.v1.Type
+	(*Schema)(nil),             // 7: sidera.plugin.v1.Schema
+	(*Field)(nil),              // 8: sidera.plugin.v1.Field
+	(*GetManifestRequest)(nil), // 9: sidera.plugin.v1.GetManifestRequest
+	(*Manifest)(nil),           // 10: sidera.plugin.v1.Manifest
+	(*Operation)(nil),          // 11: sidera.plugin.v1.Operation
+	(*ConfigureRequest)(nil),   // 12: sidera.plugin.v1.ConfigureRequest
+	(*ConfigureResponse)(nil),  // 13: sidera.plugin.v1.ConfigureResponse
+	(*CallRequest)(nil),        // 14: sidera.plugin.v1.CallRequest
+	(*CallResponse)(nil),       // 15: sidera.plugin.v1.CallResponse
+	(*Error)(nil),              // 16: sidera.plugin.v1.Error
+	(*ConnectRequest)(nil),     // 17: sidera.plugin.v1.ConnectRequest
+	(*ConnectResponse)(nil),    // 18: sidera.plugin.v1.ConnectResponse
+	(*DisconnectRequest)(nil),  // 19: sidera.plugin.v1.DisconnectRequest
+	(*DisconnectResponse)(nil), // 20: sidera.plugin.v1.DisconnectResponse
+	(*ShutdownRequest)(nil),    // 21: sidera.plugin.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),   // 22: sidera.plugin.v1.ShutdownResponse
+	(*ListRequest)(nil),        // 23: sidera.plugin.v1.ListRequest
+	(*ListResponse)(nil),       // 24: sidera.plugin.v1.ListResponse
+	(*Group)(nil),              // 25: sidera.plugin.v1.Group
+	(*Host)(nil),               // 26: sidera.plugin.v1.Host
+	(*ExecRequest)(nil),        // 27: sidera.plugin.v1.ExecRequest
+	(*ExecResponse)(nil),       // 28: sidera.plugin.v1.ExecResponse
+	(*Record)(nil),             // 29: sidera.plugin.v1.Record
+	(*PutRequest)(nil),         // 30: sidera.plugin.v1.PutRequest
+	(*PutHeader)(nil),          // 31: sidera.plugin.v1.PutHeader
+	(*PutResponse)(nil),        // 32: sidera.plugin.v1.PutResponse
+	(*GetRequest)(nil),         // 33: sidera.plugin.v1.GetRequest
+	(*GetResponse)(nil),        // 34: sidera.plugin.v1.GetResponse
+	(*FeaturesRequest)(nil),    // 35: sidera.plugin.v1.FeaturesRequest
+	(*FeaturesResponse)(nil),   // 36: sidera.plugin.v1.FeaturesResponse
+	(*EmitRequest)(nil),        // 37: sidera.plugin.v1.EmitRequest
+	(*EmitResponse)(nil),       // 38: sidera.plugin.v1.EmitResponse
+	nil,                        // 39: sidera.plugin.v1.Map.FieldsEntry
+	nil,                        // 40: sidera.plugin.v1.ConfigureRequest.SecretsEntry
+	nil,                        // 41: sidera.plugin.v1.CallRequest.SecretsEntry
+	nil,                        // 42: sidera.plugin.v1.CallResponse.SecretsEntry
+	nil,                        // 43: sidera.plugin.v1.ConnectRequest.SecretsEntry
+	nil,                        // 44: sidera.plugin.v1.ListRequest.SecretsEntry
+	nil,                        // 45: sidera.plugin.v1.ExecRequest.EnvEntry
+	nil,                        // 46: sidera.plugin.v1.FeaturesResponse.FeaturesEntry
+	nil,                        // 47: sidera.plugin.v1.EmitRequest.FieldsEntry
 }
 var file_pkg_plugin_v1_plugin_proto_depIdxs = []int32{
-	4,  // 0: sidereal.plugin.v1.Value.list:type_name -> sidereal.plugin.v1.List
-	5,  // 1: sidereal.plugin.v1.Value.map:type_name -> sidereal.plugin.v1.Map
-	3,  // 2: sidereal.plugin.v1.List.items:type_name -> sidereal.plugin.v1.Value
-	39, // 3: sidereal.plugin.v1.Map.fields:type_name -> sidereal.plugin.v1.Map.FieldsEntry
-	0,  // 4: sidereal.plugin.v1.Type.kind:type_name -> sidereal.plugin.v1.Kind
-	6,  // 5: sidereal.plugin.v1.Type.elem:type_name -> sidereal.plugin.v1.Type
-	7,  // 6: sidereal.plugin.v1.Type.record:type_name -> sidereal.plugin.v1.Schema
-	8,  // 7: sidereal.plugin.v1.Schema.fields:type_name -> sidereal.plugin.v1.Field
-	6,  // 8: sidereal.plugin.v1.Field.type:type_name -> sidereal.plugin.v1.Type
-	3,  // 9: sidereal.plugin.v1.Field.default:type_name -> sidereal.plugin.v1.Value
-	11, // 10: sidereal.plugin.v1.Manifest.operations:type_name -> sidereal.plugin.v1.Operation
-	7,  // 11: sidereal.plugin.v1.Manifest.config:type_name -> sidereal.plugin.v1.Schema
-	7,  // 12: sidereal.plugin.v1.Manifest.fleet:type_name -> sidereal.plugin.v1.Schema
-	1,  // 13: sidereal.plugin.v1.Operation.kind:type_name -> sidereal.plugin.v1.OperationKind
-	7,  // 14: sidereal.plugin.v1.Operation.input:type_name -> sidereal.plugin.v1.Schema
-	7,  // 15: sidereal.plugin.v1.Operation.output:type_name -> sidereal.plugin.v1.Schema
-	5,  // 16: sidereal.plugin.v1.ConfigureRequest.config:type_name -> sidereal.plugin.v1.Map
-	40, // 17: sidereal.plugin.v1.ConfigureRequest.secrets:type_name -> sidereal.plugin.v1.ConfigureRequest.SecretsEntry
-	5,  // 18: sidereal.plugin.v1.CallRequest.args:type_name -> sidereal.plugin.v1.Map
-	41, // 19: sidereal.plugin.v1.CallRequest.secrets:type_name -> sidereal.plugin.v1.CallRequest.SecretsEntry
-	15, // 20: sidereal.plugin.v1.CallRequest.plan:type_name -> sidereal.plugin.v1.CallResponse
-	5,  // 21: sidereal.plugin.v1.CallResponse.output:type_name -> sidereal.plugin.v1.Map
-	42, // 22: sidereal.plugin.v1.CallResponse.secrets:type_name -> sidereal.plugin.v1.CallResponse.SecretsEntry
-	16, // 23: sidereal.plugin.v1.CallResponse.error:type_name -> sidereal.plugin.v1.Error
-	5,  // 24: sidereal.plugin.v1.ConnectRequest.config:type_name -> sidereal.plugin.v1.Map
-	43, // 25: sidereal.plugin.v1.ConnectRequest.secrets:type_name -> sidereal.plugin.v1.ConnectRequest.SecretsEntry
-	16, // 26: sidereal.plugin.v1.ConnectResponse.error:type_name -> sidereal.plugin.v1.Error
-	5,  // 27: sidereal.plugin.v1.ListRequest.config:type_name -> sidereal.plugin.v1.Map
-	44, // 28: sidereal.plugin.v1.ListRequest.secrets:type_name -> sidereal.plugin.v1.ListRequest.SecretsEntry
-	25, // 29: sidereal.plugin.v1.ListResponse.groups:type_name -> sidereal.plugin.v1.Group
-	26, // 30: sidereal.plugin.v1.ListResponse.hosts:type_name -> sidereal.plugin.v1.Host
-	5,  // 31: sidereal.plugin.v1.Group.vars:type_name -> sidereal.plugin.v1.Map
-	5,  // 32: sidereal.plugin.v1.Host.vars:type_name -> sidereal.plugin.v1.Map
-	45, // 33: sidereal.plugin.v1.ExecRequest.env:type_name -> sidereal.plugin.v1.ExecRequest.EnvEntry
-	29, // 34: sidereal.plugin.v1.ExecResponse.records:type_name -> sidereal.plugin.v1.Record
-	31, // 35: sidereal.plugin.v1.PutRequest.header:type_name -> sidereal.plugin.v1.PutHeader
-	46, // 36: sidereal.plugin.v1.FeaturesResponse.features:type_name -> sidereal.plugin.v1.FeaturesResponse.FeaturesEntry
-	2,  // 37: sidereal.plugin.v1.EmitRequest.level:type_name -> sidereal.plugin.v1.Level
-	47, // 38: sidereal.plugin.v1.EmitRequest.fields:type_name -> sidereal.plugin.v1.EmitRequest.FieldsEntry
-	3,  // 39: sidereal.plugin.v1.Map.FieldsEntry.value:type_name -> sidereal.plugin.v1.Value
-	9,  // 40: sidereal.plugin.v1.Provider.GetManifest:input_type -> sidereal.plugin.v1.GetManifestRequest
-	12, // 41: sidereal.plugin.v1.Provider.Configure:input_type -> sidereal.plugin.v1.ConfigureRequest
-	14, // 42: sidereal.plugin.v1.Provider.Check:input_type -> sidereal.plugin.v1.CallRequest
-	14, // 43: sidereal.plugin.v1.Provider.Apply:input_type -> sidereal.plugin.v1.CallRequest
-	17, // 44: sidereal.plugin.v1.Provider.Connect:input_type -> sidereal.plugin.v1.ConnectRequest
-	19, // 45: sidereal.plugin.v1.Provider.Disconnect:input_type -> sidereal.plugin.v1.DisconnectRequest
-	21, // 46: sidereal.plugin.v1.Provider.Shutdown:input_type -> sidereal.plugin.v1.ShutdownRequest
-	23, // 47: sidereal.plugin.v1.FleetSource.List:input_type -> sidereal.plugin.v1.ListRequest
-	27, // 48: sidereal.plugin.v1.Executor.Exec:input_type -> sidereal.plugin.v1.ExecRequest
-	30, // 49: sidereal.plugin.v1.Executor.Put:input_type -> sidereal.plugin.v1.PutRequest
-	33, // 50: sidereal.plugin.v1.Executor.Get:input_type -> sidereal.plugin.v1.GetRequest
-	35, // 51: sidereal.plugin.v1.Executor.Features:input_type -> sidereal.plugin.v1.FeaturesRequest
-	37, // 52: sidereal.plugin.v1.Events.Emit:input_type -> sidereal.plugin.v1.EmitRequest
-	10, // 53: sidereal.plugin.v1.Provider.GetManifest:output_type -> sidereal.plugin.v1.Manifest
-	13, // 54: sidereal.plugin.v1.Provider.Configure:output_type -> sidereal.plugin.v1.ConfigureResponse
-	15, // 55: sidereal.plugin.v1.Provider.Check:output_type -> sidereal.plugin.v1.CallResponse
-	15, // 56: sidereal.plugin.v1.Provider.Apply:output_type -> sidereal.plugin.v1.CallResponse
-	18, // 57: sidereal.plugin.v1.Provider.Connect:output_type -> sidereal.plugin.v1.ConnectResponse
-	20, // 58: sidereal.plugin.v1.Provider.Disconnect:output_type -> sidereal.plugin.v1.DisconnectResponse
-	22, // 59: sidereal.plugin.v1.Provider.Shutdown:output_type -> sidereal.plugin.v1.ShutdownResponse
-	24, // 60: sidereal.plugin.v1.FleetSource.List:output_type -> sidereal.plugin.v1.ListResponse
-	28, // 61: sidereal.plugin.v1.Executor.Exec:output_type -> sidereal.plugin.v1.ExecResponse
-	32, // 62: sidereal.plugin.v1.Executor.Put:output_type -> sidereal.plugin.v1.PutResponse
-	34, // 63: sidereal.plugin.v1.Executor.Get:output_type -> sidereal.plugin.v1.GetResponse
-	36, // 64: sidereal.plugin.v1.Executor.Features:output_type -> sidereal.plugin.v1.FeaturesResponse
-	38, // 65: sidereal.plugin.v1.Events.Emit:output_type -> sidereal.plugin.v1.EmitResponse
+	4,  // 0: sidera.plugin.v1.Value.list:type_name -> sidera.plugin.v1.List
+	5,  // 1: sidera.plugin.v1.Value.map:type_name -> sidera.plugin.v1.Map
+	3,  // 2: sidera.plugin.v1.List.items:type_name -> sidera.plugin.v1.Value
+	39, // 3: sidera.plugin.v1.Map.fields:type_name -> sidera.plugin.v1.Map.FieldsEntry
+	0,  // 4: sidera.plugin.v1.Type.kind:type_name -> sidera.plugin.v1.Kind
+	6,  // 5: sidera.plugin.v1.Type.elem:type_name -> sidera.plugin.v1.Type
+	7,  // 6: sidera.plugin.v1.Type.record:type_name -> sidera.plugin.v1.Schema
+	8,  // 7: sidera.plugin.v1.Schema.fields:type_name -> sidera.plugin.v1.Field
+	6,  // 8: sidera.plugin.v1.Field.type:type_name -> sidera.plugin.v1.Type
+	3,  // 9: sidera.plugin.v1.Field.default:type_name -> sidera.plugin.v1.Value
+	11, // 10: sidera.plugin.v1.Manifest.operations:type_name -> sidera.plugin.v1.Operation
+	7,  // 11: sidera.plugin.v1.Manifest.config:type_name -> sidera.plugin.v1.Schema
+	7,  // 12: sidera.plugin.v1.Manifest.fleet:type_name -> sidera.plugin.v1.Schema
+	1,  // 13: sidera.plugin.v1.Operation.kind:type_name -> sidera.plugin.v1.OperationKind
+	7,  // 14: sidera.plugin.v1.Operation.input:type_name -> sidera.plugin.v1.Schema
+	7,  // 15: sidera.plugin.v1.Operation.output:type_name -> sidera.plugin.v1.Schema
+	5,  // 16: sidera.plugin.v1.ConfigureRequest.config:type_name -> sidera.plugin.v1.Map
+	40, // 17: sidera.plugin.v1.ConfigureRequest.secrets:type_name -> sidera.plugin.v1.ConfigureRequest.SecretsEntry
+	5,  // 18: sidera.plugin.v1.CallRequest.args:type_name -> sidera.plugin.v1.Map
+	41, // 19: sidera.plugin.v1.CallRequest.secrets:type_name -> sidera.plugin.v1.CallRequest.SecretsEntry
+	15, // 20: sidera.plugin.v1.CallRequest.plan:type_name -> sidera.plugin.v1.CallResponse
+	5,  // 21: sidera.plugin.v1.CallResponse.output:type_name -> sidera.plugin.v1.Map
+	42, // 22: sidera.plugin.v1.CallResponse.secrets:type_name -> sidera.plugin.v1.CallResponse.SecretsEntry
+	16, // 23: sidera.plugin.v1.CallResponse.error:type_name -> sidera.plugin.v1.Error
+	5,  // 24: sidera.plugin.v1.ConnectRequest.config:type_name -> sidera.plugin.v1.Map
+	43, // 25: sidera.plugin.v1.ConnectRequest.secrets:type_name -> sidera.plugin.v1.ConnectRequest.SecretsEntry
+	16, // 26: sidera.plugin.v1.ConnectResponse.error:type_name -> sidera.plugin.v1.Error
+	5,  // 27: sidera.plugin.v1.ListRequest.config:type_name -> sidera.plugin.v1.Map
+	44, // 28: sidera.plugin.v1.ListRequest.secrets:type_name -> sidera.plugin.v1.ListRequest.SecretsEntry
+	25, // 29: sidera.plugin.v1.ListResponse.groups:type_name -> sidera.plugin.v1.Group
+	26, // 30: sidera.plugin.v1.ListResponse.hosts:type_name -> sidera.plugin.v1.Host
+	5,  // 31: sidera.plugin.v1.Group.vars:type_name -> sidera.plugin.v1.Map
+	5,  // 32: sidera.plugin.v1.Host.vars:type_name -> sidera.plugin.v1.Map
+	45, // 33: sidera.plugin.v1.ExecRequest.env:type_name -> sidera.plugin.v1.ExecRequest.EnvEntry
+	29, // 34: sidera.plugin.v1.ExecResponse.records:type_name -> sidera.plugin.v1.Record
+	31, // 35: sidera.plugin.v1.PutRequest.header:type_name -> sidera.plugin.v1.PutHeader
+	46, // 36: sidera.plugin.v1.FeaturesResponse.features:type_name -> sidera.plugin.v1.FeaturesResponse.FeaturesEntry
+	2,  // 37: sidera.plugin.v1.EmitRequest.level:type_name -> sidera.plugin.v1.Level
+	47, // 38: sidera.plugin.v1.EmitRequest.fields:type_name -> sidera.plugin.v1.EmitRequest.FieldsEntry
+	3,  // 39: sidera.plugin.v1.Map.FieldsEntry.value:type_name -> sidera.plugin.v1.Value
+	9,  // 40: sidera.plugin.v1.Provider.GetManifest:input_type -> sidera.plugin.v1.GetManifestRequest
+	12, // 41: sidera.plugin.v1.Provider.Configure:input_type -> sidera.plugin.v1.ConfigureRequest
+	14, // 42: sidera.plugin.v1.Provider.Check:input_type -> sidera.plugin.v1.CallRequest
+	14, // 43: sidera.plugin.v1.Provider.Apply:input_type -> sidera.plugin.v1.CallRequest
+	17, // 44: sidera.plugin.v1.Provider.Connect:input_type -> sidera.plugin.v1.ConnectRequest
+	19, // 45: sidera.plugin.v1.Provider.Disconnect:input_type -> sidera.plugin.v1.DisconnectRequest
+	21, // 46: sidera.plugin.v1.Provider.Shutdown:input_type -> sidera.plugin.v1.ShutdownRequest
+	23, // 47: sidera.plugin.v1.FleetSource.List:input_type -> sidera.plugin.v1.ListRequest
+	27, // 48: sidera.plugin.v1.Executor.Exec:input_type -> sidera.plugin.v1.ExecRequest
+	30, // 49: sidera.plugin.v1.Executor.Put:input_type -> sidera.plugin.v1.PutRequest
+	33, // 50: sidera.plugin.v1.Executor.Get:input_type -> sidera.plugin.v1.GetRequest
+	35, // 51: sidera.plugin.v1.Executor.Features:input_type -> sidera.plugin.v1.FeaturesRequest
+	37, // 52: sidera.plugin.v1.Events.Emit:input_type -> sidera.plugin.v1.EmitRequest
+	10, // 53: sidera.plugin.v1.Provider.GetManifest:output_type -> sidera.plugin.v1.Manifest
+	13, // 54: sidera.plugin.v1.Provider.Configure:output_type -> sidera.plugin.v1.ConfigureResponse
+	15, // 55: sidera.plugin.v1.Provider.Check:output_type -> sidera.plugin.v1.CallResponse
+	15, // 56: sidera.plugin.v1.Provider.Apply:output_type -> sidera.plugin.v1.CallResponse
+	18, // 57: sidera.plugin.v1.Provider.Connect:output_type -> sidera.plugin.v1.ConnectResponse
+	20, // 58: sidera.plugin.v1.Provider.Disconnect:output_type -> sidera.plugin.v1.DisconnectResponse
+	22, // 59: sidera.plugin.v1.Provider.Shutdown:output_type -> sidera.plugin.v1.ShutdownResponse
+	24, // 60: sidera.plugin.v1.FleetSource.List:output_type -> sidera.plugin.v1.ListResponse
+	28, // 61: sidera.plugin.v1.Executor.Exec:output_type -> sidera.plugin.v1.ExecResponse
+	32, // 62: sidera.plugin.v1.Executor.Put:output_type -> sidera.plugin.v1.PutResponse
+	34, // 63: sidera.plugin.v1.Executor.Get:output_type -> sidera.plugin.v1.GetResponse
+	36, // 64: sidera.plugin.v1.Executor.Features:output_type -> sidera.plugin.v1.FeaturesResponse
+	38, // 65: sidera.plugin.v1.Events.Emit:output_type -> sidera.plugin.v1.EmitResponse
 	53, // [53:66] is the sub-list for method output_type
 	40, // [40:53] is the sub-list for method input_type
 	40, // [40:40] is the sub-list for extension type_name

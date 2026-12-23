@@ -11,10 +11,10 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/sched"
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/sched"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // DefaultMaxSteps is the step budget of one Starlark thread (spec §3).

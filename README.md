@@ -1,16 +1,16 @@
-<p align="center"><img src="assets/logo/sidereal.svg" width="128" height="128" alt="sidereal: a sidereal dial with a yellow course ending on a white star"></p>
+<p align="center"><img src="assets/logo/sidera.svg" width="128" height="128" alt="sidera: a sidera dial with a yellow course ending on a white star"></p>
 
-# sidereal
+# sidera
 
 Agentless automation over SSH, scripted in Starlark.
 
-Sidereal (• US /saɪˈdɪr.i.əl/ · UK /saɪˈdɪə.ri.əl/) runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
+Sidera (• US /saɪˈdɪr.i.əl/ · UK /saɪˈdɪə.ri.əl/) runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
 
-The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.md). [`showcases`](showcases) holds complete courses: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
+The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md). [`showcases`](showcases) holds complete courses: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
 
 ## Status
 
-Version 0.3.1, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.3.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
 
 New in 0.3.1, from rebuilding ligo's lab with courses:
 
@@ -42,7 +42,7 @@ New in 0.1.0:
 
 Before upgrading:
 
-- Rename `inventory.star` to `fleet.star`, and the setting `inventory:` of `sidereal.yaml` to `fleet:`.
+- Rename `inventory.star` to `fleet.star`, and the setting `inventory:` of `sidera.yaml` to `fleet:`.
 - In programs, write `ctx.fleet` for `ctx.inventory`.
 - On the command line, `-f` / `--fleet` replaces `-i` / `--inventory`; `course apply` has no `--check` (check mode will be `course simulate`).
 - Events: `inventory.built` is now `fleet.built`, and the key `play` of `run.start` is now `course`. `run_id`, `run.start` and `run.end` keep their names.
@@ -56,14 +56,14 @@ New in 0.0.2:
 
 - **`host_key` on `host()`**: the play can give a host's public keys, for example those of a machine it has just built; the client then offers only their algorithms, a mismatch is a permanent `unreachable`, and `known_hosts` is neither read nor written for that host.
 - **`local.read`**: reads a file of the project as text, such as a cloud-init template; like every operation, a replay returns the recorded content.
-- **Plugins**: the first plugin, [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin) 0.0.1, manages LXD (see Plugins below).
+- **Plugins**: the first plugin, [sidera-lxd-plugin](https://github.com/dihedron/sidera-lxd-plugin) 0.0.1, manages LXD (see Plugins below).
 
 New in 0.0.1:
 
 - **Plays in Starlark**: modules, `inventory.star`, parameters, `play run` and `play lint`; programs always end, and see no clock, randomness or environment except through `ctx`.
 - **Scheduling**: parallel, serial, spawn and join, failure policies, limits and deadlines.
 - **Inventory**: hosts, groups, host sets with a selection language, inventory plugins, and `inventory show`.
-- **Plugins**: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `sidereal.lock`, operations on hosts, on APIs and on the controller.
+- **Plugins**: a Go SDK with a conformance harness (`pkg/sdk`), plugins pinned by hash in `sidera.lock`, operations on hosts, on APIs and on the controller.
 - **SSH**: strict host keys, keys, certificates, agent and jump hosts, `sudo` and `doas`, atomic file transfer, and a lease that keeps two runs off one host. A target needs `sshd` and a POSIX `sh`, nothing else.
 - **Core operations**: `cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system` and `http`. A second run changes nothing.
 - **Output**: a live view on a terminal, plain and JSON events, run records with `record list`, `show` and `diff`; values marked secret are redacted in logs, events, errors and records.
@@ -83,12 +83,12 @@ Known limits:
 
 ## Verify a release
 
-From 0.0.1 on, [releases](https://github.com/dihedron/sidereal/releases) come with `checksums.txt`, which covers every file, and its signature. Download both next to the file you want, then:
+From 0.0.1 on, [releases](https://github.com/dihedron/sidera/releases) come with `checksums.txt`, which covers every file, and its signature. Download both next to the file you want, then:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/dihedron/sidereal/main/packaging/signing-key.asc
+curl -fsSLO https://raw.githubusercontent.com/dihedron/sidera/main/packaging/signing-key.asc
 gpg --import signing-key.asc
-gpg --verify checksums.txt.asc checksums.txt      # "Good signature from sidereal packaging"
+gpg --verify checksums.txt.asc checksums.txt      # "Good signature from sidereal packaging" (the key's first name)
 sha256sum --check --ignore-missing checksums.txt  # "OK" for your file
 ```
 
@@ -96,11 +96,11 @@ The `.deb` and `.rpm` packages are also signed themselves, with the same key; `r
 
 ### Plugins
 
-Plugins are released on their own, signed in the same way with keys of their own. The first is [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
+Plugins are released on their own, signed in the same way with keys of their own. The first is [sidera-lxd-plugin](https://github.com/dihedron/sidera-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
 
 ```bash
-tar xzf sidereal-lxd-plugin_0.1.4_Linux_x86_64.tar.gz sidereal-lxd
-sidereal plugin install lxd@0.1.4 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
+tar xzf sidera-lxd-plugin_0.1.4_Linux_x86_64.tar.gz sidera-lxd
+sidera plugin install lxd@0.1.4 ./sidera-lxd   # copies the binary and pins it in sidera.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.
@@ -111,7 +111,7 @@ Courses then `load("@op//lxd", "lxd")`.
 make          # lint, then build for the current platform into dist/
 make test     # tests with coverage
 make lab      # run against real SSH targets in containers (needs docker)
-make lab-vms  # the same on virtual machines (needs LXD, see .specs/sidereal-lab.md)
+make lab-vms  # the same on virtual machines (needs LXD, see .specs/sidera-lab.md)
 make help     # every target
 ```
 
@@ -120,31 +120,31 @@ Building needs Go (the version in `go.mod`), [GoReleaser](https://goreleaser.com
 ## Usage
 
 ```bash
-sidereal version        # one line
-sidereal version -v     # the build in detail
-sidereal version -u     # ask GitHub whether a newer release exists
+sidera version        # one line
+sidera version -v     # the build in detail
+sidera version -u     # ask GitHub whether a newer release exists
 
-sidereal course apply site.star -p env=prod       # run main(ctx) of site.star; site.star:deploy runs deploy(ctx)
-sidereal course apply site.star --limit 'group:web' # narrow every selection the course makes
-sidereal course apply site.star --accept-new-hostkeys # record the SSH keys of hosts not in known_hosts
-sidereal course apply site.star -o plain           # one line per event; human is the default on a terminal, json is for machines
-sidereal course preflight site.star                  # load the course and its modules, list its parameters
-sidereal fleet show [HOST]                # hosts, groups and merged variables, with their origin
-sidereal fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too
+sidera course apply site.star -p env=prod       # run main(ctx) of site.star; site.star:deploy runs deploy(ctx)
+sidera course apply site.star --limit 'group:web' # narrow every selection the course makes
+sidera course apply site.star --accept-new-hostkeys # record the SSH keys of hosts not in known_hosts
+sidera course apply site.star -o plain           # one line per event; human is the default on a terminal, json is for machines
+sidera course preflight site.star                  # load the course and its modules, list its parameters
+sidera fleet show [HOST]                # hosts, groups and merged variables, with their origin
+sidera fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too
 
-sidereal config show                          # settings of sidereal.yaml in force, with their origin
+sidera config show                          # settings of sidera.yaml in force, with their origin
 
-sidereal plugin install NAME@VERSION FILE     # install a plugin's binary and pin it in sidereal.lock
-sidereal plugin lock [NAME@VERSION...]        # pin installed plugins for this platform
-sidereal plugin list                          # pinned plugins, and whether they can start
-sidereal operation list                       # operations of the project's plugins
-sidereal operation show cmd.run               # arguments and output of an operation
+sidera plugin install NAME@VERSION FILE     # install a plugin's binary and pin it in sidera.lock
+sidera plugin lock [NAME@VERSION...]        # pin installed plugins for this platform
+sidera plugin list                          # pinned plugins, and whether they can start
+sidera operation list                       # operations of the project's plugins
+sidera operation show cmd.run               # arguments and output of an operation
 
-sidereal logbook list                 # runs recorded in .sidereal/runs, newest first
-sidereal logbook show RUN_ID          # a run's events, as it printed them (-o json for JSON Lines)
-sidereal logbook diff RUN_A RUN_B     # operations whose outcome differs between two runs
+sidera logbook list                 # runs recorded in .sidera/runs, newest first
+sidera logbook show RUN_ID          # a run's events, as it printed them (-o json for JSON Lines)
+sidera logbook diff RUN_A RUN_B     # operations whose outcome differs between two runs
 
-sidereal completion bash             # also zsh, fish, powershell
+sidera completion bash             # also zsh, fish, powershell
 ```
 
 ### A course
@@ -165,11 +165,11 @@ def main(ctx):
     parallel(ctx.fleet.group("web"), web)
 ```
 
-A second run changes nothing. `sidereal operation list` names every operation.
+A second run changes nothing. `sidera operation list` names every operation.
 
 ### Reaching hosts
 
-Sidereal logs in with the keys in `~/.ssh` or the ssh-agent, as the user named in the fleet, in `sidereal.yaml` or, failing both, the one who runs it. A host must be in `known_hosts`, unless `host_key` gives its keys: a course that makes a machine can read them through the hypervisor (with the LXD plugin, `lxd.file_get` of `/etc/ssh/ssh_host_ed25519_key.pub`) and pass them to `host()`; then only those keys are accepted. Nothing is needed on it but `sshd`, a POSIX `sh` and, to become another user, `sudo` or `doas`.
+Sidera logs in with the keys in `~/.ssh` or the ssh-agent, as the user named in the fleet, in `sidera.yaml` or, failing both, the one who runs it. A host must be in `known_hosts`, unless `host_key` gives its keys: a course that makes a machine can read them through the hypervisor (with the LXD plugin, `lxd.file_get` of `/etc/ssh/ssh_host_ed25519_key.pub`) and pass them to `host()`; then only those keys are accepted. Nothing is needed on it but `sshd`, a POSIX `sh` and, to become another user, `sudo` or `doas`.
 
 ```python
 # fleet.star
@@ -179,7 +179,7 @@ host("web-01", address = "10.0.1.11", user = "deploy", become = "sudo", groups =
 ```
 
 ```yaml
-# sidereal.yaml (optional)
+# sidera.yaml (optional)
 forks: 20
 ssh:
   identities: [~/.ssh/deploy]

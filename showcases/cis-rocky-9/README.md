@@ -10,9 +10,9 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 
 ```bash
 cd showcases/cis-rocky-9
-sidereal course apply -p level=1 site.star                    # level 1
-sidereal course apply -p level=2 -p reboot=true site.star     # both levels, restarting if needed
-sidereal course apply -p level=2 audit.star                   # score, with OpenSCAP
+sidera course apply -p level=1 site.star                    # level 1
+sidera course apply -p level=2 -p reboot=true site.star     # both levels, restarting if needed
+sidera course apply -p level=2 audit.star                   # score, with OpenSCAP
 ```
 
 For every rule of level 2:
@@ -21,7 +21,7 @@ For every rule of level 2:
 export SUDO_PASSWORD=...                                     # at least 14 characters of 4 classes
 export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
 export ROOT_HASH="$(openssl passwd -6)"                      # it asks for the password of root
-sidereal course apply -f fleet-password.star -p level=2 -p reboot=true \
+sidera course apply -f fleet-password.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p root_password_hash=env:ROOT_HASH \
@@ -61,7 +61,7 @@ The first column was measured before the lab turned SELinux on, which accounts f
 
 It leaves the same things to people as the Ubuntu course, and lists services that run without an SELinux policy of their own.
 
-## What it taught about sidereal
+## What it taught about sidera
 
 Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new. Long scripts in Starlark strings were easy to escape wrongly; they are files now.
 

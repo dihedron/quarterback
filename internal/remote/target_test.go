@@ -14,8 +14,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/dihedron/sidereal/internal/lang"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/lang"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // local runs commands on this machine, behind a login shell that talks.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidera/internal/event"
 )
 
 var t0 = time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)

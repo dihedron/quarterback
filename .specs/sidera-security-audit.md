@@ -1,18 +1,18 @@
-# Sidereal Security & Quality Audit
+# Sidera Security & Quality Audit
 
 - **Date:** 2026-12-20
 - **Commit:** `e911859` (`docs/backlog-crlf`)
-- **Scope:** Generated and embedded POSIX/bash scripts (`internal/remote/script.go`, `internal/remote/sh/*.sh`, `internal/std/sh/*.sh`, `internal/command/completion.go`, `showcases/**/*.sh`, `packaging/postinstall.sh`, `test/lab/lab.sh`, `test/bench/run.sh`) and core Go codebase (`cmd/sidereal`, `internal/*`, `pkg/*`).
+- **Scope:** Generated and embedded POSIX/bash scripts (`internal/remote/script.go`, `internal/remote/sh/*.sh`, `internal/std/sh/*.sh`, `internal/command/completion.go`, `showcases/**/*.sh`, `packaging/postinstall.sh`, `test/lab/lab.sh`, `test/bench/run.sh`) and core Go codebase (`cmd/sidera`, `internal/*`, `pkg/*`).
 
 ## Remediation status
 
-The findings, proposed fixes and verdict below describe the original commit. Use the [remediation record](sidereal-security-audit-review.md#remediation-record) for implementation choices, regression tests and operating limits. The review rejected the crash claim in finding 12. The other findings received code or test changes.
+The findings, proposed fixes and verdict below describe the original commit. Use the [remediation record](sidera-security-audit-review.md#remediation-record) for implementation choices, regression tests and operating limits. The review rejected the crash claim in finding 12. The other findings received code or test changes.
 
 The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory checks for root, snapshot redaction at run exit and HTTPS-only redirects for target HTTPS downloads. Operators should run shared-tree operations as the directory owner and install curl for target HTTPS downloads.
 
 ## Original summary
 
-**What this repo does:** Sidereal is an agentless configuration and automation engine in Go that runs Starlark plays from a controller over SSH, sending POSIX shell scriptlets to Linux targets with no agent installed. It manages host leases, privilege escalation (`sudo`/`doas`), secret redaction, run records, and hash-pinned gRPC plugins.
+**What this repo does:** Sidera is an agentless configuration and automation engine in Go that runs Starlark plays from a controller over SSH, sending POSIX shell scriptlets to Linux targets with no agent installed. It manages host leases, privilege escalation (`sudo`/`doas`), secret redaction, run records, and hash-pinned gRPC plugins.
 
 **Assumed load:** One operator or CI job managing tens to hundreds of hosts concurrently (`forks = 50` default), including multi-user target servers where non-root local users are untrusted.
 
@@ -50,22 +50,22 @@ The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory c
 
 ### 5. Run record snapshots write secrets in plain text to disk
 - **Location:** `internal/command/play/play.go:L280-291`
-- **What this is:** At run start, `snapshot()` saves `params.json`, `inventory.json`, and `plugins.json` into `.sidereal/runs/<run_id>/`.
+- **What this is:** At run start, `snapshot()` saves `params.json`, `inventory.json`, and `plugins.json` into `.sidera/runs/<run_id>/`.
 - **Problem:** `event.Bus` masks sensitive keys (`*password*`, `*token*`, `*secret*`, `*_key`) and resolved secret values in `events.jsonl`, but `snapshot()` calls `json.MarshalIndent` directly and never invokes `red`. Any `-p api_token=...` parameter or host variable named `db_password` (or echoing a resolved plugin secret) is stored unredacted on disk.
 - **Fix:** Pass `snapshot()` the `*redact.Redactor` and clean/redact `params` and `inv.Describe()` before writing `params.json` and `inventory.json`.
-- **If we skip it:** Secrets masked in terminal output and `events.jsonl` silently persist in plain text inside `.sidereal/runs/`.
+- **If we skip it:** Secrets masked in terminal output and `events.jsonl` silently persist in plain text inside `.sidera/runs/`.
 
 ### 6. `inventory show` resolves plugin secrets without a redactor
 - **Location:** `internal/command/inventory/inventory.go:L98-106`
-- **What this is:** `sidereal inventory show -i plugin:NAME` starts inventory plugins and resolves their configured secrets.
-- **Problem:** `list()` passes `secret.Resolver{Root: root}.Resolve` straight to `plugin.Open` without registering resolved values in a `redact.Redactor`. If plugin setup or `List` fails and includes a credential in its error or stderr, `cmd/sidereal/main.go:L37` prints the raw secret to stderr.
+- **What this is:** `sidera inventory show -i plugin:NAME` starts inventory plugins and resolves their configured secrets.
+- **Problem:** `list()` passes `secret.Resolver{Root: root}.Resolve` straight to `plugin.Open` without registering resolved values in a `redact.Redactor`. If plugin setup or `List` fails and includes a credential in its error or stderr, `cmd/sidera/main.go:L37` prints the raw secret to stderr.
 - **Fix:** Create a `redact.Redactor` in `list()`, add every resolved secret to it, and wrap any returned error with `red.String(err.Error())`.
 - **If we skip it:** A failing inventory plugin dumps API tokens or passwords into CI logs and terminal output.
 
 ### 7. `elevate()` puts untrusted target `$PATH` ahead of safe system directories
 - **Location:** `internal/remote/script.go:L157`
 - **What this is:** When `_become` is set, `elevate()` wraps the command in `/bin/sh -c 'PATH=$PATH:...; export PATH; exec sudo ...'`.
-- **Problem:** Putting `$PATH` before the fixed safe `path` lets a writable directory earlier in the login user's `$PATH` (such as `~/bin` or `.`) shadow `sudo` or `doas`. When `become_password` is configured, Sidereal pipes the sudo password straight into that shadowed binary's stdin — contradicting line 92, which overwrites `PATH` cleanly for scriptlets.
+- **Problem:** Putting `$PATH` before the fixed safe `path` lets a writable directory earlier in the login user's `$PATH` (such as `~/bin` or `.`) shadow `sudo` or `doas`. When `become_password` is configured, Sidera pipes the sudo password straight into that shadowed binary's stdin — contradicting line 92, which overwrites `PATH` cleanly for scriptlets.
 - **Fix:** Put the fixed `path` first (`PATH=` + path + `:$PATH`, or `PATH=` + path alone), and inject the binary path in `TestBecome` via a test-only field on `Target` instead of `PATH`.
 - **If we skip it:** A trojan `sudo` in a login user's `~/bin` or `.` silently captures `become_password` on first connection.
 
@@ -103,7 +103,7 @@ The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory c
 
 ### 12. `lease_release.sh` omits symlink, ownership, and numeric validation
 - **Location:** `internal/remote/sh/lease_release.sh:L4-13`
-- **What this is:** At run end, `lease_release.sh` moves and removes `/tmp/.sidereal-lease` if it still belongs to this run.
+- **What this is:** At run end, `lease_release.sh` moves and removes `/tmp/.sidera-lease` if it still belongs to this run.
 - **Problem:** Unlike `lease_take.sh`, it never checks `[ ! -L "$dir" ]`, `[ ! -L "$dir/holder" ]`, directory ownership, or that `expires` is numeric. A non-numeric `expires` in `holder` crashes `[ "$expires" -gt ... ]` under `set -eu`.
 - **Fix:** Reuse the numeric `case` check from `lease_take.sh` and check `[ ! -L "$dir" ] && [ ! -L "$dir/holder" ] && [ "$(sr_stat "$dir" | cut -d ' ' -f 2)" = "$(id -u)" ]` before `mv`/`rm -rf`.
 - **If we skip it:** Corrupt or tampered lease files cause spurious lease-release failures on cleanup.
@@ -117,14 +117,14 @@ The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory c
 
 ### 14. Generated bash/zsh/fish completion scripts mis-handle spaces and glob characters
 - **Location:** `internal/command/completion.go:L136`, `internal/command/completion.go:L147-148`, `internal/command/completion.go:L175`
-- **What this is:** `sidereal completion bash|zsh|fish` generates shell completion scripts.
-- **Problem:** In bash, `COMPREPLY+=($(compgen -f -- "$cur"))` is unquoted, so filenames with spaces split across entries and filenames containing `*`/`?` expand against the current directory. In `shPath` (`L136`) and fish (`L175`), `$w` / `$c` sits unquoted on the pattern side of `[[ $known == *...* ]]` / `string match`, so typing `sidereal *` matches arbitrary subcommands.
+- **What this is:** `sidera completion bash|zsh|fish` generates shell completion scripts.
+- **Problem:** In bash, `COMPREPLY+=($(compgen -f -- "$cur"))` is unquoted, so filenames with spaces split across entries and filenames containing `*`/`?` expand against the current directory. In `shPath` (`L136`) and fish (`L175`), `$w` / `$c` sits unquoted on the pattern side of `[[ $known == *...* ]]` / `string match`, so typing `sidera *` matches arbitrary subcommands.
 - **Fix:** Populate `COMPREPLY` with `mapfile -t` (or `IFS=$'\n'` with `set -f`), and quote `$w` (`*"|${cmdpath:+$cmdpath }""$w""|"*`) or match literally in bash/zsh/fish.
 - **If we skip it:** Tab-completion breaks in directories with spaces or wildcard characters in filenames.
 
 ### 15. Profile and log files are world-readable (`0644`), and `.env` startup logging is broken
-- **Location:** `cmd/sidereal/init.go:L39-45`, `cmd/sidereal/init.go:L81`, `cmd/sidereal/init.go:L95`, `cmd/sidereal/init.go:L108`
-- **What this is:** `cmd/sidereal/init.go` loads an optional `.env` file and opens debug log, CPU profile, and heap profile files from environment variables.
+- **Location:** `cmd/sidera/init.go:L39-45`, `cmd/sidera/init.go:L81`, `cmd/sidera/init.go:L95`, `cmd/sidera/init.go:L108`
+- **What this is:** `cmd/sidera/init.go` loads an optional `.env` file and opens debug log, CPU profile, and heap profile files from environment variables.
 - **Problem:** `os.Create` uses mode `0666` masked by umask (`0644`), so memory profiles (which can hold in-memory secrets/keys) and log files are readable by other local users. Also, line 44 logs `"successfully loaded .env file"` even when `godotenv.Load` failed on line 41, and those `slog.Info` calls run before `slog.SetDefault`, printing noise even when logging is disabled.
 - **Fix:** Open log and profile files with `os.OpenFile(..., os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)`, fix the `if/else`, and move `.env` loading after logger setup (or remove `godotenv` if not needed).
 - **If we skip it:** Enabling profiling or file logging on a shared controller exposes heap/log data to other local users.
@@ -162,8 +162,8 @@ The follow-up for 1, 2, 5 and 17 adds private upload staging, parent directory c
 ## Nice to have
 
 ### 20. `awk -v` expands backslash escapes in `service.sh` and `getent.sh`; `godotenv` is a single-site dependency
-- **Location:** `internal/std/sh/service.sh:L6`, `internal/std/sh/getent.sh:L11-12`, `cmd/sidereal/init.go:L14,39-45`
-- **What this is:** `service.sh` and `getent.sh` pass user inputs to `awk` via `-v`, and `cmd/sidereal/init.go` pulls in `github.com/joho/godotenv` solely for a 5-line optional `.env` loader.
+- **Location:** `internal/std/sh/service.sh:L6`, `internal/std/sh/getent.sh:L11-12`, `cmd/sidera/init.go:L14,39-45`
+- **What this is:** `service.sh` and `getent.sh` pass user inputs to `awk` via `-v`, and `cmd/sidera/init.go` pulls in `github.com/joho/godotenv` solely for a 5-line optional `.env` loader.
 - **Problem:** `awk -v` interprets `\x..` and `\n` escape sequences, breaking lookups for systemd unit names containing `\` (which `servicePattern` explicitly permits) or backslashes in `getent` keys. Meanwhile `godotenv` adds an external dependency for a feature that defaults to off (`DotEnvVarName` empty in dev builds).
 - **Fix:** Pass values to `awk` via `k="$2" awk '... $1 == ENVIRON["k"] ...'`, and drop `godotenv` if `.env` loading is not required by operators.
 - **If we skip it:** Escaped systemd unit names fail OpenRC/awk matching, and one unnecessary dependency remains in `go.mod`.

@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/remote"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/remote"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // machine is a target that is always the same host, as root.
@@ -45,11 +45,11 @@ func (m machine) Features(ctx context.Context, _ *fleet.Host, names []string) (m
 // TestMachinesCourse runs the preparation of the lab again, as an operator does:
 // nothing is left to change. First in the file: the other test breaks this.
 func TestMachinesCourse(t *testing.T) {
-	state := os.Getenv("SIDEREAL_LAB")
+	state := os.Getenv("SIDERA_LAB")
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	c := exec.Command(filepath.Join(state, "sidereal"), "course", "apply", "-o", "human", "prepare.star")
+	c := exec.Command(filepath.Join(state, "sidera"), "course", "apply", "-o", "human", "prepare.star")
 	c.Dir = "../../test/lab"
 	out, err := c.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "\n~ ") {
@@ -58,13 +58,13 @@ func TestMachinesCourse(t *testing.T) {
 }
 
 // TestMachines runs the operations on the virtual machines of test/lab, over
-// SSH: "lab.sh test" resets them first (.specs/sidereal-lab.md).
+// SSH: "lab.sh test" resets them first (.specs/sidera-lab.md).
 func TestMachines(t *testing.T) {
-	state := os.Getenv("SIDEREAL_LAB")
+	state := os.Getenv("SIDERA_LAB")
 	if state == "" {
 		t.Skip("run test/lab/lab.sh test")
 	}
-	// the fleet as sidereal builds it: the LXD plugin of sidereal.lock lists
+	// the fleet as sidera builds it: the LXD plugin of sidera.lock lists
 	// the machines with the host keys it read through LXD's agent
 	const project = "../../test/lab"
 	cfg, err := config.Load(project)

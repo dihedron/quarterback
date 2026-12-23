@@ -1,4 +1,4 @@
-# Sidereal — the lab of virtual machines
+# Sidera — the lab of virtual machines
 
 Status: built (`test/lab`). It completes the container lab of `make lab`, which stays the quick check.
 
@@ -6,7 +6,7 @@ Status: built (`test/lab`). It completes the container lab of `make lab`, which 
 
 - Run every core operation against whole machines: a real init, a real package manager, a real restart. Containers cannot show `system.reboot`, units that survive it, kernel parameters, mounts or a firewall.
 - Cover the families the operations claim to support.
-- Be prepared by sidereal itself, so that the lab is also its first user.
+- Be prepared by sidera itself, so that the lab is also its first user.
 - In the end, replace the lab scripts of ligo, veho and similar projects by courses (section 5).
 
 Not goals: a BSD target (B-10), load and soak runs (plan M10).
@@ -29,11 +29,11 @@ LXD virtual machines, with the images of Ubuntu and of `images.lxd.canonical.com
 
 Each has 2 virtual CPUs, 1 GiB of memory, a disk of 5 GiB and a fixed address in 10.247.0.0/24. `lab.env` holds the settings, and the git-ignored `lab.local.env` overrides them.
 
-The pool uses LXD's `dir` driver, which needs no privileges and no block device but stores each disk and each snapshot in full. So only the machines of `LAB_SNAPSHOTS` have one, by default `ubuntu` and `rocky`, which the CIS showcases need clean each time. These two also have an empty second disk of 6 GiB (`LAB_DATA_DISKS`). That makes 57 GiB in all. The preflight asks for that much, and disks are trimmed after each start. Set `LAB_STORAGE_SOURCE` to a directory on a disk with room. On a host with a ZFS pool, `LAB_STORAGE_DRIVER=zfs` with `LAB_STORAGE_SOURCE` naming a dataset (such as `data/sidereal-lab`) makes LXD create the dataset and remove it with the pool; disks and snapshots are then copy-on-write.
+The pool uses LXD's `dir` driver, which needs no privileges and no block device but stores each disk and each snapshot in full. So only the machines of `LAB_SNAPSHOTS` have one, by default `ubuntu` and `rocky`, which the CIS showcases need clean each time. These two also have an empty second disk of 6 GiB (`LAB_DATA_DISKS`). That makes 57 GiB in all. The preflight asks for that much, and disks are trimmed after each start. Set `LAB_STORAGE_SOURCE` to a directory on a disk with room. On a host with a ZFS pool, `LAB_STORAGE_DRIVER=zfs` with `LAB_STORAGE_SOURCE` naming a dataset (such as `data/sidera-lab`) makes LXD create the dataset and remove it with the pool; disks and snapshots are then copy-on-write.
 
 ## 3. How it works
 
-`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then courses do the rest, run by the `sidereal` on the `PATH` (v0.2.0 or later) with the LXD plugin of `sidereal.lock` (0.1.0 or later). `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), and waits for cloud-init and `sshd`; it sets `user.sidereal.become` and `user.sidereal.groups` on each machine. The fleet is the LXD plugin's (`fleet: [plugin:lxd]` in `sidereal.yaml`): it lists the machines with the host keys it reads through LXD's agent, so that SSH accepts only those, with no `known_hosts`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidereal-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`, on the fleet the plugin lists, with an empty `known_hosts`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
+`test/lab/lab.sh up` checks the host and makes the lab's SSH key; then courses do the rest, run by the `sidera` on the `PATH` (v0.2.0 or later) with the LXD plugin of `sidera.lock` (0.1.0 or later). `lab.star` makes the LXD objects and the machines of `machines.star` with cloud-init (`user-data.yaml`: user `deploy`, the lab's key), and waits for cloud-init and `sshd`; it sets `user.sidera.become` and `user.sidera.groups` on each machine. The fleet is the LXD plugin's (`fleet: [plugin:lxd]` in `sidera.yaml`): it lists the machines with the host keys it reads through LXD's agent, so that SSH accepts only those, with no `known_hosts`. `prepare.star` prepares the machines, `baseline.star` saves the snapshots, named `baseline`, and `lab.star` starts them again. `reset [NAME...]` runs `reset.star`, which restores the snapshots, removes the data disks and the machines without a snapshot, then `up`. `down` runs `down.star -p destroy=sidera-lab` after the prompt. `test` resets and runs `TestMachines` of `internal/lab`, on the fleet the plugin lists, with an empty `known_hosts`: the same suite as the container lab, and a real restart. `make lab-vms` is `lab.sh test`.
 
 The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a broken snap wrapper, the tag on LXD objects, the preflight, the snapshots.
 
@@ -41,7 +41,7 @@ The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a 
 
 | Threat | Mitigation |
 | --- | --- |
-| `down` removes something that is not the lab's | Every object carries `user.sidereal-lab=yes`; the LXD plugin changes and removes only those, and `down.star` runs only with `-p destroy=` the name of the project, after the prompt |
+| `down` removes something that is not the lab's | Every object carries `user.sidera-lab=yes`; the LXD plugin changes and removes only those, and `down.star` runs only with `-p destroy=` the name of the project, after the prompt |
 | A machine in the middle answers for a lab machine | The LXD plugin reads the host keys through LXD's agent, not over the network, and SSH accepts only those |
 | The private key of the lab leaks | Made by `up`, mode 0600, in the git-ignored `.state`; it opens the lab machines only |
 | The lab fills the disk of the host | The preflight counts every disk and snapshot; disks are trimmed |

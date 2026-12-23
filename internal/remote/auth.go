@@ -15,8 +15,8 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/lang"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/lang"
 )
 
 // hostKeyError is a host key that is not the expected one: waiting or trying

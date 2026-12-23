@@ -1,4 +1,4 @@
-// Package semver reads sidereal's versions: MAJOR.MINOR.PATCH, numbers only,
+// Package semver reads sidera's versions: MAJOR.MINOR.PATCH, numbers only,
 // with an optional leading "v". It is deliberately small: no pre-release or
 // build suffix. The version command uses it to compare the running version
 // with the latest release on GitHub.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // the example fleet of spec §5

@@ -9,7 +9,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/dihedron/sidereal/internal/fleet"
+	"github.com/dihedron/sidera/internal/fleet"
 )
 
 // LoadFleet builds the fleet from fleet.star files, merged in

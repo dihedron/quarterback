@@ -1,6 +1,6 @@
-# Sidereal v1 — implementation plan
+# Sidera v1 — implementation plan
 
-Status: proposed, 2026-12-19. Spec: `sidereal-core-engine.md`. Work agreed for later: `sidereal-backlog.md`.
+Status: proposed, 2026-12-19. Spec: `sidera-core-engine.md`. Work agreed for later: `sidera-backlog.md`.
 
 v1 delivers the engine of the spec with no state store (spec §12, first tier). Milestones are ordered so that each one builds on tested code and ends in a working, released-quality state: tests written first from the acceptance criteria below (AGENTS.md rule 4), 80% coverage on what it touches (rule 16), lint clean, docs updated.
 
@@ -18,7 +18,7 @@ Acceptance: completion scripts list exactly the commands and options of the pars
 
 - Event model of spec §11 (`run.*`, `task.*`, `op.*`, `exec`, `log`, `warn`), `seq`, `ts`, `run_id`, `task_id`; JSON Schema published.
 - Ordered event bus; sinks: `--output plain`, `--output json`, `--events-file`; the human renderer follows in M8.
-- Run record writer (`.sidereal/runs/<run_id>/`) and `logbook list`, `logbook show`, `logbook diff`.
+- Run record writer (`.sidera/runs/<run_id>/`) and `logbook list`, `logbook show`, `logbook diff`.
 - Exit codes of spec §11; parse errors exit with 3 (usage). `logbook diff --exit-code` exits with 1 when the runs differ.
 
 Acceptance: events arrive in `seq` order under concurrent producers; every sink sees redacted data only; a run record re-renders identically with `logbook show`.
@@ -58,12 +58,12 @@ Moved: `wait_for` is declared and fails with a clear message until the SSH trans
 
 Acceptance: arguments and results that break a schema are refused with the field path; a plugin never receives an unresolved secret; an unpinned or mismatched plugin does not start.
 
-Moved: hosts are out of reach until the SSH transport of M7 lands, so `cmd.run`, the one operation of the `std` skeleton, fails with `kind = "unreachable"`; `_check` and Unknown values come with M9. Plugins and fleet sources get the defaults of their settings only, until `sidereal.yaml` is read (below, M7). `SecretSource` (`vault:`, `sops:`) is not part of the protocol yet: backlog B-7. Added: `PerHost.changed()` and `any_changed`, secrets returned by operations, `-f plugin:NAME` (then `-i`), `plugins.json` in the run record, a 16 KiB cap on strings in the events of operations.
+Moved: hosts are out of reach until the SSH transport of M7 lands, so `cmd.run`, the one operation of the `std` skeleton, fails with `kind = "unreachable"`; `_check` and Unknown values come with M9. Plugins and fleet sources get the defaults of their settings only, until `sidera.yaml` is read (below, M7). `SecretSource` (`vault:`, `sops:`) is not part of the protocol yet: backlog B-7. Added: `PerHost.changed()` and `any_changed`, secrets returned by operations, `-f plugin:NAME` (then `-i`), `plugins.json` in the run record, a 16 KiB cap on strings in the events of operations.
 
 ## M7 — Remote execution (needs golang.org/x/crypto/ssh) — done
 
 - SSH transport: agent, keys and certificates, strict host keys, jump hosts, one multiplexed connection per host, channel cap.
-- `sidereal.yaml` (strict decoding, spec §13) with the settings of plugins, fleet sources and the transport; `config show`.
+- `sidera.yaml` (strict decoding, spec §13) with the settings of plugins, fleet sources and the transport; `config show`.
 - `srlib` (POSIX `sh`, embedded), feature probe, preamble, scriptlet invocation on stdin; result protocol parser; raw output capture with caps.
 - Privilege escalation: passwordless `sudo`/`doas`; password mode per group (spec §10).
 - File transfer (`cat` into temp, checksum, rename; SFTP for large files); host lease.
@@ -92,7 +92,7 @@ Acceptance: a check run of the worked example of spec §13 reports every downstr
 
 ## M10 — Lab, documents and release 0.1.0
 
-- Lab on LXD: done for six Linux distributions (`sidereal-lab.md`); to do: FreeBSD, and driving it by a course (B-17); soak run planned overnight (rules 10, 14, 15).
+- Lab on LXD: done for six Linux distributions (`sidera-lab.md`); to do: FreeBSD, and driving it by a course (B-17); soak run planned overnight (rules 10, 14, 15).
 - Setup Guide, Operator's Guide, Architecture and Design Guide, Plugin Developer's Guide, Language Reference (rule 12).
 - README Status section and release 0.1.0 (rule 18).
 

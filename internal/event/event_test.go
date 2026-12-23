@@ -13,7 +13,7 @@ import (
 
 	_ "embed"
 
-	"github.com/dihedron/sidereal/internal/redact"
+	"github.com/dihedron/sidera/internal/redact"
 )
 
 // memory is a sink that keeps what it gets.

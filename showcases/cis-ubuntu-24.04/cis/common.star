@@ -11,7 +11,7 @@ def directory(h, path, mode = "0755"):
 
 def conf(title, lines):
     """The text of a settings file, with the heading all of them have."""
-    return "\n".join(["# CIS Ubuntu 24.04: " + title + ". Managed by sidereal."] + lines) + "\n"
+    return "\n".join(["# CIS Ubuntu 24.04: " + title + ". Managed by sidera."] + lines) + "\n"
 
 def settings(values, sep = " "):
     return ["%s%s%s" % (k, sep, v) for k, v in values.items()]
