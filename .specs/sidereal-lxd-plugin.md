@@ -75,7 +75,7 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 
 ### 4.3 The rest of the API
 
-`lxd.object(lx, path = "network-acls", name, body, state)` manages any collection whose objects are created with `POST`, changed with `PATCH` and deleted with `DELETE`, comparing only the fields of `body`; `create_body` holds fields sent only when the object is created, never compared or changed, for what LXD takes at creation and gives back under another name or not at all (an identity's `certificate`, read back as `tls_certificate`). It covers the long tail (network ACLs, forwards, zones, buckets) without an operation for each, at the price of no schema. `lxd.query(lx, path)` is a `GET` of any path.
+`lxd.object(lx, path = "network-acls", name, body, state)` manages any collection whose objects are created with `POST`, changed with `PUT` (the object read, with the fields of `body` put in: LXD's `PATCH` of a group adds permissions instead of setting them) and deleted with `DELETE`, comparing only the fields of `body`, lists in any order; `create_body` holds fields sent only when the object is created, never compared or changed, for what LXD takes at creation and gives back under another name or not at all (an identity's `certificate`, read back as `tls_certificate`). It covers the long tail (network ACLs, forwards, zones, buckets) without an operation for each, at the price of no schema. `lxd.query(lx, path)` is a `GET` of any path.
 
 ### 4.4 Fleet source
 
