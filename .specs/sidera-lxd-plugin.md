@@ -79,7 +79,7 @@ What can only be set at creation (an instance's type or image, a pool's driver) 
 
 ### 4.4 Fleet source
 
-The plugin is also a fleet source (spec §5): with `fleet: [fleet.star, "plugin:lxd"]` in `sidera.yaml`, or `-f plugin:lxd`, the instances of a project are hosts of the fleet. The source reads; it never changes an instance. Its settings are under `sources.lxd`:
+The plugin is also a fleet source (spec §5): with `fleet: [fleet.star, "plugin:lxd"]` in `sidera.yaml`, or `-f plugin:lxd`, the instances of a project are hosts of the fleet. The source reads; it never changes an instance. A project that does not exist yet gives an empty fleet, so that the course that makes it can run: a host the course names is then unknown, as in any empty fleet. Its settings are under `sources.lxd`:
 
 ```yaml
 sources:
