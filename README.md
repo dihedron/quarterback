@@ -10,7 +10,20 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.5.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.6.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.6.0:
+
+- **Modules from Git** ([spec](.specs/sidera-git-modules.md)): `load("@git//github.com/OWNER/REPO:PATH.star@v1.0.0", ...)`. `sidera module lock` pins each repository and ref to a commit and a hash of its files in `sidera.lock`, and every run checks the hash before anything loads. `module vendor` copies the pins into `vendor/modules/` for offline runs, `module list` shows their state, and `--offline` on the course commands fetches nothing. Fetching uses the controller's `git`, with https and ssh only and no hooks, submodules or checkout. Inside a module, `//` and `src` paths stay in the module's own tree. The first library is [sidera-module-library](https://github.com/dihedron/sidera-module-library).
+- **`sidera course test`** ([spec](.specs/sidera-course-test.md)): the `test_*(ctx)` functions of `*_test.star` files run against mocked operations (`mock.op`, `mock.calls`, `assert.*`). No host or plugin is reached, except `local.read`, which reads the project.
+- **`sidera course preflight` checks statically** ([spec](.specs/sidera-preflight.md)): operation names, with "did you mean", required and unknown arguments, literal types and options, the files that `src` names, and futures that escape without `join`. Each finding is `FILE:LINE:COL: message`.
+- **`project_file`** in the plugin protocol marks the inputs that name a file of the project; `std` marks `src` with it.
+
+Before upgrading:
+
+- A course that preflight accepted before may now have findings (exit 3): fix them, as they are calls that would fail at run time.
+- A `sidera.lock` with `modules` is refused by sidera 0.5.0 and older.
+- Plugins whose inputs name a project file should mark them with the SDK tag `project_file` and be rebuilt, so that modules from Git can pass their own files. Unmarked plugins keep working.
 
 New in 0.5.0:
 
