@@ -1,6 +1,6 @@
 # sidera: `course simulate` (check mode)
 
-Status: **draft, for review** (2026-12-23). The first part of milestone M9 (`sidera-plan.md`). It makes spec §6, "Check mode", real. The questions in §9 need the maintainer's answer before approval. `course preflight` (static checks), `course test` and Git modules come in specs of their own.
+Status: **approved** (2026-12-23), with the decisions of §9. The first part of milestone M9 (`sidera-plan.md`). It makes spec §6, "Check mode", real. `course preflight` (static checks), `course test` and Git modules come in specs of their own.
 
 ## 1. Purpose
 
@@ -64,7 +64,7 @@ The options are those of `course apply`: targets, sources, `-p`, `--forks`, `--t
 - `--accept-new-hostkeys` records nothing in `known_hosts` in a check run. It only lets the run connect.
 - `--no-lease` is the default. A check run takes no lease, because it changes nothing, so it does not keep an apply off the hosts. A plan made next to a running apply may be out of date, and the plan's header says the run took no lease.
 
-Exit status: as for `apply` (spec §11). See §9, Q2, for an exit status that tells "changes pending" apart.
+Exit status: as for `apply` (spec §11). With `--exit-on-change`, a run that predicts a change or a run exits 4 (§9, Q2).
 
 ## 5. Output, events, logbook
 
@@ -96,11 +96,11 @@ Check mode adds no clock, randomness or environment to the language. The markers
 5. A fuzz target for the marker parser, which reads untrusted strings (rule 9).
 6. Lab: `course simulate` of each lab's `up` against the built lab reports no change, run on Debian, Rocky and Alpine targets at least.
 
-## 9. Questions for the maintainer
+## 9. Decisions
 
-- **Q1. Truth tests and mixed comparisons on Unknown.** Starlark cannot fail `if u:` or `u == "yes"`. Proposal:
+- **Q1. Truth tests and mixed comparisons on Unknown.** Starlark cannot fail `if u:` or `u == "yes"`. Decided:
   - A truth test of an Unknown (or of a string with a marker) is recorded in the task with its origin and line. The task then stops at its next operation call or its return, with *cannot predict past site.star:57: `if` on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*.
   - A comparison between an Unknown and a known value gives `False` (or `True` for `!=`), which may be a guess. The engine cannot see these comparisons. `course preflight` (the next spec) warns where an operation's output field marked `known_after_apply` is compared.
-  - The alternative is a fork of go.starlark.net with a failing Truth. It catches everything but must be maintained against upstream. I recommend the proposal.
-- **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Should a flag (`--exit-on-change`, exit 4) or the default tell CI that changes are pending? I recommend the flag, default off.
-- **Q3. Lease.** No lease by default (§4). Would you rather simulate take the lease, so that the plan cannot go stale while it is being made?
+  - Not chosen: a fork of go.starlark.net with a failing Truth, which would catch everything but must be maintained against upstream.
+- **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Decided: the flag `--exit-on-change` makes it exit 4 when a call would change or would run; off by default.
+- **Q3. Lease.** Decided: no lease (§4).
