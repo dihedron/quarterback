@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -97,8 +98,21 @@ func (s *Store) State(p plugin.ModulePin) string {
 	return Missing
 }
 
+// vendorAttributes keep Git from changing the line ends of vendored files,
+// which the hash covers.
+const vendorAttributes = "* -text\n"
+
 // Vendor copies a pinned module into VendorDir, checked.
 func (s *Store) Vendor(ctx context.Context, p plugin.ModulePin) error {
+	attrs := filepath.Join(s.Root, filepath.FromSlash(VendorDir), ".gitattributes")
+	if _, err := os.Lstat(attrs); errors.Is(err, fs.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(attrs), 0o755); err != nil { // #nosec G301 -- a versioned directory of the project
+			return fmt.Errorf("vendor: %w", err)
+		}
+		if err := os.WriteFile(attrs, []byte(vendorAttributes), 0o644); err != nil { // #nosec G306 -- as above
+			return fmt.Errorf("vendor: %w", err)
+		}
+	}
 	rel := Rel(VendorDir, p)
 	if s.exists(rel) {
 		return s.check(rel, p)

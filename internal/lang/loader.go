@@ -114,6 +114,21 @@ func (l *Loader) Label(file string) (string, error) {
 	return "//" + filepath.ToSlash(rel), nil
 }
 
+// Loads lists the modules a source loads, in the order of the file.
+func Loads(filename string, src []byte) ([]string, error) {
+	f, err := fileOptions.Parse(filename, src, 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, st := range f.Stmts {
+		if ld, ok := st.(*syntax.LoadStmt); ok {
+			out = append(out, ld.ModuleName())
+		}
+	}
+	return out, nil
+}
+
 // FileDir is the project-relative directory of the module from Git that
 // filename (a position's file) belongs to; ok is false for any other file.
 func (l *Loader) FileDir(filename string) (dir string, ok bool) {

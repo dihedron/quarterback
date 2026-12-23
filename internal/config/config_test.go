@@ -129,6 +129,13 @@ func TestLoad(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
 	}
+	m2, err := load(t, "modules:\n  urls:\n    github.com/a/b: git@github.com:a/b.git\n  timeout: 30s\n")
+	if err != nil || m2.Modules.Timeout != 30*time.Second || m2.Modules.URLs["github.com/a/b"] != "git@github.com:a/b.git" {
+		t.Errorf("modules: %+v, %v", m2, err)
+	}
+	if c.Modules.Timeout != 2*time.Minute || c.Modules.URLs != nil {
+		t.Errorf("modules by default: %+v", c.Modules)
+	}
 	if m, _, err := (*Config)(nil).Plugin("x", &pluginv1.Schema{}); err != nil || len(m.GetFields()) != 0 {
 		t.Errorf("no configuration: %v, %v", m, err)
 	}
@@ -161,11 +168,15 @@ func TestRefuses(t *testing.T) {
 		"# \xff":                     "UTF-8",
 		strings.Repeat("#", 1<<20+1): "larger than",
 		"plugins:\n  cloud: {}":      "plugins.cloud: missing field url",
-		"plugins:\n  cloud: {url: x, verify: yes}":         "want true or false, not \"yes\"",
-		"plugins:\n  cloud: {url: x, ratio: .inf}":         "want a number",
-		"plugins:\n  cloud: {url: x, labels: [a]}":         "want a mapping",
-		"plugins:\n  cloud: {url: x, proxy: {ports: [x]}}": "plugins.cloud.proxy.ports[0]: want an integer",
-		"plugins:\n  cloud: {url: x, proxy: {prts: [x]}}":  "did you mean ports?",
+		"plugins:\n  cloud: {url: x, verify: yes}":              "want true or false, not \"yes\"",
+		"plugins:\n  cloud: {url: x, ratio: .inf}":              "want a number",
+		"plugins:\n  cloud: {url: x, labels: [a]}":              "want a mapping",
+		"plugins:\n  cloud: {url: x, proxy: {ports: [x]}}":      "plugins.cloud.proxy.ports[0]: want an integer",
+		"plugins:\n  cloud: {url: x, proxy: {prts: [x]}}":       "did you mean ports?",
+		"modules:\n  urls: {github.com/a/b: http://x/y}":        "modules.urls: github.com/a/b: invalid repository URL",
+		"modules:\n  urls: {github.com/a/b: 'https://u:p@x/y'}": "with a password",
+		"modules:\n  urls: {x/y: https://x/y}":                  "modules.urls: invalid repository",
+		"modules:\n  timeout: x":                                "invalid duration",
 	} {
 		c, err := load(t, src)
 		if err == nil {

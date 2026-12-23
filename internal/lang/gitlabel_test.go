@@ -76,3 +76,21 @@ func FuzzGitLabel(f *testing.F) {
 		}
 	})
 }
+
+func TestCheckGitURL(t *testing.T) {
+	for u, ok := range map[string]bool{
+		"https://github.com/o/r.git":      true,
+		"ssh://git@github.com/o/r.git":    true,
+		"git@github.com:o/r.git":          true,
+		"https://u:pw@github.com/o/r.git": false,
+		"http://github.com/o/r.git":       false,
+		"file:///tmp/r":                   false,
+		"ext::sh -c id":                   false,
+		"--upload-pack=id":                false,
+		"https://github.com/o/r?x=1":      false,
+	} {
+		if err := CheckGitURL(u); (err == nil) != ok {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+}

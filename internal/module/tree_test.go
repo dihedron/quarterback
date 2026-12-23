@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestUnpack(t *testing.T) {
 	}
 	for name, mode := range map[string]os.FileMode{"lib/a.star": 0o444, "run.sh": 0o555, "deep/er/b.txt": 0o444} {
 		info, err := os.Stat(filepath.Join(dir, name))
-		if err != nil || info.Mode().Perm() != mode {
+		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != mode {
 			t.Errorf("%s: %v, %v", name, info, err)
 		}
 	}
@@ -82,21 +83,26 @@ func TestUnpack(t *testing.T) {
 	if h2, err := Hash(other); err != nil || h2 != h1 {
 		t.Fatalf("hash of the copy %s, %v, want %s", h2, err, h1)
 	}
-	// One byte, the exec bit or a new file changes it.
-	for _, change := range []func(){
+	// The mode does not change it (Windows keeps none); one byte, a name
+	// or a new file does.
+	_ = os.Chmod(filepath.Join(other, "run.sh"), 0o644)
+	if h, _ := Hash(other); h != h1 {
+		t.Error("the mode changed the hash")
+	}
+	for i, change := range []func(){
 		func() { _ = os.WriteFile(filepath.Join(other, "deep/er/b.txt"), []byte("c"), 0o644) },
-		func() { _ = os.Chmod(filepath.Join(other, "run.sh"), 0o644) },
+		func() { _ = os.Rename(filepath.Join(other, "run.sh"), filepath.Join(other, "run2.sh")) },
 		func() { _ = os.WriteFile(filepath.Join(other, "new"), nil, 0o644) },
 	} {
+		before, _ := Hash(other)
 		change()
-		if h, _ := Hash(other); h == h1 {
-			t.Error("hash did not change")
+		if h, _ := Hash(other); h == before {
+			t.Errorf("change %d did not change the hash", i)
 		}
 	}
-	if err := os.Symlink("/etc/passwd", filepath.Join(other, "link")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Hash(other); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+	if err := os.Symlink("a", filepath.Join(other, "link")); err != nil {
+		t.Logf("no symlink here: %v", err)
+	} else if _, err := Hash(other); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Errorf("hashed a symlink: %v", err)
 	}
 }

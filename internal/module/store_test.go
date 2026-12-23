@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -78,11 +79,14 @@ func TestStore(t *testing.T) {
 	if rel, err := fresh(true).Dir(ctx, testRepo, "v1"); err != nil || !strings.HasPrefix(rel, VendorDir+"/") {
 		t.Fatalf("vendored Dir = %s, %v", rel, err)
 	}
-	if info, err := os.Stat(filepath.Join(root, Rel(VendorDir, pin), "run.sh")); err != nil || info.Mode().Perm() != 0o555 {
+	if info, err := os.Stat(filepath.Join(root, Rel(VendorDir, pin), "run.sh")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o555 {
 		t.Errorf("vendored run.sh: %v %v", info, err)
 	}
 	if err := fresh(true).Vendor(ctx, pin); err != nil {
 		t.Errorf("vendor again: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, VendorDir, ".gitattributes")); err != nil || string(b) != vendorAttributes {
+		t.Errorf("vendor/modules/.gitattributes: %q, %v", b, err)
 	}
 	if st := fresh(true).State(pin); st != Vendored {
 		t.Errorf("state %s", st)

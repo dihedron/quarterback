@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -22,31 +21,14 @@ const DefaultTimeout = 2 * time.Minute
 
 var (
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	scpPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$`)
 )
-
-// CheckURL accepts the URL of a repository in the https or SSH form, with
-// no password.
-func CheckURL(u string) error {
-	if scpPattern.MatchString(u) && !strings.HasPrefix(u, "-") {
-		return nil
-	}
-	p, err := url.Parse(u)
-	if err != nil || (p.Scheme != "https" && p.Scheme != "ssh") || p.Host == "" || p.Opaque != "" || p.RawQuery != "" || p.Fragment != "" {
-		return fmt.Errorf("invalid repository URL: it is https://... or the SSH form")
-	}
-	if _, ok := p.User.Password(); ok {
-		return fmt.Errorf("repository URL with a password: let Git's credential helper hold it")
-	}
-	return nil
-}
 
 // Fetcher runs the controller's git, with protocols restricted to https and
 // ssh, no hooks, no submodules and no checkout (spec §5).
 type Fetcher struct {
 	Git     string            // the binary, "git" if empty
 	Timeout time.Duration     // per call, DefaultTimeout if zero
-	URLs    map[string]string // repository -> URL, checked with CheckURL
+	URLs    map[string]string // repository -> URL, checked with lang.CheckGitURL
 	Log     *slog.Logger
 	// AllowFile lets file:// URLs through, for tests: no setting sets it.
 	AllowFile bool
@@ -64,7 +46,7 @@ func (f *Fetcher) URL(repo string) (string, error) {
 	if f.AllowFile && strings.HasPrefix(u, "file:///") {
 		return u, nil
 	}
-	if err := CheckURL(u); err != nil {
+	if err := lang.CheckGitURL(u); err != nil {
 		return "", fmt.Errorf("%s: %w", repo, err)
 	}
 	return u, nil
@@ -166,11 +148,13 @@ func (f *Fetcher) run(ctx context.Context, dir string, stdout io.Writer, args ..
 	pre := []string{
 		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
 		"-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false",
+		// the bytes of the commit, on every controller: the hash depends on them
+		"-c", "core.autocrlf=false", "-c", "core.eol=lf",
 	}
 	if f.AllowFile {
 		pre = append(pre, "-c", "protocol.file.allow=always")
 	}
-	cmd := exec.CommandContext(ctx, git, append(pre, args...)...) // #nosec G204 -- no shell; arguments checked by CheckRepo, CheckRef, CheckURL
+	cmd := exec.CommandContext(ctx, git, append(pre, args...)...) // #nosec G204 -- no shell; arguments checked by CheckRepo, CheckRef, CheckGitURL
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Stdout = stdout

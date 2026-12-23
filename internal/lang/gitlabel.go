@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -18,6 +19,7 @@ var (
 	// refPattern is a tag, a branch or a commit.
 	refPattern  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,127}$`)
 	pathPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	scpPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$`)
 )
 
 // CheckRef refuses a ref that Git would read as something else.
@@ -91,4 +93,20 @@ func (l GitLabel) Join(p string) (GitLabel, error) {
 		return GitLabel{}, err
 	}
 	return GitLabel{Repo: l.Repo, Path: p, Ref: l.Ref}, nil
+}
+
+// CheckGitURL accepts the URL of a repository in the https or SSH form, with
+// no password.
+func CheckGitURL(u string) error {
+	if scpPattern.MatchString(u) && !strings.HasPrefix(u, "-") {
+		return nil
+	}
+	p, err := url.Parse(u)
+	if err != nil || (p.Scheme != "https" && p.Scheme != "ssh") || p.Host == "" || p.Opaque != "" || p.RawQuery != "" || p.Fragment != "" {
+		return fmt.Errorf("invalid repository URL: it is https://... or the SSH form")
+	}
+	if _, ok := p.User.Password(); ok {
+		return fmt.Errorf("repository URL with a password: let Git's credential helper hold it")
+	}
+	return nil
 }

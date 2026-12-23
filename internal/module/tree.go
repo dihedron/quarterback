@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -36,7 +37,8 @@ func checkName(name string) error {
 }
 
 // Unpack writes the regular files and directories of a tar archive into dir,
-// an empty directory: files are read-only (0444, 0555 if executable).
+// an empty directory: files are read-only (0444, 0555 if executable), except
+// on Windows.
 // Links, devices, names out of the tree and files over the caps are refused.
 func Unpack(r io.Reader, dir string) error {
 	root, err := os.OpenRoot(dir)
@@ -107,6 +109,9 @@ func write(root *os.Root, name string, r io.Reader, size int64, exec bool) error
 	if n != size {
 		return fmt.Errorf("%d bytes, the header says %d", n, size)
 	}
+	if runtime.GOOS == "windows" {
+		return nil // read-only files there would stop the cache's own updates
+	}
 	mode := os.FileMode(0o444)
 	if exec {
 		mode = 0o555
@@ -115,8 +120,9 @@ func write(root *os.Root, name string, r io.Reader, size int64, exec bool) error
 }
 
 // Hash is the hash of a module's tree: the SHA-256 of the sorted records
-// "path\0size\0mode\0sha256\n" of its regular files, with mode 755 for an
-// executable and 644 otherwise. Anything but files and directories is refused.
+// "path\0size\0sha256\n" of its regular files. It leaves out the mode,
+// which Windows does not keep, so a lock verifies on every controller.
+// Anything but files and directories is refused.
 func Hash(dir string) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -152,11 +158,7 @@ func Hash(dir string) (string, error) {
 		if err != nil {
 			return err
 		}
-		mode := "644"
-		if info.Mode()&0o111 != 0 {
-			mode = "755"
-		}
-		records = append(records, fmt.Sprintf("%s\x00%d\x00%s\x00%s\n", name, info.Size(), mode, sum))
+		records = append(records, fmt.Sprintf("%s\x00%d\x00%s\n", name, info.Size(), sum))
 		return nil
 	})
 	if err != nil {

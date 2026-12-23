@@ -57,7 +57,9 @@ func (r *repo) commit(files map[string]string) string {
 	return r.git("rev-parse", "HEAD")
 }
 
-func (r *repo) url() string { return "file://" + r.dir }
+func (r *repo) url() string { return fileURL(r.dir) }
+
+func fileURL(dir string) string { return "file:///" + strings.TrimPrefix(filepath.ToSlash(dir), "/") }
 
 const testRepo = "example.com/o/lib"
 
@@ -138,13 +140,13 @@ func TestFetch(t *testing.T) {
 
 func TestFetchRefuses(t *testing.T) {
 	r := newRepo(t)
-	r.commit(map[string]string{"a.star": "x\n"})
-	if err := os.Symlink("/etc/passwd", filepath.Join(r.dir, "link")); err != nil {
-		t.Fatal(err)
-	}
-	link := r.commit(nil)
-	r.git("rm", "-q", "link")
-	r.commit(nil)
+	first := r.commit(map[string]string{"a.star": "x\n"})
+	// links and submodules go straight into the index: no file system needed
+	blob := r.git("rev-parse", first+":a.star")
+	r.git("update-index", "--add", "--cacheinfo", "120000,"+blob+",link")
+	r.git("commit", "-q", "-m", "link")
+	link := r.git("rev-parse", "HEAD")
+	r.git("rm", "-q", "--cached", "link")
 	r.git("update-index", "--add", "--cacheinfo", "160000,"+link+",sub")
 	r.git("commit", "-q", "-m", "sub")
 	sub := r.git("rev-parse", "HEAD")
@@ -153,24 +155,6 @@ func TestFetchRefuses(t *testing.T) {
 	for c, want := range map[string]string{link: "symbolic link", sub: "submodule", big: "larger than"} {
 		if err := r.fetcher().Fetch(context.Background(), testRepo, c, t.TempDir()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
-		}
-	}
-}
-
-func TestCheckURL(t *testing.T) {
-	for u, ok := range map[string]bool{
-		"https://github.com/o/r.git":      true,
-		"ssh://git@github.com/o/r.git":    true,
-		"git@github.com:o/r.git":          true,
-		"https://u:pw@github.com/o/r.git": false,
-		"http://github.com/o/r.git":       false,
-		"file:///tmp/r":                   false,
-		"ext::sh -c id":                   false,
-		"--upload-pack=id":                false,
-		"https://github.com/o/r?x=1":      false,
-	} {
-		if err := CheckURL(u); (err == nil) != ok {
-			t.Errorf("%s: %v", u, err)
 		}
 	}
 }
