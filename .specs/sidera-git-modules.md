@@ -1,6 +1,6 @@
 # sidera: modules from Git (`@git//`, `module lock`, `module vendor`)
 
-Status: **draft** (2026-12-23). The last part of milestone M9 (`sidera-plan.md`). It makes real spec §3 ("Shared modules come from Git ... a run never fetches anything the lockfile does not pin") and the row of spec §13 for `sidera module lock / vendor`.
+Status: **approved** (2026-12-23), with the decisions of §11. The last part of milestone M9 (`sidera-plan.md`). It makes real spec §3 ("Shared modules come from Git ... a run never fetches anything the lockfile does not pin") and the row of spec §13 for `sidera module lock / vendor`.
 
 ## 1. Purpose
 
@@ -140,6 +140,6 @@ The library's CI runs `course preflight` and `course test` on every module. A la
 
 ## 11. Questions
 
-1. Should the cache live in the project (`.sidera/modules`, as proposed, so that `src` mapping stays inside the project root that plugins confine to) or in the user's cache (`~/.cache/sidera`, shared across projects)? Proposed: in the project. Plugins already confine files to the project, and a cache shared across projects is a second place to trust.
-2. Should `course apply` fetch a pinned module whose cache is missing (as proposed), or refuse and ask for `module lock` or `module vendor`? Proposed: fetch, since the lock pins it and the hash checks it. `--offline` refuses instead.
-3. Should a branch be allowed as `REF` at all? Proposed: yes, with the warning, because the lock pins its commit anyway.
+1. Should the cache live in the project (`.sidera/modules`, as proposed, so that `src` mapping stays inside the project root that plugins confine to) or in the user's cache (`~/.cache/sidera`, shared across projects)? Decided: in the project. Plugins already confine files to the project, and a cache shared across projects is a second place to trust.
+2. Should `course apply` fetch a pinned module whose cache is missing (as proposed), or refuse and ask for `module lock` or `module vendor`? Decided: fetch, since the lock pins it and the hash checks it. `--offline` refuses instead.
+3. Should a branch be allowed as `REF` at all? Decided: yes, with the warning, because the lock pins its commit anyway.
