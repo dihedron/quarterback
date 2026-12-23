@@ -24,7 +24,7 @@ Any call with an Unknown in its arguments is never sent to the plugin. Its resul
 
 A preflight finding (`permission`, `missing_tool`, `precondition`) is a warning in check mode, not a failure, because an earlier step of the course may be what provides it (spec §6). The operation's outputs are then Unknown. Every other error fails as in an apply, under the same failure policies.
 
-`_check = True` on one call in `course apply` runs that call as in check mode. It already has a name and is refused today ("check mode is not available yet"). `_check = False` is refused in `course simulate`: a simulation changes nothing.
+`_check`, the option that runs one call of an apply in check mode, stays refused: it would bring Unknown values into apply runs, and gets a spec of its own once simulate is in use.
 
 ## 3. Unknown values
 
@@ -104,4 +104,3 @@ Check mode adds no clock, randomness or environment to the language. The markers
   - The alternative is a fork of go.starlark.net with a failing Truth. It catches everything but must be maintained against upstream. I recommend the proposal.
 - **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Should a flag (`--exit-on-change`, exit 4) or the default tell CI that changes are pending? I recommend the flag, default off.
 - **Q3. Lease.** No lease by default (§4). Would you rather simulate take the lease, so that the plan cannot go stale while it is being made?
-- **Q4. `_check = True` in apply.** Included (§2). It is cheap once check mode exists, and its name is already reserved. Keep it, or leave it for later?
