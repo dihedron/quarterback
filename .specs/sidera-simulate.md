@@ -64,7 +64,7 @@ The options are those of `course apply`: targets, sources, `-p`, `--forks`, `--t
 - `--accept-new-hostkeys` records nothing in `known_hosts` in a check run. It only lets the run connect.
 - `--no-lease` is the default. A check run takes no lease, because it changes nothing, so it does not keep an apply off the hosts. A plan made next to a running apply may be out of date, and the plan's header says the run took no lease.
 
-Exit status: as for `apply` (spec §11). With `--exit-on-change`, a run that predicts a change or a run exits 4 (§9, Q2).
+Exit status: as for `apply` (spec §11). With `--detailed-exitcode` (spec §11), a run that predicts a change or a run exits 2 (§9, Q2).
 
 ## 5. Output, events, logbook
 
@@ -102,5 +102,5 @@ Check mode adds no clock, randomness or environment to the language. The markers
   - A truth test of an Unknown (or of a string with a marker) is recorded in the task with its origin and line. The task then stops at its next operation call or its return, with *cannot predict past site.star:57: `if` on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*.
   - A comparison between an Unknown and a known value gives `False` (or `True` for `!=`), which may be a guess. The engine cannot see these comparisons. `course preflight` (the next spec) warns where an operation's output field marked `known_after_apply` is compared.
   - Not chosen: a fork of go.starlark.net with a failing Truth, which would catch everything but must be maintained against upstream.
-- **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Decided: the flag `--exit-on-change` makes it exit 4 when a call would change or would run; off by default.
+- **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Decided: `--detailed-exitcode`, which spec §11 already defines (exit 2, success with changes), makes it exit 2 when a call would change or would run; off by default.
 - **Q3. Lease.** Decided: no lease (§4).
