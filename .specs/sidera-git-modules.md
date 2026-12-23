@@ -32,6 +32,8 @@ The engine does the mapping, because plugins see only paths of the project:
 - When the call site of an operation is in a module from Git, the engine rewrites each `project_file` argument from `PATH` to the module's place in the project: `.sidera/modules/HOST/OWNER/REPO@COMMIT/PATH` (§4), or the vendored copy. The plugin still confines the path to the project as it does today, so a module cannot reach outside its own tree. `..` in such a path is refused before the rewrite.
 - `course preflight` checks these files in the module's tree.
 
+So a path the project passes to a module is read in the module's tree, not the project's. A module that needs a file of the project, such as a certificate, takes its **contents** (text, or a secret for a key), and the project reads the file itself with `local.read` or `secret("file:...")`. The library's modules follow this rule (§10), and their documentation says so.
+
 ## 4. The lockfile and the cache
 
 `sidera.lock` gains `modules`:
