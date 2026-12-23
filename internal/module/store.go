@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/plugin"
 )
 
@@ -46,7 +47,7 @@ type Store struct {
 func (s *Store) Dir(ctx context.Context, repo, ref string) (string, error) {
 	p := s.Lock.Module(repo, ref)
 	if p == nil {
-		return "", fmt.Errorf("%s%s@%s: not in sidera.lock: run sidera module lock", Prefix, repo, ref)
+		return "", fmt.Errorf("%s%s@%s: not in sidera.lock: run sidera module lock", lang.GitPrefix, repo, ref)
 	}
 	if rel := Rel(VendorDir, *p); s.exists(rel) {
 		return rel, s.check(rel, *p)

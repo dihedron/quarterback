@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/lang"
 )
 
 // DefaultTimeout bounds one resolve or fetch.
@@ -54,7 +54,7 @@ type Fetcher struct {
 
 // URL is where repo is fetched from.
 func (f *Fetcher) URL(repo string) (string, error) {
-	if err := plugin.CheckRepo(repo); err != nil {
+	if err := lang.CheckRepo(repo); err != nil {
 		return "", err
 	}
 	u, ok := f.URLs[repo]
@@ -73,7 +73,7 @@ func (f *Fetcher) URL(repo string) (string, error) {
 // Resolve gives the commit a ref names, and whether the ref is a branch.
 // A tag wins over a branch of the same name; an annotated tag is peeled.
 func (f *Fetcher) Resolve(ctx context.Context, repo, ref string) (commit string, branch bool, err error) {
-	if err := plugin.CheckRef(ref); err != nil {
+	if err := lang.CheckRef(ref); err != nil {
 		return "", false, err
 	}
 	if commitPattern.MatchString(ref) {

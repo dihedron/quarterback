@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -158,6 +159,9 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 		return nil, fmt.Errorf("%s: want %s, got %s", o.Name(), want, args[0].Type())
 	case ep != nil && (ep.op.Plugin != o.Plugin || ep.op.Desc.GetNamespace() != o.Desc.GetNamespace()):
 		return nil, fmt.Errorf("%s: the endpoint was made by %s", o.Name(), ep.op.Name())
+	}
+	if err := r.moduleFiles(thr, o, given); err != nil {
+		return nil, err
 	}
 	in, err := o.in.build(given, o.Name())
 	if err != nil {
@@ -620,6 +624,29 @@ func scopeHost(s Scope) string {
 		return "-"
 	}
 	return s.Host.Name
+}
+
+// moduleFiles rewrites the project_file inputs of a call made in a module
+// from Git to paths in its tree (.specs/sidera-git-modules.md §3).
+func (r *runtime) moduleFiles(thr *starlark.Thread, o *Operation, given map[string]starlark.Value) error {
+	if r.moduleDir == nil || len(o.files) == 0 || thr.CallStackDepth() < 2 {
+		return nil
+	}
+	dir, ok := r.moduleDir(thr.CallFrame(1).Pos.Filename())
+	if !ok {
+		return nil
+	}
+	for _, k := range o.files {
+		s, ok := given[k].(starlark.String)
+		if !ok {
+			continue
+		}
+		if err := CheckGitPath(string(s)); err != nil {
+			return fmt.Errorf("%s: %s: a module's files are paths in its own tree: %w", o.Name(), k, err)
+		}
+		given[k] = starlark.String(path.Join(dir, string(s)))
+	}
+	return nil
 }
 
 // callSite is where the program called the builtin running on thr.

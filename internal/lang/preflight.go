@@ -30,7 +30,8 @@ type finding struct {
 type checker struct {
 	reg     *Registry                              // nil: no operation is checked
 	globals func(label string) starlark.StringDict // a loaded module's globals
-	dir     string                                 // the project, for src
+	dir     string                                 // the project, or the module from Git, for src
+	git     bool                                   // the module comes from Git
 }
 
 // checkModule reports what is wrong with a module, in the order of its lines.
@@ -240,10 +241,8 @@ func (c checker) call(space string, name *syntax.Ident, call *syntax.CallExpr) [
 		if _, err := t.Check(v, o.Name()+"."+k); err != nil {
 			add(at, "%s", err)
 		}
-		if s, ok := v.(starlark.String); ok && k == "src" && (space == "cmd" || space == "file" || space == "local") && !filepath.IsAbs(string(s)) {
-			if fi, err := os.Stat(filepath.Join(c.dir, string(s))); err != nil || !fi.Mode().IsRegular() {
-				add(at, "src %q: no such file in the project", string(s))
-			}
+		if s, ok := v.(starlark.String); ok && slices.Contains(o.files, k) {
+			c.file(add, at, k, string(s))
 		}
 	}
 	if len(options) > 0 {
@@ -676,4 +675,22 @@ func (a *futures) join(call *syntax.CallExpr) {
 		}
 		return true
 	})
+}
+
+// file checks an input that names a file of the project, or of the module
+// from Git that makes the call.
+func (c checker) file(add func(syntax.Position, string, ...any), at syntax.Position, k, s string) {
+	where := "the project"
+	if c.git {
+		where = "the module"
+		if err := CheckGitPath(s); err != nil {
+			add(at, "%s %q: a module's files are paths in its own tree", k, s)
+			return
+		}
+	} else if filepath.IsAbs(s) {
+		return
+	}
+	if fi, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(s))); err != nil || !fi.Mode().IsRegular() {
+		add(at, "%s %q: no such file in %s", k, s, where)
+	}
 }

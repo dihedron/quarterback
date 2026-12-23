@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/std"
 	"github.com/dihedron/sidera/pkg/semver"
 )
@@ -35,30 +36,8 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-	// RepoPattern is HOST/OWNER/REPO of a module from Git: a lower-case host
-	// with a dot and no port, and names that no shell or URL reads twice
-	// (.specs/sidera-git-modules.md §2).
-	RepoPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
-	// RefPattern is a tag, a branch or a commit.
-	RefPattern    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,127}$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
-
-// CheckRef refuses a ref that Git would read as something else.
-func CheckRef(ref string) error {
-	if !RefPattern.MatchString(ref) || strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".lock") || strings.HasSuffix(ref, ".") {
-		return fmt.Errorf("invalid ref %q", ref)
-	}
-	return nil
-}
-
-// CheckRepo refuses what cannot name a repository.
-func CheckRepo(repo string) error {
-	if !RepoPattern.MatchString(repo) || strings.Contains(repo, "..") || strings.HasSuffix(repo, ".git") {
-		return fmt.Errorf("invalid repository %q (HOST/OWNER/REPO)", repo)
-	}
-	return nil
-}
 
 // ModulePin is a module from Git in the lockfile: what its ref resolved to,
 // and the hash of its files.
@@ -134,10 +113,10 @@ func ParseLock(src []byte) (*Lock, error) {
 		}
 	}
 	for i, m := range l.Modules {
-		if err := CheckRepo(m.Repo); err != nil {
+		if err := lang.CheckRepo(m.Repo); err != nil {
 			return nil, fmt.Errorf("module: %w", err)
 		}
-		if err := CheckRef(m.Ref); err != nil {
+		if err := lang.CheckRef(m.Ref); err != nil {
 			return nil, fmt.Errorf("module %s: %w", m.Repo, err)
 		}
 		if !commitPattern.MatchString(m.Commit) || !hashPattern.MatchString(m.SHA256) {

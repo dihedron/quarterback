@@ -1,4 +1,4 @@
-package module
+package lang
 
 import (
 	"strings"
