@@ -1,10 +1,10 @@
-<p align="center"><img src="assets/logo/sidera.svg" width="128" height="128" alt="sidera: a sidera dial with a yellow course ending on a white star"></p>
+<p align="center"><img src="assets/logo/sidera.svg" width="128" height="128" alt="sidera: a dial with a yellow course ending on a white star"></p>
 
 # sidera
 
 Agentless automation over SSH, scripted in Starlark.
 
-Sidera (• US /saɪˈdɪr.i.əl/ · UK /saɪˈdɪə.ri.əl/) runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
+Sidera runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
 
 The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md). [`showcases`](showcases) holds complete courses: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
 
