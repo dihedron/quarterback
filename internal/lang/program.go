@@ -79,7 +79,7 @@ func Load(l *Loader, file, entry string) (*Program, error) {
 type RunOptions struct {
 	RunID    string
 	Now      time.Time
-	Mode     string // "apply" (check mode comes later)
+	Mode     string // "apply", "check" (simulate) or TestMode
 	Params   map[string]string
 	Fleet    *fleet.Fleet
 	Events   Events
@@ -96,6 +96,8 @@ type RunOptions struct {
 	Reach func(context.Context, *fleet.Host, Condition) error
 	// Sleep waits in retry; tests replace it.
 	Sleep func(context.Context, time.Duration) error
+	// Registry names the operations mock.op may mock, in TestMode.
+	Registry *Registry
 }
 
 // Run binds the parameters and runs the entry function as the main task.
@@ -117,6 +119,7 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	}
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
 	r.setMode(o.Mode, o.RunID)
+	r.registry = o.Registry
 	r.inv = o.Fleet
 	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
@@ -145,6 +148,9 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	sv, _ := v.(starlark.Value)
 	if sv == nil {
 		sv = starlark.None
+	}
+	if r.testing() && r.unmocked != "" {
+		return nil, errors.New(r.unmocked)
 	}
 	if r.checking() {
 		if err := r.errTrapped("the course's end"); err != nil {

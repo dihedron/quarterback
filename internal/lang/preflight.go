@@ -39,8 +39,7 @@ func (c checker) checkModule(rel string, src []byte) []error {
 	if err != nil {
 		return []error{err}
 	}
-	pre := programBuiltins()
-	if err := resolve.File(f, pre.Has, starlark.Universe.Has); err != nil {
+	if err := resolve.File(f, predeclared(rel).Has, starlark.Universe.Has); err != nil {
 		return []error{err}
 	}
 	var fs []finding
@@ -398,7 +397,7 @@ type futures struct {
 	found   []finding
 }
 
-func predeclared(e syntax.Expr, name string) bool {
+func isBuiltin(e syntax.Expr, name string) bool {
 	id, ok := e.(*syntax.Ident)
 	if !ok || id.Name != name {
 		return false
@@ -409,7 +408,7 @@ func predeclared(e syntax.Expr, name string) bool {
 
 func isSpawn(e syntax.Expr) bool {
 	call, ok := e.(*syntax.CallExpr)
-	return ok && predeclared(call.Fn, "spawn")
+	return ok && isBuiltin(call.Fn, "spawn")
 }
 
 // nested starts the check of a function inside this one.
@@ -636,7 +635,7 @@ func (a *futures) expr(e syntax.Expr, reason string) {
 			}
 		case *syntax.CallExpr:
 			switch {
-			case predeclared(n.Fn, "join"):
+			case isBuiltin(n.Fn, "join"):
 				a.join(n)
 			case isSpawn(n):
 				pos, _ := n.Span()
@@ -668,7 +667,7 @@ func (a *futures) join(call *syntax.CallExpr) {
 				a.found = append(a.found, finding{n.NamePos, fmt.Sprintf("the future %s (%s) escapes without join: captured by a nested function", f.name, f.pos)})
 			}
 		case *syntax.CallExpr:
-			if n != call && !isSpawn(n) && !predeclared(n.Fn, "range") {
+			if n != call && !isSpawn(n) && !isBuiltin(n.Fn, "range") {
 				a.args(n)
 				return false
 			}

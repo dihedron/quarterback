@@ -70,16 +70,16 @@ def test_deploy_stops_on_a_failed_install(ctx):
 
 ## 6. Command and output
 
-`sidera course test [PATH...] [-run REGEX] [-p NAME=VALUE]... [-f FLEET] [-v]`
+`sidera course test [PATH...] [--run REGEX] [-p NAME=VALUE]... [-f FLEET] [-v] [--timeout D]`
 
 - A `PATH` is a test file or a directory. A directory means every `*_test.star` under it, outside dot-directories. No `PATH` means the project root.
-- `-run` selects tests by a regular expression on `file:test`.
+- `--run` selects tests by a regular expression on `file:test`.
 - The output follows `go test`:
 
 ```text
-ok    web_test.star:test_deploy_installs_then_restarts  (2 ms)
+ok    web_test.star:test_deploy_installs_then_restarts  (2ms)
 FAIL  web_test.star:test_deploy_stops_on_a_failed_install
-      web_test.star:14:15: assert.eq: got [call(service.restart, web1)], want []
+      web_test.star:14: assert.eq: got [call(service.restart, web1)], want []
 2 tests, 1 failed
 ```
 

@@ -306,6 +306,96 @@ def main(ctx):
 	}
 }
 
+// course test runs the tests of spec sidera-course-test.md §2: one fails
+// until the course stops on a failed install (§9, 1).
+func TestCourseTest(t *testing.T) {
+	const tests = `load("//web.star", "deploy")
+load("@op//service", "service")
+
+def test_deploy_installs_then_restarts(ctx):
+    web = [host("web1"), host("web2")]
+    mock.op("pkg.package", returns = {"version": "1.25.3"}, changed = True)
+    mock.op("service.restart")
+    deploy(ctx, web)
+    assert.eq(len(mock.calls("pkg.package")), 2)
+    assert.eq(mock.calls("service.restart")[0].host, "web1")
+
+def test_deploy_stops_on_a_failed_install(ctx):
+    mock.op("pkg.package", fails = "precondition", message = "no repository")
+    mock.op("service.restart")
+    print("before")
+    assert.fails(lambda: deploy(ctx, [host("web1")]), "no repository")
+    assert.eq(mock.calls("service.restart"), [])
+
+def test_waits_and_retries_at_once(ctx):
+    wait_for(host("web1"))
+    mock.op("service.restart", fails = "unreachable")
+    r = attempt(retry, lambda: service.restart(host("web1"), name = "nginx"), attempts = 3, delay = "1h")
+    assert.eq(r.ok, False)
+    assert.eq(len(mock.calls("service.restart")), 3)
+`
+	course := func(body string) string {
+		return `load("@op//pkg", "pkg")
+load("@op//service", "service")
+
+def deploy(ctx, hosts):
+    for h in hosts:
+` + body
+	}
+	// the bug: a failed install is ignored, and the service restarted anyway
+	fs := files()
+	fs["web.star"] = course("        attempt(pkg.package, h, name = \"nginx\")\n        service.restart(h, name = \"nginx\")\n")
+	fs["lib/web_test.star"] = tests
+	fs[".hidden/x_test.star"] = "def test_x(ctx):\n    fail(\"hidden\")\n"
+	dir := project(t, fs)
+	out := capture(t)
+	c := &Test{}
+	c.Args.Paths = []string{dir}
+	c.Timeout = "1m"
+	err := c.Execute(nil)
+	if exitcode.Of(err) != exitcode.Failed {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"ok    lib/web_test.star:test_deploy_installs_then_restarts",
+		"FAIL  lib/web_test.star:test_deploy_stops_on_a_failed_install\n      lib/web_test.star:16: assert.fails: lambda did not fail\n      print: before\n",
+		"3 tests, 1 failed\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("want %q in:\n%s", want, out)
+		}
+	}
+	// the course fixed: both pass; -run and -v
+	if err := os.WriteFile(filepath.Join(dir, "web.star"), []byte(course("        if pkg.package(h, name = \"nginx\").changed:\n            service.restart(h, name = \"nginx\")\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	c = &Test{Verbose: true, Timeout: "1m", Run: "installs"}
+	c.Args.Paths = []string{filepath.Join(dir, "lib", "web_test.star")}
+	if err := c.Execute(nil); err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if !strings.Contains(out.String(), "web1  pkg.package  changed") || !strings.Contains(out.String(), "1 tests, 0 failed") {
+		t.Errorf("-v -run:\n%s", out)
+	}
+	for _, bad := range []*Test{
+		{Run: "nothing-matches", Timeout: "1m"},
+		{Run: "(", Timeout: "1m"},
+		{Timeout: "soon"},
+		{Params: []string{"x"}, Timeout: "1m"},
+	} {
+		bad.Args.Paths = []string{dir}
+		if err := bad.Execute(nil); exitcode.Of(err) != exitcode.Usage {
+			t.Errorf("%+v: err = %v", bad, err)
+		}
+	}
+	c = &Test{Timeout: "1m"}
+	c.Args.Paths = []string{filepath.Join(dir, "missing")}
+	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
+		t.Errorf("missing path: err = %v", err)
+	}
+}
+
 // The scripts of showcases/ pass shellcheck, as the engine runs them.
 func TestShowcaseScripts(t *testing.T) {
 	bin, err := exec.LookPath("shellcheck")
@@ -345,7 +435,7 @@ func TestShowcases(t *testing.T) {
 		t.Fatalf("no courses: %v", err)
 	}
 	for _, p := range courses {
-		if strings.HasPrefix(filepath.Base(p), "fleet") {
+		if strings.HasPrefix(filepath.Base(p), "fleet") || strings.HasSuffix(p, "_test.star") {
 			continue
 		}
 		capture(t)
@@ -353,6 +443,19 @@ func TestShowcases(t *testing.T) {
 		c.Args.Course = p
 		if err := c.Execute(nil); err != nil {
 			t.Errorf("%s: %v", p, err)
+		}
+	}
+	// and their tests pass
+	tests, _ := filepath.Glob("../../../showcases/*/*_test.star")
+	if len(tests) == 0 {
+		t.Fatal("no showcase has tests")
+	}
+	for _, p := range tests {
+		out := capture(t)
+		c := &Test{Timeout: "1m"}
+		c.Args.Paths = []string{p}
+		if err := c.Execute(nil); err != nil {
+			t.Errorf("%s: %v\n%s", p, err, out)
 		}
 	}
 }

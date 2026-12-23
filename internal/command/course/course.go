@@ -1,5 +1,5 @@
 // Package course is the course object of the command line (spec §13):
-// sidera course apply | preflight. A course is an entry module and the function it
+// sidera course apply | simulate | preflight | test. A course is an entry module and the function it
 // names (main unless given after a colon).
 package course
 
@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -40,6 +43,7 @@ type Course struct {
 	Apply     Apply     `command:"apply" description:"Apply a course"`
 	Simulate  Simulate  `command:"simulate" description:"Show what applying a course would change, changing nothing"`
 	Preflight Preflight `command:"preflight" description:"Load a course and check it without running it"`
+	Test      Test      `command:"test" description:"Run the tests of *_test.star files against mocked operations"`
 }
 
 // Target is the course a verb acts on.
@@ -442,3 +446,209 @@ func (c *changes) Write(e event.Event) error {
 }
 
 func (c *changes) Close() error { return nil }
+
+// Test runs the tests of test files against mocked operations
+// (.specs/sidera-course-test.md): no host, no plugin call, no secret.
+type Test struct {
+	Args struct {
+		Paths []string `positional-arg-name:"PATH" description:"Test files or directories (default: the project)"`
+	} `positional-args:"yes"`
+	Sources
+	Run     string   `long:"run" description:"Run the tests whose FILE:TEST matches" value-name:"REGEX"`
+	Params  []string `short:"p" long:"param" description:"Parameter of the tests; repeatable" value-name:"NAME=VALUE"`
+	Verbose bool     `short:"v" long:"verbose" description:"Show each operation call and print output, of every test"`
+	Timeout string   `long:"timeout" description:"Deadline of each test" default:"1m"`
+}
+
+// Execute runs the tests; it exits 1 when one fails.
+func (c *Test) Execute([]string) error {
+	params, err := parseParams(c.Params)
+	if err != nil {
+		return usage(err)
+	}
+	timeout, err := lang.ParseDuration(c.Timeout)
+	if err != nil {
+		return usage(fmt.Errorf("--timeout: %w", err))
+	}
+	var match *regexp.Regexp
+	if c.Run != "" {
+		if match, err = regexp.Compile(c.Run); err != nil {
+			return usage(fmt.Errorf("--run: %w", err))
+		}
+	}
+	paths := c.Args.Paths
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	first := paths[0]
+	if fi, err := os.Stat(first); err == nil && !fi.IsDir() {
+		first = filepath.Dir(first)
+	}
+	root, err := plugin.Root(first)
+	if err != nil {
+		return usage(err)
+	}
+	files, err := testFiles(paths)
+	if err != nil {
+		return usage(err)
+	}
+	ctx := context.Background()
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true})
+	if err != nil {
+		return usage(err)
+	}
+	defer plugins.Close()
+	var inv *fleet.Fleet
+	if len(c.Fleet) > 0 {
+		cfg, err := config.Load(root)
+		if err != nil {
+			return usage(err)
+		}
+		if inv, _, err = c.build(ctx, cfg, plugins); err != nil {
+			return usage(err)
+		}
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps})
+	if err != nil {
+		return usage(err)
+	}
+	defer func() { _ = l.Close() }()
+	var b strings.Builder
+	n, failed := 0, 0
+	for _, file := range files {
+		names, err := lang.Tests(l, file)
+		if err != nil {
+			return usage(err)
+		}
+		rel, _ := filepath.Rel(root, file)
+		rel = filepath.ToSlash(rel)
+		for _, name := range names {
+			id := rel + ":" + name
+			if match != nil && !match.MatchString(id) {
+				continue
+			}
+			n++
+			log := &testLog{}
+			start := time.Now()
+			err := c.one(ctx, l, file, name, timeout, params, inv, plugins.Registry, log)
+			took := time.Since(start).Round(time.Millisecond)
+			if err == nil {
+				fmt.Fprintf(&b, "ok    %s  (%s)\n", id, took)
+			} else {
+				failed++
+				fmt.Fprintf(&b, "FAIL  %s\n", id)
+				for _, line := range strings.Split(err.Error(), "\n") {
+					fmt.Fprintf(&b, "      %s\n", line)
+				}
+			}
+			if c.Verbose || err != nil {
+				for _, line := range log.lines {
+					if c.Verbose || strings.HasPrefix(line, "print: ") {
+						fmt.Fprintf(&b, "      %s\n", line)
+					}
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return usage(errors.New("no test found"))
+	}
+	fmt.Fprintf(&b, "%d tests, %d failed\n", n, failed)
+	if _, err := io.WriteString(Stdout, b.String()); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return exitcode.With(exitcode.Failed, fmt.Errorf("%d of %d tests failed", failed, n))
+	}
+	return nil
+}
+
+// one runs a test as the entry of its own run, in test mode.
+func (c *Test) one(ctx context.Context, l *lang.Loader, file, name string, timeout time.Duration, params map[string]string, inv *fleet.Fleet, reg *lang.Registry, log *testLog) error {
+	p, err := lang.Load(l, file, name)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, err = p.Run(ctx, lang.RunOptions{
+		RunID:    "test",
+		Mode:     lang.TestMode,
+		Now:      lang.TestNow,
+		Params:   params,
+		Fleet:    inv,
+		Events:   log,
+		MaxSteps: c.MaxSteps,
+		Registry: reg,
+		// nothing is resolved, and nothing is reached
+		Resolve: func(_ context.Context, r secret.Ref) ([]byte, error) { return []byte("test-secret:" + r.String()), nil },
+		Reach:   func(context.Context, *fleet.Host, lang.Condition) error { return nil },
+		Sleep:   func(context.Context, time.Duration) error { return nil },
+	})
+	return err
+}
+
+// testFiles are the test files of paths: files as given, directories walked
+// for *_test.star outside dot-directories.
+func testFiles(paths []string) ([]string, error) {
+	var files []string
+	for _, p := range paths {
+		p, err := filepath.Abs(p)
+		if err != nil {
+			return nil, err
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.IsDir() {
+			files = append(files, p)
+			continue
+		}
+		err = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && path != p && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			if !d.IsDir() && strings.HasSuffix(d.Name(), "_test.star") {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// testLog keeps what a test did, for -v and for a failed test.
+type testLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (t *testLog) Emit(_ string, typ event.Type, attrs map[string]any) error {
+	var line string
+	switch typ {
+	case event.OpEnd:
+		state := "ok"
+		switch {
+		case attrs["ok"] != true:
+			state = fmt.Sprintf("failed (%v): %v", attrs["error_kind"], attrs["error"])
+		case attrs["changed"] == true:
+			state = "changed"
+		}
+		line = fmt.Sprintf("%v  %v  %s", attrs["host"], attrs["op"], state)
+	case event.Log:
+		line = fmt.Sprintf("print: %v", attrs["msg"])
+	default:
+		return nil
+	}
+	t.mu.Lock()
+	t.lines = append(t.lines, line)
+	t.mu.Unlock()
+	return nil
+}

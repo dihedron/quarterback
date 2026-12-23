@@ -153,7 +153,8 @@ sidera course apply site.star --accept-new-hostkeys # record the SSH keys of hos
 sidera course apply site.star -o plain           # one line per event; human is the default on a terminal, json is for machines
 sidera course apply site.star --detailed-exitcode  # exit 2 when the run changed something
 sidera course simulate site.star -p env=prod    # check mode: what apply would change, changing nothing
-sidera course preflight site.star                  # load the course and its modules, list its parameters
+sidera course preflight site.star                  # check it without running it: loads, operation calls, futures, src files
+sidera course test [PATH...] [--run REGEX] [-v]    # run the test_ functions of *_test.star against mocked operations
 sidera fleet show [HOST]                # hosts, groups and merged variables, with their origin
 sidera fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too
 

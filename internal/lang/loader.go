@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.starlark.net/starlark"
@@ -212,10 +214,48 @@ func (l *Loader) exec(label, filename string, src []byte) (starlark.StringDict, 
 		},
 	}
 	thr.SetMaxExecutionSteps(l.opts.MaxSteps)
-	g, err := starlark.ExecFileOptions(fileOptions, thr, filename, src, programBuiltins())
+	g, err := starlark.ExecFileOptions(fileOptions, thr, filename, src, predeclared(label))
 	if err != nil {
 		return nil, located(err)
 	}
 	g.Freeze()
 	return g, nil
+}
+
+// predeclared are the names a module starts with: test files also get mock
+// and assert (.specs/sidera-course-test.md §2).
+func predeclared(label string) starlark.StringDict {
+	d := programBuiltins()
+	if strings.HasSuffix(label, "_test.star") {
+		d["mock"], d["assert"] = mockModule(), assertModule()
+	}
+	return d
+}
+
+// Tests lists the tests of a test file: its top-level functions named test_*
+// of one parameter, in the order of the file.
+func Tests(l *Loader, file string) ([]string, error) {
+	label, err := l.Label(file)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasSuffix(label, "_test.star") {
+		return nil, fmt.Errorf("%s: a test file ends in _test.star", label)
+	}
+	g, err := l.Load(label)
+	if err != nil {
+		return nil, err
+	}
+	var fns []*starlark.Function
+	for name, v := range g {
+		if fn, ok := v.(*starlark.Function); ok && strings.HasPrefix(name, "test_") && fn.NumParams() == 1 && fn.Name() == name {
+			fns = append(fns, fn)
+		}
+	}
+	slices.SortFunc(fns, func(a, b *starlark.Function) int { return cmp.Compare(a.Position().Line, b.Position().Line) })
+	names := make([]string, len(fns))
+	for i, fn := range fns {
+		names[i] = fn.Name()
+	}
+	return names, nil
 }
