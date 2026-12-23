@@ -11,7 +11,7 @@ PARAMS = lab_params()
 def main(ctx):
     p = ctx.params
     lx = lxd.connect(owner = OWNER)
-    lxd.storage_pool(lx, name = p.pool, driver = "dir", source = p.storage)
+    lxd.storage_pool(lx, name = p.pool, driver = p.pool_driver, source = p.storage)
     lxd.network(lx, name = p.network, config = {
         "ipv4.address": p.subnet + ".1/24",
         "ipv4.nat": "true",

@@ -268,7 +268,7 @@ Step 6 depends on steps 5 and 5b, and runs on released binaries: sidereal 0.0.3 
 
 `lab.star`, `reset.star` and `down.star` do what `lab.sh up`, `reset` and `down` do, with the same results:
 
-- The objects of `lab.env`: project `sidereal-lab`, network `sr-lab` (`10.247.0.0/24`, `dns.domain=sidereal.lab`), pool `sidereal-lab` of driver `dir` on the directory of `LAB_STORAGE_SOURCE`, the root disk in the project's default profile, all tagged `user.sidereal-lab`.
+- The objects of `lab.env`: project `sidereal-lab`, network `sr-lab` (`10.247.0.0/24`, `dns.domain=sidereal.lab`), pool `sidereal-lab` of driver `LAB_STORAGE_DRIVER` (`dir` on a directory, or `zfs` on a dataset) at `LAB_STORAGE_SOURCE`, the root disk in the project's default profile, all tagged `user.sidereal-lab`.
 - The machines of `machines.star` (name, image, address, snapshot, data disk), as virtual machines with `limits.cpu`, `limits.memory` and `security.secureboot=false`, a fixed `ipv4.address` on `eth0`, and the cloud-init of `lab.sh`: user `deploy` with the lab's key, `sudo` or `doas` (Alpine), the Arch mirror, `openssh` where it is a package of its own.
 - Then `prepare.star`, a snapshot `baseline` of the stopped machines of `LAB_SNAPSHOTS`, and `fstrim` after each start. `reset` restores the snapshots, makes the data disks again, and makes the machines without a snapshot again.
 - The host keys, read through the agent, go to `.state/known_hosts` with `local.write`, where `TestMachines`, `sidereal.yaml` and `prepare.star` find them.

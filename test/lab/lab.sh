@@ -117,7 +117,11 @@ project $LAB_PROJECT"
 		what=$(($(names | wc -l) * 1024 + 2048))
 		((mem >= what)) && ok "memory: $what MiB needed, $mem MiB available" || fail "memory: $what MiB needed, $mem MiB available"
 		dir="${LAB_STORAGE_SOURCE:-/var/snap/lxd/common/lxd}"
-		disk=$(($(df -Pk "$dir" | awk 'NR == 2 { print $4 }') / 1048576))
+		if [[ "$dir" == /* ]]; then
+			disk=$(($(df -Pk "$dir" | awk 'NR == 2 { print $4 }') / 1048576))
+		else # a ZFS dataset: its pool's free space
+			disk=$(($(zfs list -Hpo avail "${dir%%/*}") / 1073741824))
+		fi
 		# the pool stores the disks and the snapshots in full
 		what=$((($(names | wc -l) + $(wc -w <<<"$LAB_SNAPSHOTS")) * ${LAB_DISK%GiB}))
 		for name in $LAB_DATA_DISKS; do name="${name#*=}" what=$((what + ${name%GiB})); done
@@ -146,7 +150,7 @@ lab_course() {
 	local course="$1"
 	shift
 	(cd "$LAB_DIR" && sidereal course apply -o human "$course" -p project="$LAB_PROJECT" -p network="$LAB_NETWORK" \
-		-p subnet="${LAB_SUBNET%.*}" -p pool="$LAB_STORAGE_POOL" -p storage="$LAB_STORAGE_SOURCE" \
+		-p subnet="${LAB_SUBNET%.*}" -p pool="$LAB_STORAGE_POOL" -p pool_driver="$LAB_STORAGE_DRIVER" -p storage="$LAB_STORAGE_SOURCE" \
 		-p cpus="$LAB_CPUS" -p memory="$LAB_MEMORY" -p disk="$LAB_DISK" "$@")
 }
 
