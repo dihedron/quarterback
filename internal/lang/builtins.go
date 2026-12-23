@@ -48,6 +48,7 @@ func programBuiltins() starlark.StringDict {
 		"yaml":     &starlarkstruct.Module{Name: "yaml", Members: starlark.StringDict{"decode": starlark.NewBuiltin("yaml.decode", yamlDecode)}},
 		"template": &starlarkstruct.Module{Name: "template", Members: starlark.StringDict{"render": starlark.NewBuiltin("template.render", templateRender)}},
 		"fail":     starlark.NewBuiltin("fail", builtinFail),
+		"is_known": starlark.NewBuiltin("is_known", builtinIsKnown),
 		"assert_":  starlark.NewBuiltin("assert_", builtinAssert),
 		"log":      logModule(),
 		"secret":   starlark.NewBuiltin("secret", builtinSecret),
@@ -450,6 +451,10 @@ func builtinWaitFor(thr *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
 	r := runtimeOf(thr)
+	if r.unknownHost(h.h) != "" {
+		// a machine that does not exist yet: nothing to wait for
+		return starlark.None, nil
+	}
 	if r.reach == nil {
 		return nil, fmt.Errorf("%s: hosts cannot be reached here", b.Name())
 	}
@@ -544,6 +549,8 @@ func hostSetArg(fname string, v starlark.Value) (*HostSet, error) {
 		return x, nil
 	case *Host:
 		return &HostSet{set: fleet.NewHostSet(x.h), hosts: []*Host{x}}, nil
+	case *unknownVal:
+		return nil, fmt.Errorf("%s: the hosts are %s, unknown until apply: a fan-out cannot be predicted", fname, x.origin)
 	}
 	return nil, fmt.Errorf("%s: want a hostset, got %s", fname, v.Type())
 }
@@ -723,21 +730,28 @@ func builtinRuntimeHost(thr *starlark.Thread, b *starlark.Builtin, args starlark
 		}
 		rest = append(rest, kv)
 	}
+	if _, _, err := taskOf(thr); err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
+	}
+	r := runtimeOf(thr)
+	var origins []string
+	if r.checking() {
+		args, rest, origins = r.knownHostArgs(args, rest)
+	}
 	spec, err := hostSpec(b.Name(), args, rest)
 	if err != nil {
 		return nil, err
 	}
 	spec.JumpHost = through
-	if _, _, err := taskOf(thr); err != nil {
-		return nil, fmt.Errorf("%s: %w", b.Name(), err)
-	}
-	r := runtimeOf(thr)
 	h, err := r.inv.NewHost(spec)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(origins) > 0 {
+		r.unknownHosts[h] = strings.Join(origins, ", ")
+	}
 	return r.hosts.get(h)
 }
 

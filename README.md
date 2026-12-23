@@ -139,6 +139,8 @@ sidera course apply site.star -p env=prod       # run main(ctx) of site.star; si
 sidera course apply site.star --limit 'group:web' # narrow every selection the course makes
 sidera course apply site.star --accept-new-hostkeys # record the SSH keys of hosts not in known_hosts
 sidera course apply site.star -o plain           # one line per event; human is the default on a terminal, json is for machines
+sidera course apply site.star --detailed-exitcode  # exit 2 when the run changed something
+sidera course simulate site.star -p env=prod    # check mode: what apply would change, changing nothing
 sidera course preflight site.star                  # load the course and its modules, list its parameters
 sidera fleet show [HOST]                # hosts, groups and merged variables, with their origin
 sidera fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too

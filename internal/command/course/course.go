@@ -38,6 +38,7 @@ var Stdout io.Writer = os.Stdout
 // Course groups the verbs on courses.
 type Course struct {
 	Apply     Apply     `command:"apply" description:"Apply a course"`
+	Simulate  Simulate  `command:"simulate" description:"Show what applying a course would change, changing nothing"`
 	Preflight Preflight `command:"preflight" description:"Load a course and check it without running it"`
 }
 
@@ -106,6 +107,22 @@ type Apply struct {
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
 	Dir       string   `long:"dir" description:"Directory of the logbook" default:".sidera/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
+	Detailed  bool     `long:"detailed-exitcode" description:"Exit 2 when the run succeeded and changed something (simulate: would change or run something)"`
+
+	mode string // apply, or check for simulate
+}
+
+// Simulate runs a course in check mode (spec sidera-simulate.md): each
+// operation's Check only, never Apply. It takes no lease and records no host
+// key.
+type Simulate struct {
+	Apply
+}
+
+// Execute simulates the course; the exit status follows spec §11.
+func (c *Simulate) Execute(args []string) error {
+	c.mode, c.NoLease = "check", true
+	return c.Apply.Execute(args)
 }
 
 // usage makes err an exit with status 3.
@@ -144,10 +161,14 @@ func (c *Apply) Execute([]string) error {
 		return err
 	}
 	red := redact.New()
-	bus := event.NewBus(runID, red, time.Now, rec, sink)
+	if c.mode == "" {
+		c.mode = "apply"
+	}
+	changes := &changes{}
+	bus := event.NewBus(runID, red, time.Now, rec, sink, changes)
 	_ = bus.Emit("", event.RunStart, map[string]any{
 		"course":     file + ":" + entry,
-		"mode":       "apply",
+		"mode":       c.mode,
 		"params":     params,
 		"limit":      c.Limit,
 		"state":      "none",
@@ -169,6 +190,9 @@ func (c *Apply) Execute([]string) error {
 		return err
 	}
 	if code == exitcode.OK {
+		if c.Detailed && changes.n > 0 {
+			return exitcode.With(exitcode.Changed, nil)
+		}
 		return nil
 	}
 	// main prints it: a plugin's message may quote a secret
@@ -215,7 +239,7 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 	}
 	hosts, err := remote.New(remote.Options{
 		RunID: runID, User: cfg.SSH.User, Identities: cfg.SSH.Identities, KnownHosts: cfg.SSH.KnownHosts,
-		ConnectTimeout: cfg.SSH.ConnectTimeout, AcceptNew: c.AcceptNew, NoLease: c.NoLease,
+		ConnectTimeout: cfg.SSH.ConnectTimeout, AcceptNew: c.AcceptNew, NoLease: c.NoLease, NoRecord: c.mode == "check",
 		Agent: os.Getenv("SSH_AUTH_SOCK"), Secret: reveal, Events: bus,
 	})
 	if err != nil {
@@ -254,6 +278,7 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 	}
 	v, err := p.Run(ctx, lang.RunOptions{
 		RunID:    runID,
+		Mode:     c.mode,
 		Now:      time.Now(),
 		Params:   params,
 		Fleet:    inv,
@@ -401,3 +426,17 @@ func (c *Preflight) Execute([]string) error {
 	_, err = io.WriteString(Stdout, b.String())
 	return err
 }
+
+// changes counts the calls that changed something, or in check mode would
+// change or run (skipped: their inputs or host are unknown until apply), for
+// --detailed-exitcode.
+type changes struct{ n int }
+
+func (c *changes) Write(e event.Event) error {
+	if e.Type == event.OpEnd && (e.Attrs["changed"] == true || e.Attrs["skipped"] == true) {
+		c.n++
+	}
+	return nil
+}
+
+func (c *changes) Close() error { return nil }

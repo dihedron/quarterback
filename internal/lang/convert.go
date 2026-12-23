@@ -124,6 +124,10 @@ func fromStarlark(v starlark.Value, s Secrets, depth int) (any, error) {
 		return string(x), nil
 	case starlark.Bytes:
 		return string(x), nil
+	case *unknownVal:
+		// the marker: a template renders it into its text; events describe
+		// it (runtime.describe)
+		return x.String(), nil
 	case *Secret:
 		switch s {
 		case KeepSecrets:

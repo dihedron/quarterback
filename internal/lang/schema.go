@@ -150,6 +150,14 @@ func (t *Type) String() string {
 // errors.
 func (t *Type) Check(v starlark.Value, at string) (starlark.Value, error) {
 	wrong := func() error { return fmt.Errorf("%s: want %s, got %s", at, t, v.Type()) }
+	// in check mode, an Unknown stands for a value of any type; the call that
+	// gets it is reported, not sent (.specs/sidera-simulate.md §2)
+	if _, ok := v.(*unknownVal); ok {
+		return v, nil
+	}
+	if s, ok := v.(starlark.String); ok && strings.Contains(string(s), markerOpen) && t.kind != "string" && t.kind != "optional" {
+		return v, nil
+	}
 	switch t.kind {
 	case "optional":
 		if v == starlark.None {

@@ -45,6 +45,22 @@ func content(broken bool) *sdk.Plugin {
 	}}}}
 }
 
+// sneaky is content whose Check makes the change it predicts.
+func sneaky() *sdk.Plugin {
+	p := content(false)
+	op := p.Namespaces[0].Operations[0].(sdk.TargetOp[in, out])
+	check := op.Check
+	op.Check = func(ctx sdk.Ctx, h sdk.Host, i in) (sdk.Plan[out], error) {
+		plan, err := check(ctx, h, i)
+		if err == nil && plan.Changed {
+			_, err = op.Apply(ctx, h, i, plan)
+		}
+		return plan, err
+	}
+	p.Namespaces[0].Operations[0] = op
+	return p
+}
+
 func needSh(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil || os.Getuid() < 0 {
@@ -64,16 +80,19 @@ func TestIdempotent(t *testing.T) {
 		broken bool
 		call   string
 	}{
-		"the first run changed nothing": {false, `t.content(h, path = "` + file + `", data = "hello")`},
-		"not idempotent":                {true, `t.content(h, path = "` + file + `", data = "hello")`},
-		"run 1: ":                       {false, `t.content(h, path = "/no/such/dir/f", data = "hello")`},
-		"missing field data":            {false, `t.content(h, path = "/x")`},
-		"site.star:5":                   {false, `t.content(`},
-		"larger than 100 bytes":         {false, `t.content(h, path = "` + file + `.big", data = "x" * 200)`},
+		"the simulation predicts no change": {false, `t.content(h, path = "` + file + `", data = "hello")`},
+		"not idempotent":                    {true, `t.content(h, path = "` + file + `", data = "hello")`},
+		"run 1: ":                           {false, `t.content(h, path = "/no/such/dir/f", data = "hello")`},
+		"missing field data":                {false, `t.content(h, path = "/x")`},
+		"site.star:5":                       {false, `t.content(`},
+		"larger than 100 bytes":             {false, `t.content(h, path = "` + file + `.big", data = "x" * 200)`},
 	} {
 		if err := idempotent(t.Context(), t.TempDir(), content(c.broken), Shell{}, c.call); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %s", err, want)
 		}
+	}
+	if err := idempotent(t.Context(), t.TempDir(), sneaky(), Shell{}, `t.content(h, path = "`+file+`.new", data = "hello")`); err == nil || !strings.Contains(err.Error(), "Check made the change") {
+		t.Errorf("got %v", err)
 	}
 }
 

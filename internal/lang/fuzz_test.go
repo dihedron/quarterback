@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"strings"
 	"testing"
 
 	"go.starlark.net/syntax"
@@ -46,6 +47,31 @@ func FuzzDecodeYAML(f *testing.F) {
 		}
 		if _, err := ToStarlark(v); err != nil {
 			t.Fatalf("decoded %v but cannot convert it: %v", v, err)
+		}
+	})
+}
+
+// FuzzMarkers feeds scriptlet-like text to the marker parser: it never
+// panics, text without markers passes unchanged, and a real marker inside
+// any text resolves to its origin.
+func FuzzMarkers(f *testing.F) {
+	for _, s := range []string{"", "plain", "⟨unknown:", "⟨unknown:abc:1⟩", "⟨unknown:x⟩⟨unknown:", "a⟩b⟨unknown::⟩"} {
+		f.Add(s, "tail")
+	}
+	r := newRuntime(nil, nil, 0, nil)
+	r.setMode("check", "fuzz")
+	u := r.unknown("t.op().out.addr")
+	f.Fuzz(func(t *testing.T, pre, post string) {
+		_ = markers(pre + post)
+		if !strings.Contains(pre, markerOpen) && r.describeText(pre) != pre {
+			t.Fatalf("%q changed", pre)
+		}
+		if strings.Contains(pre, markerOpen) || strings.Contains(post, markerOpen) {
+			return
+		}
+		got := r.describeText(pre + u.String() + post)
+		if !strings.Contains(got, "⟨unknown: t.op().out.addr⟩") || strings.Contains(got, r.token) && !strings.Contains(pre+post, r.token) {
+			t.Fatalf("%q -> %q", pre+u.String()+post, got)
 		}
 	})
 }

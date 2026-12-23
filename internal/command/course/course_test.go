@@ -380,3 +380,34 @@ func TestLateSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestSimulate(t *testing.T) {
+	const site = `load("@op//local", "local")
+def main(ctx):
+    w = local.write(dest = ".state/x", content = "x\n")
+    return w.changed
+`
+	dir := project(t, map[string]string{"site.star": site})
+	out := capture(t)
+	s := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "site.star"))}
+	s.Detailed = true
+	if err := s.Execute(nil); exitcode.Of(err) != exitcode.Changed {
+		t.Fatalf("simulate: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".state", "x")); !os.IsNotExist(err) {
+		t.Fatalf("simulate wrote the file: %v", err)
+	}
+	if !strings.Contains(out.String(), `"mode":"check"`) {
+		t.Errorf("no check mode in run.start:\n%s", out)
+	}
+	a := newRun(dir, filepath.Join(dir, "site.star"))
+	a.Detailed = true
+	if err := a.Execute(nil); exitcode.Of(err) != exitcode.Changed {
+		t.Fatalf("apply: %v", err)
+	}
+	again := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "site.star"))}
+	again.Detailed = true
+	if err := again.Execute(nil); err != nil {
+		t.Fatalf("simulate after apply: %v", err)
+	}
+}

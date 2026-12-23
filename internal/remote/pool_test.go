@@ -416,6 +416,28 @@ func TestHostKeys(t *testing.T) {
 			t.Error("a changed key was accepted")
 		}
 	})
+
+	t.Run("for the run only", func(t *testing.T) {
+		b := *b
+		b.known = filepath.Join(t.TempDir(), "known_hosts")
+		p, ev := b.pool(t, func(o *Options) { o.AcceptNew, o.NoRecord = true, true })
+		for range 2 {
+			if _, err := run(p, h, "true"); err != nil || strings.Count(ev.String(), "for this run only") != 1 {
+				t.Fatalf("%v, %s", err, ev)
+			}
+		}
+		if _, err := os.Stat(b.known); !os.IsNotExist(err) {
+			t.Errorf("known_hosts written: %v", err)
+		}
+		k := &hostKeys{noRecord: true}
+		if err := k.pin("a", "a:22", other.PublicKey()); err != nil {
+			t.Fatal(err)
+		}
+		third, _ := newSigner(t)
+		if err := k.pin("a", "a:22", third.PublicKey()); err == nil || !strings.Contains(err.Error(), "earlier in this run") {
+			t.Errorf("a changed key was pinned: %v", err)
+		}
+	})
 }
 
 func TestPinnedHostKeys(t *testing.T) {

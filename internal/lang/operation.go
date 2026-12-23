@@ -44,6 +44,7 @@ type options struct {
 	timeout time.Duration
 	become  string
 	name    string
+	apply   bool // _check = False was given: never in a simulation
 }
 
 var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}\$?$`)
@@ -108,6 +109,7 @@ func (o *Operation) split(kwargs []starlark.Tuple) (options, map[string]starlark
 			if b {
 				return opt, nil, fmt.Errorf("%s: _check: check mode is not available yet", o.Name())
 			}
+			opt.apply = true
 		default:
 			return opt, nil, fmt.Errorf("%s: unknown option %s (_become, _check, _name, _timeout)", o.Name(), k)
 		}
@@ -126,6 +128,9 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 	opt, given, err := o.split(kwargs)
 	if err != nil {
 		return nil, err
+	}
+	if opt.apply && r.checking() {
+		return nil, fmt.Errorf("%s: _check = False asks for Apply, which a simulation never runs", o.Name())
 	}
 	var (
 		host *Host
@@ -166,6 +171,11 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 		return &Endpoint{op: o, name: name, id: fmt.Sprintf("%s-%d", o.Desc.GetNamespace(), r.lastEndpoint.Add(1)), in: in}, nil
 	}
 
+	if r.checking() {
+		if err := r.errTrapped(callSite(thr)); err != nil {
+			return nil, fmt.Errorf("%s: %w", o.Name(), err)
+		}
+	}
 	scope := Scope{TaskID: tk.ID(), Op: o.Name(), Become: opt.become}
 	if host != nil {
 		scope.Host = host.h
@@ -184,6 +194,11 @@ type answer struct {
 	changed bool
 	diff    string
 	out     *Record
+	// check mode: a call that was not sent, why, and the Unknowns it got
+	skipped bool
+	reason  string   // would_run, inputs_unknown, host_unknown, preflight
+	unknown []string // the inputs that were Unknown
+	origins []string
 }
 
 // step runs the operation between its two events.
@@ -196,6 +211,7 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 	if err != nil {
 		return nil, fmt.Errorf("%s%w", o.Name(), prefixed(err))
 	}
+	args = r.describe(args)
 	attrsOf := func(more map[string]any) map[string]any {
 		m := map[string]any{"op": o.Name(), "host": hostName, "plugin": o.Plugin}
 		if label != "" {
@@ -232,18 +248,29 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 		r.emit(scope.TaskID, event.OpEnd, attrsOf(end))
 		return nil, err
 	}
-	end["changed"], end["skipped"] = a.changed, false
+	end["changed"], end["skipped"] = a.changed, a.skipped
+	if a.reason != "" {
+		end["reason"] = a.reason
+	}
+	if len(a.unknown) > 0 {
+		end["unknown"] = a.unknown
+	}
+	if len(a.origins) > 0 {
+		end["origins"] = a.origins
+	}
 	if a.diff != "" {
 		end["diff"] = a.diff
 	}
 	if end["out"], err = FromStarlark(a.out, MaskSecrets); err != nil {
-		end["out"] = a.out.String()
+		end["out"] = r.describeText(a.out.String())
+	} else {
+		end["out"] = r.describe(end["out"])
 	}
 	r.emit(scope.TaskID, event.OpEnd, attrsOf(end))
 	return attrs(resultType, map[string]starlark.Value{
 		"ok":       starlark.True,
 		"changed":  starlark.Bool(a.changed),
-		"skipped":  starlark.False,
+		"skipped":  starlark.Bool(a.skipped),
 		"out":      a.out,
 		"diff":     starlark.String(a.diff),
 		"error":    starlark.None,
@@ -256,6 +283,11 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 // run is the lifecycle of spec §6: resolve the secrets, check, apply if a
 // change is due, validate the output.
 func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoint, in *Record) (*answer, error) {
+	if r.checking() {
+		if a := o.unpredictable(r, scope, ep, in); a != nil {
+			return a, nil
+		}
+	}
 	args, secrets, err := r.arguments(ctx, in)
 	if err != nil {
 		return nil, err
@@ -271,6 +303,10 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 		req.EndpointId = ep.id
 	}
 	call := func(apply bool) (*pluginv1.CallResponse, error) {
+		if apply && r.checking() {
+			// the one way to a change: never in check mode
+			return nil, &OpError{Kind: "internal", Message: "check mode reached Apply"}
+		}
 		resp, err := o.provider.Call(ctx, scope, apply, req)
 		if err != nil {
 			return nil, &OpError{Kind: KindPlugin, Message: fmt.Sprintf("plugin %s: %v", o.Plugin, err)}
@@ -286,6 +322,9 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 			return nil, &OpError{Kind: kind, Message: e.GetMessage()}
 		}
 		return resp, nil
+	}
+	if r.checking() {
+		return o.predict(r, scope, ep, call)
 	}
 	a := &answer{changed: true}
 	var resp *pluginv1.CallResponse
@@ -434,4 +473,130 @@ func (r *runtime) closeEndpoints(ctx context.Context) {
 			r.emit("", event.Warn, map[string]any{"msg": "cannot close endpoint", "endpoint": e.name, "error": err.Error()})
 		}
 	}
+}
+
+// target names where a call goes, for the origins of its Unknowns.
+func (o *Operation) target(scope Scope, ep *Endpoint) string {
+	switch {
+	case scope.Host != nil:
+		return o.Name() + "(" + scope.Host.Name + ")"
+	case ep != nil:
+		return o.Name() + "(" + ep.name + ")"
+	}
+	return o.Name() + "()"
+}
+
+// unknownOut is an output whose fields are all Unknown, or those of only.
+func (o *Operation) unknownOut(r *runtime, scope Scope, ep *Endpoint, known map[string]starlark.Value, only func(string) bool) (*Record, error) {
+	given := map[string]starlark.Value{}
+	for k, v := range known {
+		given[k] = v
+	}
+	for _, f := range o.out.fields {
+		if only == nil || only(f) {
+			given[f] = r.unknown(o.target(scope, ep) + ".out." + f)
+		}
+	}
+	return o.out.build(given, o.out.name)
+}
+
+// unpredictable is the answer of a call that cannot be sent in check mode:
+// its host or one of its inputs is Unknown, or it is not idempotent and has
+// no Check. Nil: it can be checked.
+func (o *Operation) unpredictable(r *runtime, scope Scope, ep *Endpoint, in *Record) *answer {
+	a := &answer{skipped: true}
+	if scope.Host != nil {
+		if origin := r.unknownHost(scope.Host); origin != "" {
+			a.reason, a.origins = "host_unknown", []string{origin}
+		}
+	}
+	if a.reason == "" {
+		for _, f := range in.typ.fields {
+			if origins := r.unknownsIn(in.values[f]); len(origins) > 0 {
+				a.unknown = append(a.unknown, f)
+				for _, x := range origins {
+					if !slices.Contains(a.origins, x) {
+						a.origins = append(a.origins, x)
+					}
+				}
+			}
+		}
+		if len(a.unknown) > 0 {
+			a.reason = "inputs_unknown"
+		}
+	}
+	if a.reason == "" && !o.Desc.GetIdempotent() {
+		// it would always change: Apply is the only thing it has
+		a.reason, a.changed = "would_run", true
+	}
+	if a.reason == "" {
+		return nil
+	}
+	out, err := o.unknownOut(r, scope, ep, nil, nil)
+	if err != nil {
+		// an output schema that takes no Unknown is the engine's bug
+		out = &Record{typ: o.out, values: map[string]starlark.Value{}}
+	}
+	a.out = out
+	return a
+}
+
+// preflightKinds are the errors of spec §6 that check mode only warns about:
+// an earlier step of the course may be what provides the missing thing.
+var preflightKinds = []string{"permission", "missing_tool", "precondition"}
+
+// predict is a call in check mode: Check only. When a change is due, the
+// outputs known after apply only are Unknown.
+func (o *Operation) predict(r *runtime, scope Scope, ep *Endpoint, call func(bool) (*pluginv1.CallResponse, error)) (*answer, error) {
+	resp, err := call(false)
+	var oe *OpError
+	if errors.As(err, &oe) && slices.Contains(preflightKinds, oe.Kind) {
+		out, uerr := o.unknownOut(r, scope, ep, nil, nil)
+		if uerr != nil {
+			return nil, uerr
+		}
+		r.emit(scope.TaskID, event.Warn, map[string]any{"msg": oe.Message, "op": o.Name(), "host": scopeHost(scope), "kind": oe.Kind})
+		return &answer{skipped: true, reason: "preflight", out: out}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := &answer{changed: resp.GetChanged(), diff: resp.GetDiff()}
+	v, err := unwire(&Type{kind: "record", record: o.out}, &pluginv1.Value{Kind: &pluginv1.Value_Map{Map: resp.GetOutput()}}, "", resp.GetSecrets(), o.out.name, 0)
+	if err != nil {
+		return nil, &OpError{Kind: KindContract, Message: fmt.Sprintf("plugin %s broke its contract: output: %v", o.Plugin, err)}
+	}
+	known, _ := fieldsOf(v)
+	only := func(string) bool { return false }
+	if a.changed {
+		later := map[string]bool{}
+		for _, f := range o.Desc.GetOutput().GetFields() {
+			later[f.GetName()] = f.GetKnownAfterApply()
+		}
+		only = func(f string) bool { return later[f] }
+	}
+	for f := range known {
+		if only(f) {
+			delete(known, f)
+		}
+	}
+	if a.out, err = o.unknownOut(r, scope, ep, known, only); err != nil {
+		return nil, &OpError{Kind: KindContract, Message: fmt.Sprintf("plugin %s broke its contract: output: %v", o.Plugin, err)}
+	}
+	return a, nil
+}
+
+func scopeHost(s Scope) string {
+	if s.Host == nil {
+		return "-"
+	}
+	return s.Host.Name
+}
+
+// callSite is where the program called the builtin running on thr.
+func callSite(thr *starlark.Thread) string {
+	if thr.CallStackDepth() < 2 {
+		return "the course's end"
+	}
+	return thr.CallFrame(1).Pos.String()
 }
