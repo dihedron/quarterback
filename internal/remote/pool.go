@@ -57,6 +57,7 @@ type Options struct {
 	Identities     []string // key files; default ~/.ssh/id_*
 	KnownHosts     []string // default DefaultKnownHosts; new keys go to the first
 	AcceptNew      bool     // accept the key of a host that has none yet
+	NoRecord       bool     // with AcceptNew: trust such a key for the run only, writing nothing
 	ConnectTimeout time.Duration
 	NoLease        bool
 	Agent          string // socket of the ssh-agent
@@ -116,7 +117,7 @@ func New(o Options) (*Pool, error) {
 	if len(o.KnownHosts) == 0 {
 		o.KnownHosts = DefaultKnownHosts
 	}
-	k := &hostKeys{acceptNew: o.AcceptNew, events: o.Events}
+	k := &hostKeys{acceptNew: o.AcceptNew, noRecord: o.NoRecord, events: o.Events}
 	for _, f := range o.KnownHosts {
 		path, err := home(f)
 		if err != nil && &o.KnownHosts[0] == &DefaultKnownHosts[0] {

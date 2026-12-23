@@ -119,6 +119,7 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 		o.Mode = "apply"
 	}
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
+	r.setMode(o.Mode, o.RunID)
 	r.inv = o.Fleet
 	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
@@ -147,6 +148,22 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	sv, _ := v.(starlark.Value)
 	if sv == nil {
 		sv = starlark.None
+	}
+	if r.checking() {
+		if err := r.errTrapped("the course's end"); err != nil {
+			return nil, err
+		}
+		// no marker leaves the run: Unknowns become {"unknown": origin}
+		if len(r.unknownsIn(sv)) > 0 {
+			plain, err := FromStarlark(sv, MaskSecrets)
+			if err != nil {
+				return nil, err
+			}
+			if sv, err = ToStarlark(r.describe(plain)); err != nil {
+				return nil, err
+			}
+			sv.Freeze()
+		}
 	}
 	return sv, nil
 }

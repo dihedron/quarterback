@@ -1,6 +1,7 @@
 // Package sdktest is the conformance harness of the plugin SDK (spec §6): it
-// runs an operation twice with the real engine, against a test container,
-// and fails if the second run reports a change.
+// simulates an operation, then runs it twice with the real engine, against a
+// test container, and fails if the simulation changed something or the
+// second run reports a change.
 package sdktest
 
 import (
@@ -29,9 +30,10 @@ import (
 // Target is what operations on hosts act on; Shell is one.
 type Target = plugin.Transport
 
-// Idempotent runs call twice and checks the contract of an idempotent
-// operation: the first run changes something, the second nothing. call is
-// the operation call as a course writes it, with h as the host:
+// Idempotent checks the contract of an idempotent operation: a simulation
+// (check mode) predicts a change and makes none, so the first run still
+// changes something, and the second run changes nothing. call is the
+// operation call as a course writes it, with h as the host:
 //
 //	sdktest.Idempotent(t, p, sdktest.Shell{Argv: []string{"docker", "exec", "-i", "debian"}},
 //		`file.content(h, path = "/etc/motd", data = "hello")`)
@@ -43,13 +45,20 @@ func Idempotent(t testing.TB, p *sdk.Plugin, target Target, call string) {
 }
 
 func idempotent(ctx context.Context, dir string, p *sdk.Plugin, target Target, call string) error {
+	changed, err := once(ctx, dir, p, target, call, "check")
+	switch {
+	case err != nil:
+		return fmt.Errorf("simulation: %w", err)
+	case !changed:
+		return errors.New("the simulation predicts no change: start from a state that needs the change")
+	}
 	for i, want := range []bool{true, false} {
-		changed, err := once(ctx, dir, p, target, call)
+		changed, err := once(ctx, dir, p, target, call, "apply")
 		switch {
 		case err != nil:
 			return fmt.Errorf("run %d: %w", i+1, err)
 		case want && !changed:
-			return errors.New("the first run changed nothing: start from a state that needs the change")
+			return errors.New("the first run changed nothing after the simulation: Check made the change")
 		case !want && changed:
 			return errors.New("not idempotent: the second run reports a change")
 		}
@@ -57,8 +66,9 @@ func idempotent(ctx context.Context, dir string, p *sdk.Plugin, target Target, c
 	return nil
 }
 
-// once runs call in a course of its own and says whether it reports a change.
-func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call string) (bool, error) {
+// once runs call in a course of its own, in mode, and says whether it
+// reports a change.
+func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call, mode string) (bool, error) {
 	set, err := plugin.Embed(ctx, p, plugin.Options{Transport: target})
 	if err != nil {
 		return false, err
@@ -90,7 +100,7 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call st
 	if err != nil {
 		return false, err
 	}
-	v, err := prog.Run(ctx, lang.RunOptions{Now: time.Now(), Fleet: inv, Resolve: secret.Resolver{Root: dir}.Resolve})
+	v, err := prog.Run(ctx, lang.RunOptions{Mode: mode, Now: time.Now(), Fleet: inv, Resolve: secret.Resolver{Root: dir}.Resolve})
 	return v == starlark.True, err
 }
 

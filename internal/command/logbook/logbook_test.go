@@ -100,7 +100,7 @@ func TestList(t *testing.T) {
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "RUN ID") {
 		t.Fatalf("%q", got)
 	}
-	for _, want := range []string{runA, "2026-12-19T08:00:01Z", "3s", "ok", "site.star:main"} {
+	for _, want := range []string{runA, "2026-12-19T08:00:01Z", "3s", "ok", "apply", "site.star:main"} {
 		if !strings.Contains(lines[1], want) {
 			t.Errorf("no %q in %q", want, lines[1])
 		}

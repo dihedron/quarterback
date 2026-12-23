@@ -183,7 +183,11 @@ func (h *human) live(rows int) []string {
 	for _, x := range h.sum.Hosts {
 		t.OK, t.Changed, t.Failed, t.Unreachable, t.Skipped = t.OK+x.OK, t.Changed+x.Changed, t.Failed+x.Failed, t.Unreachable+x.Unreachable, t.Skipped+x.Skipped
 	}
-	return append(lines, h.paint(bold, fmt.Sprintf("%s  ok %d  changed %d  failed %d", seconds(h.now().Sub(h.sum.Start)), t.OK, t.Changed, t.Failed+t.Unreachable)))
+	changed := "changed"
+	if h.checking() {
+		changed = "would change"
+	}
+	return append(lines, h.paint(bold, fmt.Sprintf("%s  ok %d  %s %d  failed %d", seconds(h.now().Sub(h.sum.Start)), t.OK, changed, t.Changed, t.Failed+t.Unreachable)))
 }
 
 func (o op) title() string {
@@ -268,10 +272,29 @@ func (h *human) end(e event.Event, o op, exec event.Event) string {
 	if ms, ok := number(e.Attrs["duration_ms"]); ok {
 		took = "  " + h.paint(dim, seconds(time.Duration(ms)*time.Millisecond))
 	}
+	reason, _ := e.Attrs["reason"].(string)
 	switch outcome := logbook.Outcome(e); outcome {
 	case "changed":
 		diff, _ := e.Attrs["diff"].(string)
-		return h.paint(yellow, "~") + " " + o.title() + took + "\n" + h.diff(diff)
+		what := ""
+		if h.checking() {
+			what = "  would change"
+			if reason == "would_run" {
+				what = "  would run"
+			}
+		}
+		return h.paint(yellow, "~") + " " + o.title() + what + took + "\n" + h.diff(diff)
+	case "skipped":
+		if !h.checking() {
+			return ""
+		}
+		origins := strings.Join(strs(e.Attrs["origins"]), ", ")
+		why := map[string]string{
+			"inputs_unknown": "would run, inputs unknown: " + strings.Join(strs(e.Attrs["unknown"]), ", ") + " (" + origins + ")",
+			"host_unknown":   "would run, host unknown (" + origins + ")",
+			"preflight":      "not checked: an earlier step may provide what it needs",
+		}[reason]
+		return h.paint(cyan, "?") + " " + o.title() + "  " + safe(why) + took + "\n"
 	case "failed", "unreachable":
 		msg, _ := e.Attrs["error"].(string)
 		out := h.paint(red, "x "+o.title()+"  "+outcome) + took + "\n" + indent(safe(msg))
@@ -343,7 +366,11 @@ func (h *human) recap(e event.Event) string {
 	if len(h.sum.Hosts) > 0 {
 		b.WriteByte('\n')
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "HOST\tOK\tCHANGED\tFAILED\tUNREACHABLE\tSKIPPED") // to memory: cannot fail
+		header := "HOST\tOK\tCHANGED\tFAILED\tUNREACHABLE\tSKIPPED"
+		if h.checking() {
+			header = "HOST\tOK\tWOULD CHANGE\tFAILED\tUNREACHABLE\tUNKNOWN"
+		}
+		_, _ = fmt.Fprintln(tw, header) // to memory: cannot fail
 		for _, name := range slices.Sorted(maps.Keys(h.sum.Hosts)) {
 			t := h.sum.Hosts[name]
 			_, _ = fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\n", hostName(name), t.OK, t.Changed, t.Failed, t.Unreachable, t.Skipped)
@@ -362,8 +389,29 @@ func (h *human) recap(e event.Event) string {
 	if h.sum.Status != logbook.StatusOK {
 		style = red
 	}
-	fmt.Fprintf(&b, "\n%s in %s\n", h.paint(style, "run "+h.sum.Status), seconds(time.Duration(h.sum.DurationMS)*time.Millisecond))
+	run := "run "
+	if h.checking() {
+		run = "simulation "
+	}
+	fmt.Fprintf(&b, "\n%s in %s\n", h.paint(style, run+h.sum.Status), seconds(time.Duration(h.sum.DurationMS)*time.Millisecond))
 	return b.String()
+}
+
+// checking tells a simulation (sidera course simulate) from a run.
+func (h *human) checking() bool { return h.sum.Mode == "check" }
+
+// strs reads a list of strings, as emitted or read back.
+func strs(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		for _, e := range x {
+			out = append(out, fmt.Sprint(e))
+		}
+	}
+	return out
 }
 
 func number(v any) (int64, bool) {

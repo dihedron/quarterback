@@ -30,7 +30,7 @@ A preflight finding (`permission`, `missing_tool`, `precondition`) is a warning 
 
 ### 3.1 The value
 
-`Unknown` is a Starlark value of type `unknown`. Each one carries its **origin**: the operation, the output field and the call site, such as `lxd.instance(vm1).out.address at site.star:42`. Messages always name the origin.
+`Unknown` is a Starlark value of type `unknown`. Each one carries its **origin**: the operation, its host or endpoint, and the output field, such as `lxd.instance(vm1).out.address`. Messages always name the origin.
 
 - Attribute access and indexing on an Unknown give an Unknown with the same origin, as does calling one, so `vm.out.address.strip()` is Unknown too.
 - `+`, `*`, `%` and the other arithmetic operators give Unknown when either operand is Unknown.
@@ -39,19 +39,19 @@ A preflight finding (`permission`, `missing_tool`, `precondition`) is a warning 
 
 ### 3.2 Strings
 
-Starlark formats strings without asking the values: `"%s" % u`, `"{}".format(u)`, `str(u)` and `",".join([u])` all call `String()`. So an Unknown's `String()` returns a **marker**: a token unique to the run and to that Unknown, such as `⟨unknown:7f3a…:12⟩`. A string that holds a marker is Unknown, with the origins of the markers it holds. That is how `"https://%s:8443" % vm.out.address` stays Unknown when it reaches an operation, or a secret's reference, or a host made at runtime.
+Starlark formats strings without asking the values: `"%s" % u`, `"{}".format(u)` and `str(u)` all call `String()`. (`",".join([u])` is an error: `join` takes strings only; write `",".join([str(u)])`.) So an Unknown's `String()` returns a **marker**: a token unique to the run and to that Unknown, such as `⟨unknown:7f3a…:12⟩`. A string that holds a marker is Unknown, with the origins of the markers it holds. That is how `"https://%s:8443" % vm.out.address` stays Unknown when it reaches an operation, or a secret's reference, or a host made at runtime.
 
 The engine looks for markers in the arguments of every call (§2), in `host(address = ...)`, and in the course's return value. A marker never leaves the controller. If someone forges one, the only effect is that a call is skipped.
 
 ### 3.3 Branching
 
-`len(u)`, `for x in u`, `x in u`, `u < x` and `u == v`, where both are Unknown, are errors that name the origin. That is the rule of spec §6.
+`x in u`, `u < v` and `u == v`, where both are Unknown, and an Unknown as a map key, are errors that name the origin. That is the rule of spec §6.
 
-Starlark cannot fail a truth test (`if u:`, `not u`, `u or x`), and it compares values of different types as unequal without asking them (`u == "yes"` is `False`). See §9, Q1, for what the engine does about each.
+Starlark cannot fail a truth test (`if u:`, `not u`, `u or x`), `len(u)` or `for x in u`, and it compares values of different types as unequal without asking them (`u == "yes"` is `False`). See §9, Q1, for what the engine does about each.
 
 ### 3.4 Hosts and fan-out
 
-A host whose address is Unknown is still a host. Operations on it are reported, not run, as *would run, host unknown*. A fan-out over a list that is known but holds Unknown elements runs the known elements and reports the others. A fan-out over an Unknown list is an error, because the course cannot say how many tasks it would start.
+A host made with an Unknown address or name is still a host (an Unknown name becomes `unknown-N`). Operations on it are reported, not run, as *would run, host unknown*, `wait_for` on it returns at once, and `is_known(h)` is `False`. A fan-out over such hosts runs their tasks. A fan-out over an Unknown is an error, because the course cannot say how many tasks it would start.
 
 ## 4. Command line
 
@@ -69,7 +69,7 @@ Exit status: as for `apply` (spec §11). With `--detailed-exitcode` (spec §11),
 ## 5. Output, events, logbook
 
 - **Human output** says *would change* for `changed`, *would run* for non-idempotent and skipped calls, and *inputs unknown: address (lxd.instance(vm1).out.address)* where it applies. The recap counts the would-change, would-run and unknown calls per host.
-- **Events** (`events.schema.json`): `run.start` gains `mode` (`apply` or `check`). `op.end` gains `skipped`, a list `unknown` of the input names that were Unknown, and a list of their `origins`. An Unknown output field is written as `{"unknown": "<origin>"}` and never as a marker.
+- **Events** (`events.schema.json`): `run.start` gains `mode` (`apply` or `check`). `op.end` gains `skipped`, a `reason` (`would_run`, `inputs_unknown`, `host_unknown`, or `preflight` for a call whose Check failed with `permission`, `missing_tool` or `precondition`, which an earlier step may provide: a `warn` says so), a list `unknown` of the input names that were Unknown, and a list of their `origins`. An Unknown output field is written as `{"unknown": "<origin>"}` and never as a marker.
 - **Logbook**: a check run is a run, recorded with `mode = check`. `logbook list` shows the mode. `logbook diff` compares a simulate with the apply that followed it, call by call.
 - **Durability**: a check run records no steps in the state store and is never resumed. Replay does not apply to it.
 
@@ -99,7 +99,7 @@ Check mode adds no clock, randomness or environment to the language. The markers
 ## 9. Decisions
 
 - **Q1. Truth tests and mixed comparisons on Unknown.** Starlark cannot fail `if u:` or `u == "yes"`. Decided:
-  - A truth test of an Unknown (or of a string with a marker) is recorded in the task with its origin and line. The task then stops at its next operation call or its return, with *cannot predict past site.star:57: `if` on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*.
+  - A truth test, `len()` or loop on an Unknown is recorded on the run with its origin: Starlark gives the value no thread, so neither the task nor the line of the test is known. The next operation call, in any task, fails, and so does the run's end, with *cannot predict past site.star:57: a truth test, len() or loop on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*, where site.star:57 is that call.
   - A comparison between an Unknown and a known value gives `False` (or `True` for `!=`), which may be a guess. The engine cannot see these comparisons. `course preflight` (the next spec) warns where an operation's output field marked `known_after_apply` is compared.
   - Not chosen: a fork of go.starlark.net with a failing Truth, which would catch everything but must be maintained against upstream.
 - **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Decided: `--detailed-exitcode`, which spec §11 already defines (exit 2, success with changes), makes it exit 2 when a call would change or would run; off by default.

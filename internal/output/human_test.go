@@ -170,3 +170,51 @@ func TestDefaultKind(t *testing.T) {
 		t.Errorf("%T, %v", s, err)
 	}
 }
+
+func TestHumanCheck(t *testing.T) {
+	at := func(typ event.Type, attrs map[string]any) event.Event {
+		return event.Event{TS: t0, RunID: "20260701T100000Z-abcdef", TaskID: "main", Type: typ, Attrs: attrs}
+	}
+	end := func(name string, more map[string]any) event.Event {
+		m := map[string]any{"host": "-", "op": name, "plugin": "p", "ok": true}
+		for k, v := range more {
+			m[k] = v
+		}
+		return at(event.OpEnd, m)
+	}
+	var b bytes.Buffer
+	s, err := New("human", &b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []event.Event{
+		at(event.RunStart, map[string]any{"course": "site.star:main", "mode": "check"}),
+		end("os.server", map[string]any{"changed": true, "diff": "+server\n"}),
+		end("cmd.run", map[string]any{"changed": true, "reason": "would_run"}),
+		end("dns.record", map[string]any{"skipped": true, "reason": "inputs_unknown", "unknown": []any{"ip"}, "origins": []any{"os.server().out.ipv4"}}),
+		end("pkg.install", map[string]any{"skipped": true, "reason": "preflight"}),
+		at(event.RunEnd, map[string]any{"exit_code": 0}),
+	} {
+		if err := s.Write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := `site.star:main  check  20260701T100000Z-abcdef
+~ controller  os.server  would change
+    +server
+~ controller  cmd.run  would run
+? controller  dns.record  would run, inputs unknown: ip (os.server().out.ipv4)
+? controller  pkg.install  not checked: an earlier step may provide what it needs
+
+HOST        OK  WOULD CHANGE  FAILED  UNREACHABLE  UNKNOWN
+controller  0   2             0       0            2
+
+simulation ok in 0.0s
+`
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}

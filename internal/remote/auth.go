@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -53,7 +54,11 @@ func home(path string) (string, error) {
 type hostKeys struct {
 	files     []string
 	acceptNew bool
+	noRecord  bool // accepted keys hold for this run only: nothing is written
 	events    lang.Events
+
+	mu     sync.Mutex
+	pinned map[string]ssh.PublicKey // by address, with noRecord
 
 	check ssh.HostKeyCallback
 	certs bool // a file has a @cert-authority
@@ -195,6 +200,9 @@ func verifyPinned(keys []ssh.PublicKey, addr string, key ssh.PublicKey) error {
 
 // accept records a new key in the first file and says so.
 func (k *hostKeys) accept(host, addr string, key ssh.PublicKey) error {
+	if k.noRecord {
+		return k.pin(host, addr, key)
+	}
 	file := k.files[0]
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return fmt.Errorf("known hosts: %w", err)
@@ -223,6 +231,32 @@ func (k *hostKeys) accept(host, addr string, key ssh.PublicKey) error {
 	}
 	return k.events.Emit("", event.Warn, map[string]any{
 		"msg": "accepted a new host key", "host": host, "address": addr, "key": key.Type(), "fingerprint": ssh.FingerprintSHA256(key), "file": file,
+	})
+}
+
+// pin accepts a new host key for the run only, as a simulation does: the
+// first key seen for an address is the one every later connection must show.
+func (k *hostKeys) pin(host, addr string, key ssh.PublicKey) error {
+	k.mu.Lock()
+	known, seen := k.pinned[addr]
+	if !seen {
+		if k.pinned == nil {
+			k.pinned = map[string]ssh.PublicKey{}
+		}
+		k.pinned[addr] = key
+	}
+	k.mu.Unlock()
+	if seen {
+		if !bytes.Equal(known.Marshal(), key.Marshal()) {
+			return &hostKeyError{fmt.Sprintf("the host key %s of %s is not the one it showed earlier in this run (%s): someone may be between you and it", ssh.FingerprintSHA256(key), addr, ssh.FingerprintSHA256(known))}
+		}
+		return nil
+	}
+	if k.events == nil {
+		return nil
+	}
+	return k.events.Emit("", event.Warn, map[string]any{
+		"msg": "accepted a new host key for this run only", "host": host, "address": addr, "key": key.Type(), "fingerprint": ssh.FingerprintSHA256(key),
 	})
 }
 

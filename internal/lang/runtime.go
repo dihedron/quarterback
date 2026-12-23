@@ -51,6 +51,14 @@ type runtime struct {
 
 	lastEndpoint atomic.Int64
 	endpoints    []*Endpoint // opened ones, under mu
+
+	// check mode (.specs/sidera-simulate.md); set before the run
+	mode  string
+	token string
+	// under mu
+	origins      []string               // of the Unknowns, by ID - 1
+	trappedAt    string                 // the first Unknown a truth test met
+	unknownHosts map[*fleet.Host]string // hosts made from an Unknown
 }
 
 // reveal returns the value of a secret, registered with the redactor first.
@@ -110,7 +118,7 @@ func newRuntime(events Events, log *slog.Logger, maxSteps uint64, sleep func(con
 	if sleep == nil {
 		sleep = sleepCtx
 	}
-	return &runtime{events: events, log: log, maxSteps: maxSteps, sleep: sleep, hosts: hostCache{}}
+	return &runtime{events: events, log: log, maxSteps: maxSteps, sleep: sleep, hosts: hostCache{}, mode: "apply", unknownHosts: map[*fleet.Host]string{}}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

@@ -47,15 +47,15 @@ func (c *List) Execute([]string) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "RUN ID\tSTARTED\tDURATION\tSTATUS\tPLAY\tHOSTS\tCHANGED\tFAILED")
+	_, _ = fmt.Fprintln(tw, "RUN ID\tSTARTED\tDURATION\tSTATUS\tMODE\tCOURSE\tHOSTS\tCHANGED\tFAILED")
 	for _, s := range runs {
 		var changed, failed int
 		for _, t := range s.Hosts {
 			changed += t.Changed
 			failed += t.Failed + t.Unreachable
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", s.RunID, s.Start.UTC().Format(time.RFC3339),
-			(time.Duration(s.DurationMS) * time.Millisecond).String(), s.Status, dash(s.Course), len(s.Hosts), changed, failed)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", s.RunID, s.Start.UTC().Format(time.RFC3339),
+			(time.Duration(s.DurationMS) * time.Millisecond).String(), s.Status, dash(s.Mode), dash(s.Course), len(s.Hosts), changed, failed)
 	}
 	return tw.Flush()
 }
