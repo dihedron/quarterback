@@ -119,6 +119,10 @@ message Field {
   // Outputs only: Check cannot predict it when a change is due.
   bool known_after_apply = 5;
   string doc = 6;
+  // Inputs only: a path of a file of the project, which the plugin reads on
+  // the controller. In a call from a module from Git, the engine rewrites it
+  // to the module's own copy (.specs/sidera-git-modules.md §3).
+  bool project_file = 7;
 }
 
 // ---- Manifest ----

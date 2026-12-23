@@ -175,6 +175,25 @@ func TestSchemaErrors(t *testing.T) {
 			A int `sidera:"a,known_after_apply"`
 		}](in)
 	})
+	for _, f := range []func() (*pluginv1.Schema, error){
+		func() (*pluginv1.Schema, error) {
+			return schemaOf[struct {
+				A int `sidera:"a,project_file"`
+			}](in)
+		},
+		func() (*pluginv1.Schema, error) {
+			return schemaOf[struct {
+				A string `sidera:"a,project_file"`
+			}](true)
+		},
+	} {
+		check("project_file is for the top-level string fields of inputs", f)
+	}
+	if s, err := schemaOf[struct {
+		A string `sidera:"a,project_file"`
+	}](in); err != nil || !s.GetFields()[0].GetProjectFile() {
+		t.Errorf("project_file: %v, %v", s, err)
+	}
 	check("are for inputs", func() (*pluginv1.Schema, error) {
 		return schemaOf[struct {
 			A int `sidera:"a,required"`

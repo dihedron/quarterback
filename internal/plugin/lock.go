@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/std"
 	"github.com/dihedron/sidera/pkg/semver"
 )
@@ -33,7 +35,18 @@ var Platform = runtime.GOOS + "_" + runtime.GOARCH
 var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
+
+// ModulePin is a module from Git in the lockfile: what its ref resolved to,
+// and the hash of its files.
+type ModulePin struct {
+	Repo   string `json:"repo"`
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+	SHA256 string `json:"sha256"`
+}
 
 // Pin is a plugin in the lockfile. The hashes are those of its binary, one
 // per platform, so that controllers of different platforms share a project.
@@ -45,8 +58,9 @@ type Pin struct {
 
 // Lock is the content of sidera.lock. An empty file pins nothing.
 type Lock struct {
-	Version int   `json:"version"`
-	Plugins []Pin `json:"plugins"`
+	Version int         `json:"version"`
+	Plugins []Pin       `json:"plugins"`
+	Modules []ModulePin `json:"modules,omitempty"`
 }
 
 // CheckName refuses names and versions that cannot name a plugin; both
@@ -98,6 +112,20 @@ func ParseLock(src []byte) (*Lock, error) {
 			}
 		}
 	}
+	for i, m := range l.Modules {
+		if err := lang.CheckRepo(m.Repo); err != nil {
+			return nil, fmt.Errorf("module: %w", err)
+		}
+		if err := lang.CheckRef(m.Ref); err != nil {
+			return nil, fmt.Errorf("module %s: %w", m.Repo, err)
+		}
+		if !commitPattern.MatchString(m.Commit) || !hashPattern.MatchString(m.SHA256) {
+			return nil, fmt.Errorf("module %s@%s: invalid commit or SHA-256", m.Repo, m.Ref)
+		}
+		if slices.ContainsFunc(l.Modules[:i], func(n ModulePin) bool { return n.Repo == m.Repo && n.Ref == m.Ref }) {
+			return nil, fmt.Errorf("module %s@%s is pinned twice", m.Repo, m.Ref)
+		}
+	}
 	return l, nil
 }
 
@@ -129,12 +157,25 @@ func ReadLock(root string) (*Lock, error) {
 // Write replaces the lockfile of the project at root, atomically.
 func (l *Lock) Write(root string) error {
 	slices.SortFunc(l.Plugins, func(a, b Pin) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(l.Modules, func(a, b ModulePin) int {
+		return cmp.Or(strings.Compare(a.Repo, b.Repo), strings.Compare(a.Ref, b.Ref))
+	})
 	b, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return fmt.Errorf("lockfile: %w", err)
 	}
 	if err := writeFile(filepath.Join(root, Lockfile), bytes.NewReader(append(b, '\n')), 0o644); err != nil {
 		return fmt.Errorf("lockfile: %w", err)
+	}
+	return nil
+}
+
+// Module returns the pin of repo at ref, nil if there is none.
+func (l *Lock) Module(repo, ref string) *ModulePin {
+	for i := range l.Modules {
+		if l.Modules[i].Repo == repo && l.Modules[i].Ref == ref {
+			return &l.Modules[i]
+		}
 	}
 	return nil
 }

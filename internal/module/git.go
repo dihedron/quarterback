@@ -1,0 +1,200 @@
+package module
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dihedron/sidera/internal/lang"
+)
+
+// DefaultTimeout bounds one resolve or fetch.
+const DefaultTimeout = 2 * time.Minute
+
+var (
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// Fetcher runs the controller's git, with protocols restricted to https and
+// ssh, no hooks, no submodules and no checkout (spec §5).
+type Fetcher struct {
+	Git     string            // the binary, "git" if empty
+	Timeout time.Duration     // per call, DefaultTimeout if zero
+	URLs    map[string]string // repository -> URL, checked with lang.CheckGitURL
+	Log     *slog.Logger
+	// AllowFile lets file:// URLs through, for tests: no setting sets it.
+	AllowFile bool
+}
+
+// URL is where repo is fetched from.
+func (f *Fetcher) URL(repo string) (string, error) {
+	if err := lang.CheckRepo(repo); err != nil {
+		return "", err
+	}
+	u, ok := f.URLs[repo]
+	if !ok {
+		return "https://" + repo + ".git", nil
+	}
+	if f.AllowFile && strings.HasPrefix(u, "file:///") {
+		return u, nil
+	}
+	if err := lang.CheckGitURL(u); err != nil {
+		return "", fmt.Errorf("%s: %w", repo, err)
+	}
+	return u, nil
+}
+
+// Resolve gives the commit a ref names, and whether the ref is a branch.
+// A tag wins over a branch of the same name; an annotated tag is peeled.
+func (f *Fetcher) Resolve(ctx context.Context, repo, ref string) (commit string, branch bool, err error) {
+	if err := lang.CheckRef(ref); err != nil {
+		return "", false, err
+	}
+	if commitPattern.MatchString(ref) {
+		return ref, false, nil
+	}
+	u, err := f.URL(repo)
+	if err != nil {
+		return "", false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, f.timeout())
+	defer cancel()
+	var out bytes.Buffer
+	if err := f.run(ctx, "", &out, "ls-remote", u, "refs/tags/"+ref, "refs/tags/"+ref+"^{}", "refs/heads/"+ref); err != nil {
+		return "", false, fmt.Errorf("%s@%s: %w", repo, ref, err)
+	}
+	refs := map[string]string{}
+	sc := bufio.NewScanner(&out)
+	for sc.Scan() {
+		sha, name, ok := strings.Cut(sc.Text(), "\t")
+		if ok && commitPattern.MatchString(sha) {
+			refs[name] = sha
+		}
+	}
+	for _, name := range []string{"refs/tags/" + ref + "^{}", "refs/tags/" + ref, "refs/heads/" + ref} {
+		if sha, ok := refs[name]; ok {
+			return sha, strings.HasPrefix(name, "refs/heads/"), nil
+		}
+	}
+	return "", false, fmt.Errorf("%s@%s: no such tag or branch", repo, ref)
+}
+
+// Fetch writes the files of commit into dest, an empty directory, through a
+// temporary bare repository and git archive: nothing of the repository runs.
+func (f *Fetcher) Fetch(ctx context.Context, repo, commit, dest string) error {
+	if !commitPattern.MatchString(commit) {
+		return fmt.Errorf("%s: invalid commit %q", repo, commit)
+	}
+	u, err := f.URL(repo)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, f.timeout())
+	defer cancel()
+	tmp, err := os.MkdirTemp("", "sidera-git-")
+	if err != nil {
+		return fmt.Errorf("%s: %w", repo, err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	f.logger().Debug("fetching module", "repo", repo, "commit", commit)
+	wrap := func(err error) error { return fmt.Errorf("%s@%s: %w", repo, commit[:12], err) }
+	if err := f.run(ctx, "", io.Discard, "init", "--bare", "-q", tmp); err != nil {
+		return wrap(err)
+	}
+	if err := f.run(ctx, tmp, io.Discard, "fetch", "-q", "--depth", "1", "--no-tags", u, commit); err != nil {
+		return wrap(err)
+	}
+	var tree bytes.Buffer
+	if err := f.run(ctx, tmp, &tree, "ls-tree", "-r", "-z", commit); err != nil {
+		return wrap(err)
+	}
+	for e := range strings.SplitSeq(strings.TrimSuffix(tree.String(), "\x00"), "\x00") {
+		if mode, _, _ := strings.Cut(e, " "); mode == "120000" || mode == "160000" {
+			_, name, _ := strings.Cut(e, "\t")
+			return wrap(fmt.Errorf("%q is a symbolic link or a submodule, which modules may not hold", name))
+		}
+	}
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := Unpack(pr, dest)
+		_, _ = io.Copy(io.Discard, pr)
+		done <- err
+	}()
+	err = f.run(ctx, tmp, pw, "archive", "--format=tar", commit)
+	_ = pw.CloseWithError(err)
+	if uerr := <-done; uerr != nil {
+		return wrap(uerr)
+	}
+	if err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
+func (f *Fetcher) run(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
+	git := f.Git
+	if git == "" {
+		git = "git"
+	}
+	pre := []string{
+		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
+		"-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false",
+		// the bytes of the commit, on every controller: the hash depends on them
+		"-c", "core.autocrlf=false", "-c", "core.eol=lf",
+	}
+	if f.AllowFile {
+		pre = append(pre, "-c", "protocol.file.allow=always")
+	}
+	cmd := exec.CommandContext(ctx, git, append(pre, args...)...) // #nosec G204 -- no shell; arguments checked by CheckRepo, CheckRef, CheckGitURL
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Stdout = stdout
+	var stderr bytes.Buffer
+	cmd.Stderr = &limited{w: &stderr, n: 2048}
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if ctx.Err() != nil {
+			msg = ctx.Err().Error()
+		}
+		return fmt.Errorf("git %s: %w: %s", args[0], err, msg)
+	}
+	return nil
+}
+
+func (f *Fetcher) timeout() time.Duration {
+	if f.Timeout > 0 {
+		return f.Timeout
+	}
+	return DefaultTimeout
+}
+
+func (f *Fetcher) logger() *slog.Logger {
+	if f.Log != nil {
+		return f.Log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+// limited keeps the first n bytes written to it.
+type limited struct {
+	w io.Writer
+	n int
+}
+
+func (l *limited) Write(p []byte) (int, error) {
+	if l.n > 0 {
+		k := min(len(p), l.n)
+		_, _ = l.w.Write(p[:k])
+		l.n -= k
+	}
+	return len(p), nil
+}

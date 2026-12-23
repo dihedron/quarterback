@@ -57,6 +57,8 @@ func TestManifests(t *testing.T) {
 		"invalid field name \"_x\"":          {in(&pluginv1.Field{Name: "_x", Type: text})},
 		"a.b.x: field declared twice":        {in(&pluginv1.Field{Name: "x", Type: text}, &pluginv1.Field{Name: "x", Type: text})},
 		"known_after_apply is for outputs":   {in(&pluginv1.Field{Name: "x", Type: text, KnownAfterApply: true})},
+		"project_file is for the top-level":  {in(&pluginv1.Field{Name: "x", Type: typ(pluginv1.Kind_KIND_INT), ProjectFile: true})},
+		"output: a.b.x: project_file is for": {out(&pluginv1.Field{Name: "x", Type: text, ProjectFile: true})},
 		"a default is for an input":          {in(&pluginv1.Field{Name: "x", Type: text, Required: true, Default: str("y")})},
 		"output: a.b.x: a default is for":    {out(&pluginv1.Field{Name: "x", Type: text, Default: str("y")})},
 		"default: a.b.x: want int":           {in(&pluginv1.Field{Name: "x", Type: typ(pluginv1.Kind_KIND_INT), Default: str("y")})},

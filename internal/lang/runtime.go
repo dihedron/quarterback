@@ -60,6 +60,10 @@ type runtime struct {
 	trappedAt    string                 // the first Unknown a truth test met
 	unknownHosts map[*fleet.Host]string // hosts made from an Unknown
 
+	// moduleDir maps a position's file to the directory of its module from
+	// Git, for project_file inputs (.specs/sidera-git-modules.md §3)
+	moduleDir func(filename string) (string, bool)
+
 	// test mode (.specs/sidera-course-test.md); mocks and calls under mu
 	registry *Registry
 	mocks    map[string]*mock

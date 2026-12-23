@@ -26,6 +26,7 @@ import (
 	"github.com/dihedron/sidera/internal/fleet"
 	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/logbook"
+	"github.com/dihedron/sidera/internal/module"
 	"github.com/dihedron/sidera/internal/output"
 	"github.com/dihedron/sidera/internal/plugin"
 	"github.com/dihedron/sidera/internal/redact"
@@ -100,10 +101,25 @@ func (s Sources) build(ctx context.Context, cfg *config.Config, plugins *plugin.
 	return inv, files, nil
 }
 
+// Modules is how a course gets its modules from Git.
+type Modules struct {
+	Offline bool `long:"offline" description:"Fetch no module from Git: use the vendored copies and the cache only"`
+}
+
+// git is the loader's callback for @git// loads, from sidera.lock.
+func (m Modules) git(ctx context.Context, root string, cfg *config.Config) (func(repo, ref string) (string, error), error) {
+	s, err := module.Open(root, cfg, m.Offline, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.Git(ctx), nil
+}
+
 // Apply applies a course.
 type Apply struct {
 	Target
 	Sources
+	Modules
 	Params    []string `short:"p" long:"param" description:"Parameter of the course; repeatable" value-name:"NAME=VALUE"`
 	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidera.yaml, or 50)"`
 	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidera.yaml, or 4h)"`
@@ -270,7 +286,11 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 			runErr = errors.Join(runErr, err)
 		}
 	}()
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Print: func(label, msg string) {
+	git, err := c.git(ctx, root, cfg)
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git, Print: func(label, msg string) {
 		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
 	}})
 	if err != nil {
@@ -388,6 +408,7 @@ func parseParams(kvs []string) (map[string]string, error) {
 // that escape without join, the files named by src).
 type Preflight struct {
 	Target
+	Modules
 	MaxSteps uint64 `long:"max-steps" description:"Step budget of each module's top level" default:"10000000"`
 }
 
@@ -398,12 +419,21 @@ func (c *Preflight) Execute([]string) error {
 	if err != nil {
 		return usage(err)
 	}
-	plugins, err := plugin.Open(context.Background(), plugin.Options{Root: root, Manifests: true})
+	cfg, err := config.Load(root)
+	if err != nil {
+		return usage(err)
+	}
+	ctx := context.Background()
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true})
 	if err != nil {
 		return usage(err)
 	}
 	defer plugins.Close()
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps})
+	git, err := c.git(ctx, root, cfg)
+	if err != nil {
+		return usage(err)
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git})
 	if err != nil {
 		return usage(err)
 	}
@@ -455,6 +485,7 @@ type Test struct {
 		Paths []string `positional-arg-name:"PATH" description:"Test files or directories (default: the project)"`
 	} `positional-args:"yes"`
 	Sources
+	Modules
 	Run     string   `long:"run" description:"Run the tests whose FILE:TEST matches" value-name:"REGEX"`
 	Params  []string `short:"p" long:"param" description:"Parameter of the tests; repeatable" value-name:"NAME=VALUE"`
 	Verbose bool     `short:"v" long:"verbose" description:"Show each operation call and print output, of every test"`
@@ -510,7 +541,11 @@ func (c *Test) Execute([]string) error {
 			return usage(err)
 		}
 	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps})
+	git, err := c.git(ctx, root, cfg)
+	if err != nil {
+		return usage(err)
+	}
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git})
 	if err != nil {
 		return usage(err)
 	}
@@ -611,7 +646,8 @@ func testFiles(paths []string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && path != p && strings.HasPrefix(d.Name(), ".") {
+			// the cache and the vendored modules from Git are not the project's
+			if d.IsDir() && path != p && (strings.HasPrefix(d.Name(), ".") || strings.HasSuffix(filepath.ToSlash(path), "/"+module.VendorDir)) {
 				return filepath.SkipDir
 			}
 			if !d.IsDir() && strings.HasSuffix(d.Name(), "_test.star") {

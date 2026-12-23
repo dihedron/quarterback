@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -120,6 +122,9 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	r := newRuntime(o.Events, o.Logger, o.MaxSteps, o.Sleep)
 	r.setMode(o.Mode, o.RunID)
 	r.registry = o.Registry
+	if p.loader != nil {
+		r.moduleDir = p.loader.FileDir
+	}
 	r.inv = o.Fleet
 	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
@@ -277,14 +282,25 @@ func Lint(l *Loader, file, entry string, reg *Registry) (*Program, error) {
 	}}
 	var errs []error
 	for _, m := range l.Modules() {
+		file, mc := "", c
 		if rel, ok := strings.CutPrefix(m, "//"); ok {
-			src, err := l.read(rel)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("//%s: %w", rel, err))
-				continue
-			}
-			errs = append(errs, c.checkModule(rel, src)...)
+			file = rel
+		} else if dir, ok := l.FileDir(m); ok {
+			gl, _ := ParseGit(m) // FileDir parsed it
+			file, mc.dir, mc.git = path.Join(dir, gl.Path), filepath.Join(l.dir, filepath.FromSlash(dir)), true
+		} else {
+			continue
 		}
+		src, err := l.read(file)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", m, err))
+			continue
+		}
+		name := file
+		if mc.git {
+			name = m
+		}
+		errs = append(errs, mc.checkModule(name, src)...)
 	}
 	return p, errors.Join(errs...)
 }

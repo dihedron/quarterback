@@ -50,6 +50,9 @@ type LoaderOptions struct {
 	MaxSteps uint64
 	// Print receives print() at load time; nil discards it.
 	Print func(label, msg string)
+	// Git gives the project-relative directory of the module repo at ref,
+	// checked against sidera.lock; nil refuses @git// loads.
+	Git func(repo, ref string) (dir string, err error)
 }
 
 // Loader compiles and executes modules, each once, and freezes their
@@ -62,6 +65,7 @@ type Loader struct {
 	cache map[string]*module
 	stack []string
 	order []string
+	git   map[string]string // repo@ref -> its directory in the project
 }
 
 type module struct {
@@ -85,7 +89,7 @@ func NewLoader(o LoaderOptions) (*Loader, error) {
 	if o.MaxSteps == 0 {
 		o.MaxSteps = DefaultMaxSteps
 	}
-	return &Loader{opts: o, root: root, dir: dir, cache: map[string]*module{}}, nil
+	return &Loader{opts: o, root: root, dir: dir, cache: map[string]*module{}, git: map[string]string{}}, nil
 }
 
 // Close releases the project root.
@@ -108,6 +112,35 @@ func (l *Loader) Label(file string) (string, error) {
 		return "", fmt.Errorf("%s is outside the project root %s", file, l.dir)
 	}
 	return "//" + filepath.ToSlash(rel), nil
+}
+
+// Loads lists the modules a source loads, in the order of the file.
+func Loads(filename string, src []byte) ([]string, error) {
+	f, err := fileOptions.Parse(filename, src, 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, st := range f.Stmts {
+		if ld, ok := st.(*syntax.LoadStmt); ok {
+			out = append(out, ld.ModuleName())
+		}
+	}
+	return out, nil
+}
+
+// FileDir is the project-relative directory of the module from Git that
+// filename (a position's file) belongs to; ok is false for any other file.
+func (l *Loader) FileDir(filename string) (dir string, ok bool) {
+	if !strings.HasPrefix(filename, GitPrefix) {
+		return "", false
+	}
+	gl, err := ParseGit(filename)
+	if err != nil {
+		return "", false
+	}
+	dir, ok = l.git[gl.Repo+"@"+gl.Ref]
+	return dir, ok
 }
 
 // Load returns the frozen globals of the module with label.
@@ -145,8 +178,26 @@ func (l *Loader) load(label string) (starlark.StringDict, error) {
 		}
 		g.Freeze()
 		return g, nil
-	case strings.HasPrefix(label, "@git//"):
-		return nil, fmt.Errorf("load %q: Git modules need a lockfile made by \"sidera module lock\", which is not available yet", label)
+	case strings.HasPrefix(label, GitPrefix):
+		gl, err := ParseGit(label)
+		if err != nil {
+			return nil, err
+		}
+		dir, ok := l.git[gl.Repo+"@"+gl.Ref]
+		if !ok {
+			if l.opts.Git == nil {
+				return nil, fmt.Errorf("load %q: Git modules are not available here", label)
+			}
+			if dir, err = l.opts.Git(gl.Repo, gl.Ref); err != nil {
+				return nil, fmt.Errorf("load %q: %w", label, err)
+			}
+			l.git[gl.Repo+"@"+gl.Ref] = dir
+		}
+		src, err := l.read(path.Join(dir, gl.Path))
+		if err != nil {
+			return nil, fmt.Errorf("load %q: %w", label, err)
+		}
+		return l.exec(label, label, src)
 	case strings.HasPrefix(label, "@std//"):
 		rel, err := modulePath(label, "@std//")
 		if err != nil {
@@ -206,7 +257,20 @@ func (l *Loader) read(rel string) ([]byte, error) {
 func (l *Loader) exec(label, filename string, src []byte) (starlark.StringDict, error) {
 	thr := &starlark.Thread{
 		Name: "load " + label,
-		Load: func(_ *starlark.Thread, module string) (starlark.StringDict, error) { return l.Load(module) },
+		Load: func(_ *starlark.Thread, module string) (starlark.StringDict, error) {
+			// Inside a module from Git, // is the same repository at the same ref.
+			if rel, ok := strings.CutPrefix(module, "//"); ok && strings.HasPrefix(label, GitPrefix) {
+				gl, err := ParseGit(label)
+				if err == nil {
+					gl, err = gl.Join(rel)
+				}
+				if err != nil {
+					return nil, fmt.Errorf("load %q: %w", module, err)
+				}
+				module = gl.String()
+			}
+			return l.Load(module)
+		},
 		Print: func(_ *starlark.Thread, msg string) {
 			if l.opts.Print != nil {
 				l.opts.Print(label, msg)

@@ -44,6 +44,7 @@ type Operation struct {
 	provider Provider
 	in, out  *RecordType
 	timeout  time.Duration
+	files    []string // inputs that name a file of the project
 }
 
 // Name is namespace.name.
@@ -154,6 +155,11 @@ func operationsOf(m *pluginv1.Manifest) (map[string]map[string]*Operation, error
 		}
 		if o.in, err = schemaFrom(d.GetInput(), o.Name(), false, 0); err != nil {
 			return nil, err
+		}
+		for _, f := range d.GetInput().GetFields() {
+			if f.GetProjectFile() {
+				o.files = append(o.files, f.GetName())
+			}
 		}
 		if o.out, err = schemaFrom(d.GetOutput(), o.Name(), true, 0); err != nil {
 			return nil, fmt.Errorf("output: %w", err)

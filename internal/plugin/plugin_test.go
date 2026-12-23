@@ -500,6 +500,7 @@ func TestRefusesToStart(t *testing.T) {
 
 func TestParseLock(t *testing.T) {
 	h := strings.Repeat("a", 64)
+	c := strings.Repeat("b", 40)
 	for src, want := range map[string]string{
 		`{"version":2}`:                 "version 2",
 		`{"plugin":[]}`:                 "unknown field",
@@ -510,6 +511,18 @@ func TestParseLock(t *testing.T) {
 		`{"plugins":[{"name":"x","version":"1.0.0"},{"name":"x","version":"1.0.0"}]}`:                   "pinned twice",
 		`{"version":1,"plugins":[{"name":"x","version":"1.0.0","sha256":{"linux_amd64":"` + h + `"}}]}`: "",
 		" \n": "",
+		`{"modules":[{"repo":"github.com/o/r","ref":"v1","commit":"` + c + `","sha256":"` + h + `"}]}`:        "",
+		`{"modules":[{"repo":"github.com/o/r","ref":"` + c + `","commit":"` + c + `","sha256":"` + h + `"}]}`: "",
+		`{"modules":[{"repo":"localhost/o/r","ref":"v1","commit":"` + c + `","sha256":"` + h + `"}]}`:         "invalid repository",
+		`{"modules":[{"repo":"github.com:22/o/r","ref":"v1"}]}`:                                               "invalid repository",
+		`{"modules":[{"repo":"github.com/o/../r","ref":"v1"}]}`:                                               "invalid repository",
+		`{"modules":[{"repo":"github.com/o/r/s","ref":"v1"}]}`:                                                "invalid repository",
+		`{"modules":[{"repo":"github.com/-o/r","ref":"v1"}]}`:                                                 "invalid repository",
+		`{"modules":[{"repo":"github.com/o/r","ref":"-v1"}]}`:                                                 "invalid ref",
+		`{"modules":[{"repo":"github.com/o/r","ref":"a..b"}]}`:                                                "invalid ref",
+		`{"modules":[{"repo":"github.com/o/r","ref":"v1@{0}"}]}`:                                              "invalid ref",
+		`{"modules":[{"repo":"github.com/o/r","ref":"v1","commit":"abc","sha256":"` + h + `"}]}`:              "invalid commit",
+		`{"modules":[{"repo":"github.com/o/r","ref":"v1","commit":"` + c + `","sha256":"` + h + `"},{"repo":"github.com/o/r","ref":"v1","commit":"` + c + `","sha256":"` + h + `"}]}`: "pinned twice",
 	} {
 		_, err := ParseLock([]byte(src))
 		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
@@ -528,6 +541,7 @@ func TestParseLock(t *testing.T) {
 func FuzzParseLock(f *testing.F) {
 	f.Add([]byte(`{"version":1,"plugins":[{"name":"x","version":"1.0.0","sha256":{}}]}`))
 	f.Add([]byte("{} {}"))
+	f.Add([]byte(`{"modules":[{"repo":"github.com/o/r","ref":"v1","commit":"` + strings.Repeat("b", 40) + `","sha256":"` + strings.Repeat("a", 64) + `"}]}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		l, err := ParseLock(b)
 		if err != nil {
@@ -536,6 +550,12 @@ func FuzzParseLock(f *testing.F) {
 		for _, p := range l.Plugins {
 			if rel, err := filepath.Rel("/d", Binary("/d", p.Name, p.Version)); err != nil || strings.HasPrefix(rel, "..") {
 				t.Fatalf("%q %q leads out of the data directory: %s", p.Name, p.Version, rel)
+			}
+		}
+		for _, m := range l.Modules {
+			dir := filepath.Join("/d", filepath.FromSlash(m.Repo)+"@"+m.Commit)
+			if rel, err := filepath.Rel("/d", dir); err != nil || strings.HasPrefix(rel, "..") || strings.Count(rel, string(filepath.Separator)) != 2 {
+				t.Fatalf("%q leads out of the cache: %s", m.Repo, rel)
 			}
 		}
 	})

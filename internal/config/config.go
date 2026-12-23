@@ -35,6 +35,7 @@ type Config struct {
 	Timeout   time.Duration // of a run
 	OpTimeout time.Duration // of an operation that sets none
 	SSH       SSH
+	Modules   Modules
 
 	root     string
 	file     string
@@ -48,6 +49,12 @@ type SSH struct {
 	Identities     []string
 	KnownHosts     []string
 	ConnectTimeout time.Duration
+}
+
+// Modules is where modules from Git come from (.specs/sidera-git-modules.md §6).
+type Modules struct {
+	URLs    map[string]string // HOST/OWNER/REPO -> URL
+	Timeout time.Duration     // of one resolve or fetch
 }
 
 // Setting is a value with where it came from.
@@ -89,6 +96,10 @@ func schema() *pluginv1.Schema {
 		field("timeout", duration, text("4h")),
 		field("op_timeout", duration, text("10m")),
 		field("ssh", &pluginv1.Type{Kind: pluginv1.Kind_KIND_RECORD, Record: ssh}, &pluginv1.Value{Kind: &pluginv1.Value_Map{Map: &pluginv1.Map{}}}),
+		field("modules", &pluginv1.Type{Kind: pluginv1.Kind_KIND_RECORD, Record: &pluginv1.Schema{Fields: []*pluginv1.Field{
+			field("urls", &pluginv1.Type{Kind: pluginv1.Kind_KIND_MAP, Elem: str}, nil),
+			field("timeout", duration, text("2m")),
+		}}}, &pluginv1.Value{Kind: &pluginv1.Value_Map{Map: &pluginv1.Map{}}}),
 	}}
 }
 
@@ -161,13 +172,25 @@ func (c *Config) fill(m *pluginv1.Map) error {
 	if forks < 1 || forks > 10000 {
 		return fmt.Errorf("%s: forks %d out of range (1 to 10000)", c.file, forks)
 	}
-	ssh := f["ssh"].GetMap().GetFields()
+	ssh, mods := f["ssh"].GetMap().GetFields(), f["modules"].GetMap().GetFields()
+	for repo, u := range mods["urls"].GetMap().GetFields() {
+		if err := lang.CheckRepo(repo); err != nil {
+			return fmt.Errorf("%s: modules.urls: %w", c.file, err)
+		}
+		if err := lang.CheckGitURL(u.GetString_()); err != nil {
+			return fmt.Errorf("%s: modules.urls: %s: %w", c.file, repo, err)
+		}
+		if c.Modules.URLs == nil {
+			c.Modules.URLs = map[string]string{}
+		}
+		c.Modules.URLs[repo] = u.GetString_()
+	}
 	c.Fleet, c.Forks = texts(f["fleet"]), int(forks)
 	c.SSH = SSH{User: ssh["user"].GetString_(), Identities: c.paths(texts(ssh["identities"])), KnownHosts: c.paths(texts(ssh["known_hosts"]))}
 	for _, d := range []struct {
 		v  *pluginv1.Value
 		to *time.Duration
-	}{{f["timeout"], &c.Timeout}, {f["op_timeout"], &c.OpTimeout}, {ssh["connect_timeout"], &c.SSH.ConnectTimeout}} {
+	}{{f["timeout"], &c.Timeout}, {f["op_timeout"], &c.OpTimeout}, {ssh["connect_timeout"], &c.SSH.ConnectTimeout}, {mods["timeout"], &c.Modules.Timeout}} {
 		var err error
 		if *d.to, err = lang.ParseDuration(d.v.GetString_()); err != nil {
 			return fmt.Errorf("%s: %w", c.file, err)

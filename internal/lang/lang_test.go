@@ -244,18 +244,19 @@ func TestLoader(t *testing.T) {
 		t.Fatalf("print: %v %v", printed, err)
 	}
 	for label, want := range map[string]string{
-		"//cycle/x.star":       "load cycle: //cycle/x.star -> //cycle/y.star -> //cycle/x.star",
-		"//bad/mutate.star":    "frozen",
-		"//../x.star":          "invalid path",
-		"//lib/../lib/b.star":  "invalid path",
-		"///etc/passwd.star":   "invalid path",
-		"//outside.txt":        "modules end in .star",
-		"lib/b.star":           "a module is //path",
-		"@std//nope.star":      "no such module in the standard library",
-		"@std//../x.star":      "invalid path",
-		"@op//pkg":             "no plugin provides the operation namespace \"pkg\"",
-		"@op//p-kg":            "invalid operation namespace",
-		"@git//github.com/x/y": "module lock",
+		"//cycle/x.star":                 "load cycle: //cycle/x.star -> //cycle/y.star -> //cycle/x.star",
+		"//bad/mutate.star":              "frozen",
+		"//../x.star":                    "invalid path",
+		"//lib/../lib/b.star":            "invalid path",
+		"///etc/passwd.star":             "invalid path",
+		"//outside.txt":                  "modules end in .star",
+		"lib/b.star":                     "a module is //path",
+		"@std//nope.star":                "no such module in the standard library",
+		"@std//../x.star":                "invalid path",
+		"@op//pkg":                       "no plugin provides the operation namespace \"pkg\"",
+		"@op//p-kg":                      "invalid operation namespace",
+		"@git//github.com/x/y":           "HOST/OWNER/REPO:PATH@REF",
+		"@git//github.com/x/y:a.star@v1": "not available here",
 	} {
 		_, err := l.Load(label)
 		if err == nil || !strings.Contains(err.Error(), want) {
