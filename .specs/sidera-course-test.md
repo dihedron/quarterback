@@ -1,6 +1,6 @@
 # sidera: `course test` (tests with mocked operations)
 
-Status: **draft** (2026-12-23). The third part of milestone M9 (`sidera-plan.md`). It makes the row of spec §13 real: "`sidera course test lib/web_test.star`: Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`)". Git modules come in a spec of their own.
+Status: **approved** (2026-12-23), with the decisions of §11. The third part of milestone M9 (`sidera-plan.md`). It makes the row of spec §13 real: "`sidera course test lib/web_test.star`: Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`)". Git modules come in a spec of their own.
 
 ## 1. Purpose
 
@@ -114,5 +114,5 @@ Each test runs as the main task of its own run, through `Program.Run`, with mode
 
 ## 11. Questions
 
-1. Should the call order of `mock.calls` be the order of completion (as proposed) or the fleet order? Tasks complete in parallel, so the completion order can vary between runs. Proposed: completion order, with `host` on each call. A test that needs an order sorts the calls itself.
-2. Should a test file be allowed to mock an operation for all its tests at once (a `setup()` function, or mocks at the top level)? Proposed: no. Each test states its mocks, and a shared helper function can install a common set.
+1. Should the call order of `mock.calls` be the order of completion (as proposed) or the fleet order? Tasks complete in parallel, so the completion order can vary between runs. Decided: completion order, with `host` on each call. A test that needs an order sorts the calls itself.
+2. Should a test file be allowed to mock an operation for all its tests at once (a `setup()` function, or mocks at the top level)? Decided: no. Each test states its mocks, and a shared helper function can install a common set.
