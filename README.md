@@ -95,7 +95,7 @@ New in 0.0.1:
 Known limits:
 
 - `host_key` can be set in `fleet.star` and at run time, not in YAML or INI fleets.
-- There is no `course test` or modules from git yet (plan M9).
+- A module from Git that calls `local.write` writes into the project that loads it, as any module does.
 - In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
 - The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
 - Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
@@ -159,6 +159,11 @@ sidera fleet show [HOST]                # hosts, groups and merged variables, wi
 sidera fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too
 
 sidera config show                          # settings of sidera.yaml in force, with their origin
+
+sidera module lock [--update [REPO...]] [--prune]  # pin in sidera.lock the @git// modules the project loads
+sidera module vendor [--prune]              # copy the pinned modules into vendor/modules, for offline runs
+sidera module list                          # pinned modules, and whether their files are here and match
+sidera course apply site.star --offline     # fetch no module from Git: vendored copies and the cache only
 
 sidera plugin install NAME@VERSION FILE     # install a plugin's binary and pin it in sidera.lock
 sidera plugin lock [NAME@VERSION...]        # pin installed plugins for this platform
