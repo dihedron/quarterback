@@ -10,42 +10,42 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // ---- user ----
 
 type userIn struct {
-	Name       string     `sidereal:"name,required"`
-	State      string     `sidereal:"state,enum=present|absent,default=present"`
-	UID        *int       `sidereal:"uid"`
-	Group      string     `sidereal:"group" doc:"primary group, by name or number (default: the one the host chooses)"`
-	Groups     *[]string  `sidereal:"groups" doc:"supplementary groups, which must exist"`
-	Append     bool       `sidereal:"append" doc:"keep the other supplementary groups of the user"`
-	Shell      string     `sidereal:"shell"`
-	Home       sdk.Path   `sidereal:"home"`
-	Comment    string     `sidereal:"comment"`
-	Password   sdk.Secret `sidereal:"password_hash" doc:"the password as /etc/shadow has it, never in clear"`
-	System     bool       `sidereal:"system" doc:"make a system user"`
-	CreateHome bool       `sidereal:"create_home,default=true" doc:"make the home directory of a new user"`
-	RemoveHome bool       `sidereal:"remove_home" doc:"with state = \"absent\", remove the home directory too"`
+	Name       string     `sidera:"name,required"`
+	State      string     `sidera:"state,enum=present|absent,default=present"`
+	UID        *int       `sidera:"uid"`
+	Group      string     `sidera:"group" doc:"primary group, by name or number (default: the one the host chooses)"`
+	Groups     *[]string  `sidera:"groups" doc:"supplementary groups, which must exist"`
+	Append     bool       `sidera:"append" doc:"keep the other supplementary groups of the user"`
+	Shell      string     `sidera:"shell"`
+	Home       sdk.Path   `sidera:"home"`
+	Comment    string     `sidera:"comment"`
+	Password   sdk.Secret `sidera:"password_hash" doc:"the password as /etc/shadow has it, never in clear"`
+	System     bool       `sidera:"system" doc:"make a system user"`
+	CreateHome bool       `sidera:"create_home,default=true" doc:"make the home directory of a new user"`
+	RemoveHome bool       `sidera:"remove_home" doc:"with state = \"absent\", remove the home directory too"`
 }
 
 type userOut struct {
-	UID  int    `sidereal:"uid,known_after_apply" doc:"-1 for a user that does not exist"`
-	GID  int    `sidereal:"gid,known_after_apply"`
-	Home string `sidereal:"home,known_after_apply"`
+	UID  int    `sidera:"uid,known_after_apply" doc:"-1 for a user that does not exist"`
+	GID  int    `sidera:"gid,known_after_apply"`
+	Home string `sidera:"home,known_after_apply"`
 }
 
 type groupIn struct {
-	Name   string `sidereal:"name,required"`
-	State  string `sidereal:"state,enum=present|absent,default=present"`
-	GID    *int   `sidereal:"gid"`
-	System bool   `sidereal:"system" doc:"make a system group"`
+	Name   string `sidera:"name,required"`
+	State  string `sidera:"state,enum=present|absent,default=present"`
+	GID    *int   `sidera:"gid"`
+	System bool   `sidera:"system" doc:"make a system group"`
 }
 
 type groupOut struct {
-	GID int `sidereal:"gid,known_after_apply" doc:"-1 for a group that does not exist"`
+	GID int `sidera:"gid,known_after_apply" doc:"-1 for a group that does not exist"`
 }
 
 var accountPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\$?$`)
@@ -139,15 +139,15 @@ func userScript(in userIn) (s sdk.Script, err error) {
 // ---- pkg ----
 
 type packageIn struct {
-	Name    string `sidereal:"name,required"`
-	State   string `sidereal:"state,enum=present|absent|latest,default=present"`
-	Version string `sidereal:"version" doc:"the version to have; \"1.2\" accepts any build of it, such as 1.2-3"`
-	Update  bool   `sidereal:"update_cache" doc:"refresh the lists of packages before a change"`
+	Name    string `sidera:"name,required"`
+	State   string `sidera:"state,enum=present|absent|latest,default=present"`
+	Version string `sidera:"version" doc:"the version to have; \"1.2\" accepts any build of it, such as 1.2-3"`
+	Update  bool   `sidera:"update_cache" doc:"refresh the lists of packages before a change"`
 }
 
 type packageOut struct {
-	Version string `sidereal:"version,known_after_apply" doc:"the version installed; empty if it is not"`
-	Manager string `sidereal:"manager"`
+	Version string `sidera:"version,known_after_apply" doc:"the version installed; empty if it is not"`
+	Manager string `sidera:"manager"`
 }
 
 var packagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~@-]*$`)
@@ -173,24 +173,24 @@ func pkgOps() []sdk.Operation {
 // ---- service ----
 
 type serviceIn struct {
-	Name    string `sidereal:"name,required"`
-	State   string `sidereal:"state,enum=unchanged|started|stopped,default=unchanged"`
-	Enabled *bool  `sidereal:"enabled" doc:"start it at boot (default: as it is)"`
-	Reload  bool   `sidereal:"daemon_reload" doc:"read the unit again if its file changed (systemd only)"`
+	Name    string `sidera:"name,required"`
+	State   string `sidera:"state,enum=unchanged|started|stopped,default=unchanged"`
+	Enabled *bool  `sidera:"enabled" doc:"start it at boot (default: as it is)"`
+	Reload  bool   `sidera:"daemon_reload" doc:"read the unit again if its file changed (systemd only)"`
 }
 
 type serviceOut struct {
-	Backend string `sidereal:"backend" doc:"systemd, openrc, sysv or runit"`
-	Active  bool   `sidereal:"active,known_after_apply"`
-	Enabled bool   `sidereal:"enabled,known_after_apply"`
+	Backend string `sidera:"backend" doc:"systemd, openrc, sysv or runit"`
+	Active  bool   `sidera:"active,known_after_apply"`
+	Enabled bool   `sidera:"enabled,known_after_apply"`
 }
 
 type serviceDoIn struct {
-	Name string `sidereal:"name,required"`
+	Name string `sidera:"name,required"`
 }
 
 type serviceDoOut struct {
-	Backend string `sidereal:"backend"`
+	Backend string `sidera:"backend"`
 }
 
 var servicePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*$`)
@@ -241,8 +241,8 @@ func serviceOps() []sdk.Operation {
 type none struct{}
 
 type pingOut struct {
-	User      string `sidereal:"user" doc:"who the operations run as"`
-	LatencyMS int64  `sidereal:"latency_ms"`
+	User      string `sidera:"user" doc:"who the operations run as"`
+	LatencyMS int64  `sidera:"latency_ms"`
 }
 
 func connOps() []sdk.Operation {
@@ -259,15 +259,15 @@ func connOps() []sdk.Operation {
 }
 
 type hostnameIn struct {
-	Name string `sidereal:"name,required"`
+	Name string `sidera:"name,required"`
 }
 
 type rebootIn struct {
-	Timeout time.Duration `sidereal:"timeout,default=10m" doc:"how long the host may take to come back"`
+	Timeout time.Duration `sidera:"timeout,default=10m" doc:"how long the host may take to come back"`
 }
 
 type rebootOut struct {
-	Seconds int `sidereal:"seconds" doc:"how long it took"`
+	Seconds int `sidera:"seconds" doc:"how long it took"`
 }
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
@@ -332,62 +332,62 @@ func reboot(ctx sdk.Ctx, h sdk.Host, in rebootIn, _ sdk.Plan[rebootOut]) (reboot
 // ---- facts ----
 
 type gatherIn struct {
-	Subsets []string `sidereal:"subsets,required" doc:"os, hardware, net, mounts, packages, services"`
+	Subsets []string `sidera:"subsets,required" doc:"os, hardware, net, mounts, packages, services"`
 }
 
 type factsOut struct {
-	OS       *osFacts          `sidereal:"os"`
-	Hardware *hardwareFacts    `sidereal:"hardware"`
-	Net      *netFacts         `sidereal:"net"`
-	Mounts   []mountFacts      `sidereal:"mounts"`
-	Packages map[string]string `sidereal:"packages" doc:"versions, by name"`
-	Services map[string]string `sidereal:"services" doc:"started or stopped, by name"`
+	OS       *osFacts          `sidera:"os"`
+	Hardware *hardwareFacts    `sidera:"hardware"`
+	Net      *netFacts         `sidera:"net"`
+	Mounts   []mountFacts      `sidera:"mounts"`
+	Packages map[string]string `sidera:"packages" doc:"versions, by name"`
+	Services map[string]string `sidera:"services" doc:"started or stopped, by name"`
 }
 
 type osFacts struct {
-	Family   string `sidereal:"family" doc:"debian, redhat, alpine, suse, arch, or the name of the kernel"`
-	ID       string `sidereal:"id" doc:"such as ubuntu"`
-	Version  string `sidereal:"version" doc:"such as 24.04"`
-	Name     string `sidereal:"name"`
-	Kernel   string `sidereal:"kernel"`
-	Release  string `sidereal:"release" doc:"of the kernel"`
-	Arch     string `sidereal:"arch"`
-	Hostname string `sidereal:"hostname"`
+	Family   string `sidera:"family" doc:"debian, redhat, alpine, suse, arch, or the name of the kernel"`
+	ID       string `sidera:"id" doc:"such as ubuntu"`
+	Version  string `sidera:"version" doc:"such as 24.04"`
+	Name     string `sidera:"name"`
+	Kernel   string `sidera:"kernel"`
+	Release  string `sidera:"release" doc:"of the kernel"`
+	Arch     string `sidera:"arch"`
+	Hostname string `sidera:"hostname"`
 }
 
 type hardwareFacts struct {
-	CPUs     int `sidereal:"cpus"`
-	MemoryMB int `sidereal:"memory_mb"`
+	CPUs     int `sidera:"cpus"`
+	MemoryMB int `sidera:"memory_mb"`
 }
 
 type netFacts struct {
-	FQDN      string         `sidereal:"fqdn"`
-	Addresses []addressFacts `sidereal:"addresses" doc:"without the loopback ones"`
+	FQDN      string         `sidera:"fqdn"`
+	Addresses []addressFacts `sidera:"addresses" doc:"without the loopback ones"`
 }
 
 type addressFacts struct {
-	Interface string `sidereal:"interface"`
-	Address   string `sidereal:"address"`
-	Prefix    int    `sidereal:"prefix" doc:"0 if the host does not say"`
-	Family    string `sidereal:"family" doc:"ipv4 or ipv6"`
+	Interface string `sidera:"interface"`
+	Address   string `sidera:"address"`
+	Prefix    int    `sidera:"prefix" doc:"0 if the host does not say"`
+	Family    string `sidera:"family" doc:"ipv4 or ipv6"`
 }
 
 type mountFacts struct {
-	Path        string `sidereal:"path"`
-	Device      string `sidereal:"device"`
-	Type        string `sidereal:"type"`
-	SizeKB      int64  `sidereal:"size_kb"`
-	AvailableKB int64  `sidereal:"available_kb"`
+	Path        string `sidera:"path"`
+	Device      string `sidera:"device"`
+	Type        string `sidera:"type"`
+	SizeKB      int64  `sidera:"size_kb"`
+	AvailableKB int64  `sidera:"available_kb"`
 }
 
 type getentIn struct {
-	DB  string `sidereal:"db,required,enum=passwd|group|hosts|services|protocols"`
-	Key string `sidereal:"key,required"`
+	DB  string `sidera:"db,required,enum=passwd|group|hosts|services|protocols"`
+	Key string `sidera:"key,required"`
 }
 
 type getentOut struct {
-	Found  bool     `sidereal:"found"`
-	Fields []string `sidereal:"fields"`
+	Found  bool     `sidera:"found"`
+	Fields []string `sidera:"fields"`
 }
 
 var subsets = []string{"os", "hardware", "net", "mounts", "packages", "services"}

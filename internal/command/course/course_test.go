@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/logbook"
-	"github.com/dihedron/sidereal/internal/redact"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/logbook"
+	"github.com/dihedron/sidera/internal/redact"
 )
 
 func project(t *testing.T, files map[string]string) string {
@@ -58,15 +58,15 @@ def spin(ctx):
 
 func files() map[string]string {
 	return map[string]string{
-		"sidereal.lock": "",
-		"fleet.star":    fleetSrc,
-		"site.star":     siteSrc,
-		"lib/x.star":    "def double(n):\n    return 2 * n\n",
+		"sidera.lock": "",
+		"fleet.star":  fleetSrc,
+		"site.star":   siteSrc,
+		"lib/x.star":  "def double(n):\n    return 2 * n\n",
 	}
 }
 
 func newRun(dir, target string, params ...string) *Apply {
-	c := &Apply{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".sidereal", "runs"), Output: "json"}
+	c := &Apply{Params: params, Timeout: "4h", OpTimeout: "10m", Dir: filepath.Join(dir, ".sidera", "runs"), Output: "json"}
 	c.Args.Course = target
 	return c
 }
@@ -82,7 +82,7 @@ func capture(t *testing.T) *bytes.Buffer {
 
 func onlyRun(t *testing.T, dir string) logbook.Summary {
 	t.Helper()
-	runs, err := logbook.List(filepath.Join(dir, ".sidereal", "runs"))
+	runs, err := logbook.List(filepath.Join(dir, ".sidera", "runs"))
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %v, %v", runs, err)
 	}
@@ -106,7 +106,7 @@ func TestRunOK(t *testing.T) {
 			t.Fatalf("missing %s in\n%s", want, out)
 		}
 	}
-	snap, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "fleet.json"))
+	snap, err := os.ReadFile(filepath.Join(dir, ".sidera", "runs", s.RunID, "fleet.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestRunOK(t *testing.T) {
 	if err := json.Unmarshal(snap, &hosts); err != nil || len(hosts) != 2 {
 		t.Fatalf("snapshot %s, %v", snap, err)
 	}
-	if p, _ := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json")); !strings.Contains(string(p), `"n": "21"`) {
+	if p, _ := os.ReadFile(filepath.Join(dir, ".sidera", "runs", s.RunID, "params.json")); !strings.Contains(string(p), `"n": "21"`) {
 		t.Fatalf("params snapshot %s", p)
 	}
 }
@@ -140,7 +140,7 @@ def main(ctx):
 		t.Fatal(err)
 	}
 	s := onlyRun(t, dir)
-	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "fleet.json"))
+	invBytes, err := os.ReadFile(filepath.Join(dir, ".sidera", "runs", s.RunID, "fleet.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ def main(ctx):
 	if !strings.Contains(invText, `"env:PW"`) || !strings.Contains(invText, `"visible"`) {
 		t.Errorf("fleet.json lost non-secret fields:\n%s", invText)
 	}
-	paramBytes, err := os.ReadFile(filepath.Join(dir, ".sidereal", "runs", s.RunID, "params.json"))
+	paramBytes, err := os.ReadFile(filepath.Join(dir, ".sidera", "runs", s.RunID, "params.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

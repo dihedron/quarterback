@@ -13,26 +13,26 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 type localReadIn struct {
-	Src string `sidereal:"src,required" doc:"a file of the project"`
+	Src string `sidera:"src,required" doc:"a file of the project"`
 }
 
 type localReadOut struct {
-	Content string `sidereal:"content" doc:"as text; bytes that are not UTF-8 are replaced"`
+	Content string `sidera:"content" doc:"as text; bytes that are not UTF-8 are replaced"`
 }
 
 type localWriteIn struct {
-	Dest      string `sidereal:"dest,required" doc:"a file of the project, relative to its directory"`
-	Content   string `sidereal:"content" doc:"text, up to 16 MiB; not a secret"`
-	Mode      string `sidereal:"mode,default=0644" doc:"octal, such as \"0600\""`
-	Overwrite bool   `sidereal:"overwrite" doc:"replace a file that is there and differs; without it, such a file fails the call"`
+	Dest      string `sidera:"dest,required" doc:"a file of the project, relative to its directory"`
+	Content   string `sidera:"content" doc:"text, up to 16 MiB; not a secret"`
+	Mode      string `sidera:"mode,default=0644" doc:"octal, such as \"0600\""`
+	Overwrite bool   `sidera:"overwrite" doc:"replace a file that is there and differs; without it, such a file fails the call"`
 }
 
 type localWriteOut struct {
-	Path string `sidereal:"path" doc:"the file, relative to the project"`
+	Path string `sidera:"path" doc:"the file, relative to the project"`
 }
 
 // localOps read the controller's files: a course sees them only through an
@@ -140,7 +140,7 @@ func (e Env) write(in localWriteIn) (localWriteOut, error) {
 	}
 	var r [8]byte
 	_, _ = rand.Read(r[:]) // never fails
-	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".sidereal-"+hex.EncodeToString(r[:]))
+	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".sidera-"+hex.EncodeToString(r[:]))
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return p.Out, sdk.Errorf("local_file", "%s: %v", in.Dest, err)

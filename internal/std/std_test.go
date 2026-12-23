@@ -21,14 +21,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/secret"
-	"github.com/dihedron/sidereal/internal/std"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
-	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/secret"
+	"github.com/dihedron/sidera/internal/std"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/sdk/sdktest"
 )
 
 // bench runs courses against this machine.
@@ -474,7 +474,7 @@ func TestEdit(t *testing.T) {
 	b.twice(`file.line(h, path = "W/c", line = "PermitRootLogin no", match = "^#?PermitRootLogin ")`)
 	b.twice(`file.block(h, path = "W/c", block = "Match all\n  X yes", after = "^Port")`)
 	b.twice(`file.replace(h, path = "W/c", regex = "^Port (\\d\\d)$", repl = "Port 2$1")`)
-	b.has("c", "Port 222\n# BEGIN managed by sidereal\nMatch all\n  X yes\n# END managed by sidereal\nPermitRootLogin no\nEnd\n")
+	b.has("c", "Port 222\n# BEGIN managed by sidera\nMatch all\n  X yes\n# END managed by sidera\nPermitRootLogin no\nEnd\n")
 	b.twice(`file.line(h, path = "W/new", line = "x", create = True, mode = "0600")`)
 	b.has("new", "x\n")
 	b.want(`["precondition", False, "invalid_argument", False]`,
@@ -873,7 +873,7 @@ func TestLocalWrite(t *testing.T) {
 	if runtime.GOOS != "windows" && (fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700) {
 		t.Errorf("modes %v and %v, want 0600 and 0700", fi.Mode().Perm(), di.Mode().Perm())
 	}
-	if left, _ := filepath.Glob(filepath.Join(root, ".state", ".*.sidereal-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(root, ".state", ".*.sidera-*")); len(left) != 0 {
 		t.Errorf("temporary files left: %v", left)
 	}
 }

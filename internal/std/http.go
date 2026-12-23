@@ -16,39 +16,39 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // maxBody caps the answer of http.get and http.request.
 const maxBody = 4 << 20
 
 type getIn struct {
-	URL     string                `sidereal:"url,required"`
-	Headers map[string]string     `sidereal:"headers"`
-	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
-	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
-	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
-	User    string                `sidereal:"user" doc:"the user of HTTP basic authentication"`
-	Pass    sdk.Secret            `sidereal:"password" doc:"its password"`
+	URL     string                `sidera:"url,required"`
+	Headers map[string]string     `sidera:"headers"`
+	Secrets map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization"`
+	OK      []int                 `sidera:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
+	CA      string                `sidera:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	User    string                `sidera:"user" doc:"the user of HTTP basic authentication"`
+	Pass    sdk.Secret            `sidera:"password" doc:"its password"`
 }
 
 type requestIn struct {
-	URL     string                `sidereal:"url,required"`
-	Method  string                `sidereal:"method,enum=GET|HEAD|POST|PUT|PATCH|DELETE,default=POST"`
-	Headers map[string]string     `sidereal:"headers"`
-	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
-	Body    *string               `sidereal:"body" doc:"as text"`
-	SBody   sdk.Secret            `sidereal:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
-	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
-	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
-	User    string                `sidereal:"user" doc:"the user of HTTP basic authentication"`
-	Pass    sdk.Secret            `sidereal:"password" doc:"its password"`
+	URL     string                `sidera:"url,required"`
+	Method  string                `sidera:"method,enum=GET|HEAD|POST|PUT|PATCH|DELETE,default=POST"`
+	Headers map[string]string     `sidera:"headers"`
+	Secrets map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization"`
+	Body    *string               `sidera:"body" doc:"as text"`
+	SBody   sdk.Secret            `sidera:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
+	OK      []int                 `sidera:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
+	CA      string                `sidera:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	User    string                `sidera:"user" doc:"the user of HTTP basic authentication"`
+	Pass    sdk.Secret            `sidera:"password" doc:"its password"`
 }
 
 type responseOut struct {
-	Status  int               `sidereal:"status"`
-	Headers map[string]string `sidereal:"headers" doc:"names in lower case"`
-	Body    string            `sidereal:"body" doc:"as text; bytes that are not UTF-8 are replaced"`
+	Status  int               `sidera:"status"`
+	Headers map[string]string `sidera:"headers" doc:"names in lower case"`
+	Body    string            `sidera:"body" doc:"as text; bytes that are not UTF-8 are replaced"`
 }
 
 func httpOps(e Env) []sdk.Operation {
@@ -202,15 +202,15 @@ func request(ctx context.Context, in requestIn) (responseOut, error) {
 }
 
 type downloadIn struct {
-	URL      string                `sidereal:"url,required"`
-	Dest     sdk.Path              `sidereal:"dest,required" doc:"the file on the host; its directory must exist"`
-	SHA256   string                `sidereal:"sha256" doc:"its checksum, required unless insecure"`
-	Insecure bool                  `sidereal:"insecure" doc:"accept any content; a file that is there already is kept"`
-	Via      string                `sidereal:"via,enum=controller|target,default=controller" doc:"who downloads it; target needs curl or wget there, and curl if insecure over HTTPS"`
-	Headers  map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization; controller only"`
-	Mode     string                `sidereal:"mode" doc:"octal, such as \"0755\" (default: as it is; 0644 for a new file)"`
-	Owner    string                `sidereal:"owner"`
-	Group    string                `sidereal:"group"`
+	URL      string                `sidera:"url,required"`
+	Dest     sdk.Path              `sidera:"dest,required" doc:"the file on the host; its directory must exist"`
+	SHA256   string                `sidera:"sha256" doc:"its checksum, required unless insecure"`
+	Insecure bool                  `sidera:"insecure" doc:"accept any content; a file that is there already is kept"`
+	Via      string                `sidera:"via,enum=controller|target,default=controller" doc:"who downloads it; target needs curl or wget there, and curl if insecure over HTTPS"`
+	Headers  map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization; controller only"`
+	Mode     string                `sidera:"mode" doc:"octal, such as \"0755\" (default: as it is; 0644 for a new file)"`
+	Owner    string                `sidera:"owner"`
+	Group    string                `sidera:"group"`
 }
 
 var sumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -279,7 +279,7 @@ func pass(ctx sdk.Ctx, h sdk.Host, in downloadIn, want string, a attributes, out
 	if resp.StatusCode != http.StatusOK {
 		return sdk.Errorf("http_status", "GET %s: %s", in.URL, resp.Status)
 	}
-	f, err := os.CreateTemp("", "sidereal-download-*")
+	f, err := os.CreateTemp("", "sidera-download-*")
 	if err != nil {
 		return sdk.Errorf("local_file", "%v", err)
 	}

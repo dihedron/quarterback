@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/redact"
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/redact"
+	"github.com/dihedron/sidera/internal/secret"
 	"golang.org/x/crypto/ssh"
 )
 

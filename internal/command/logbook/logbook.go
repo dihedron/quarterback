@@ -1,4 +1,4 @@
-// Package logbook is the logbook object of the command line: sidereal
+// Package logbook is the logbook object of the command line: sidera
 // logbook list | show | diff, over the run records of spec §11.
 package logbook
 
@@ -11,9 +11,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/exitcode"
-	rec "github.com/dihedron/sidereal/internal/logbook"
-	"github.com/dihedron/sidereal/internal/output"
+	"github.com/dihedron/sidera/internal/exitcode"
+	rec "github.com/dihedron/sidera/internal/logbook"
+	"github.com/dihedron/sidera/internal/output"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -28,7 +28,7 @@ type Logbook struct {
 
 // Dir is the option every verb shares.
 type Dir struct {
-	Dir string `long:"dir" description:"Directory of the run records" default:".sidereal/runs"`
+	Dir string `long:"dir" description:"Directory of the run records" default:".sidera/runs"`
 }
 
 // List lists the records.

@@ -1,5 +1,5 @@
 // Package course is the course object of the command line (spec §13):
-// sidereal course apply | preflight. A course is an entry module and the function it
+// sidera course apply | preflight. A course is an entry module and the function it
 // names (main unless given after a colon).
 package course
 
@@ -17,19 +17,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/logbook"
-	"github.com/dihedron/sidereal/internal/output"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/redact"
-	"github.com/dihedron/sidereal/internal/remote"
-	"github.com/dihedron/sidereal/internal/sched"
-	"github.com/dihedron/sidereal/internal/secret"
-	"github.com/dihedron/sidereal/pkg/metadata"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/logbook"
+	"github.com/dihedron/sidera/internal/output"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/redact"
+	"github.com/dihedron/sidera/internal/remote"
+	"github.com/dihedron/sidera/internal/sched"
+	"github.com/dihedron/sidera/internal/secret"
+	"github.com/dihedron/sidera/pkg/metadata"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -72,7 +72,7 @@ func identifier(s string) bool {
 
 // Sources are the options that build the fleet.
 type Sources struct {
-	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidereal.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
+	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidera.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
 	Limit    string   `long:"limit" description:"Selection that narrows every selection the course makes" value-name:"EXPR"`
 	MaxSteps uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
 }
@@ -99,12 +99,12 @@ type Apply struct {
 	Target
 	Sources
 	Params    []string `short:"p" long:"param" description:"Parameter of the course; repeatable" value-name:"NAME=VALUE"`
-	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidereal.yaml, or 50)"`
-	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidereal.yaml, or 4h)"`
-	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: sidereal.yaml, or 10m)"`
+	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidera.yaml, or 50)"`
+	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidera.yaml, or 4h)"`
+	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: sidera.yaml, or 10m)"`
 	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
-	Dir       string   `long:"dir" description:"Directory of the logbook" default:".sidereal/runs"`
+	Dir       string   `long:"dir" description:"Directory of the logbook" default:".sidera/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 }
 

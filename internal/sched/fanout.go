@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/fleet"
+	"github.com/dihedron/sidera/internal/fleet"
 )
 
 // Threshold is a failure allowance (max_fail): a number of failures, or a

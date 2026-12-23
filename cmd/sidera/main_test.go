@@ -32,7 +32,7 @@ func TestRun(t *testing.T) {
 		{[]string{"course", "preflight", "/nonexistent/site.star"}, 3},
 		{[]string{"fleet", "show", "-f", "/nonexistent/fleet.star"}, 3},
 	} {
-		os.Args = append([]string{"sidereal"}, c.args...)
+		os.Args = append([]string{"sidera"}, c.args...)
 		os.Stdout, os.Stderr = null, null
 		got := run()
 		os.Stdout, os.Stderr = stdout, stderr

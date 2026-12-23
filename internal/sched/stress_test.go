@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/fleet"
+	"github.com/dihedron/sidera/internal/fleet"
 )
 
 // node is one step of a generated program.

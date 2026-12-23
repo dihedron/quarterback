@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // maxContent caps the content the file operations hold in memory.
@@ -164,8 +164,8 @@ func checksum(b []byte) string {
 }
 
 type fileOut struct {
-	Path   string `sidereal:"path"`
-	SHA256 string `sidereal:"sha256" doc:"of the content"`
+	Path   string `sidera:"path"`
+	SHA256 string `sidera:"sha256" doc:"of the content"`
 }
 
 // write plans and makes the replacement of a file by data. old is its content
@@ -216,103 +216,103 @@ func content(ctx sdk.Ctx, h sdk.Host, p sdk.Path, s state) ([]byte, error) {
 }
 
 type contentIn struct {
-	Path     sdk.Path   `sidereal:"path,required" doc:"the file; its directory must exist"`
-	Data     *string    `sidereal:"data" doc:"its content, as text"`
-	Secret   sdk.Secret `sidereal:"secret_data" doc:"its content, as a secret: it is not shown in the diff"`
-	Mode     string     `sidereal:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner    string     `sidereal:"owner"`
-	Group    string     `sidereal:"group"`
-	IfSHA256 string     `sidereal:"if_sha256" doc:"replace it only if its content has this checksum"`
+	Path     sdk.Path   `sidera:"path,required" doc:"the file; its directory must exist"`
+	Data     *string    `sidera:"data" doc:"its content, as text"`
+	Secret   sdk.Secret `sidera:"secret_data" doc:"its content, as a secret: it is not shown in the diff"`
+	Mode     string     `sidera:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
+	Owner    string     `sidera:"owner"`
+	Group    string     `sidera:"group"`
+	IfSHA256 string     `sidera:"if_sha256" doc:"replace it only if its content has this checksum"`
 }
 
 type copyIn struct {
-	Src   string   `sidereal:"src,required" doc:"a file of the project"`
-	Dest  sdk.Path `sidereal:"dest,required" doc:"the file on the host; its directory must exist"`
-	Mode  string   `sidereal:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner string   `sidereal:"owner"`
-	Group string   `sidereal:"group"`
+	Src   string   `sidera:"src,required" doc:"a file of the project"`
+	Dest  sdk.Path `sidera:"dest,required" doc:"the file on the host; its directory must exist"`
+	Mode  string   `sidera:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
+	Owner string   `sidera:"owner"`
+	Group string   `sidera:"group"`
 }
 
 type directoryIn struct {
-	Path    sdk.Path `sidereal:"path,required"`
-	Mode    string   `sidereal:"mode" doc:"octal (default: as it is; 0755 for a new directory)"`
-	Owner   string   `sidereal:"owner"`
-	Group   string   `sidereal:"group"`
-	Parents bool     `sidereal:"parents" doc:"make the directories above it too"`
+	Path    sdk.Path `sidera:"path,required"`
+	Mode    string   `sidera:"mode" doc:"octal (default: as it is; 0755 for a new directory)"`
+	Owner   string   `sidera:"owner"`
+	Group   string   `sidera:"group"`
+	Parents bool     `sidera:"parents" doc:"make the directories above it too"`
 }
 
 type attrsIn struct {
-	Path  sdk.Path `sidereal:"path,required"`
-	Mode  string   `sidereal:"mode" doc:"octal, such as \"0600\""`
-	Owner string   `sidereal:"owner"`
-	Group string   `sidereal:"group"`
+	Path  sdk.Path `sidera:"path,required"`
+	Mode  string   `sidera:"mode" doc:"octal, such as \"0600\""`
+	Owner string   `sidera:"owner"`
+	Group string   `sidera:"group"`
 }
 
 type linkIn struct {
-	Path   sdk.Path `sidereal:"path,required" doc:"the symbolic link"`
-	Target string   `sidereal:"target,required" doc:"what it points to"`
-	Force  bool     `sidereal:"force" doc:"replace a file that is in its place"`
+	Path   sdk.Path `sidera:"path,required" doc:"the symbolic link"`
+	Target string   `sidera:"target,required" doc:"what it points to"`
+	Force  bool     `sidera:"force" doc:"replace a file that is in its place"`
 }
 
 type absentIn struct {
-	Path    sdk.Path `sidereal:"path,required"`
-	Recurse bool     `sidereal:"recurse" doc:"remove a directory with everything in it"`
+	Path    sdk.Path `sidera:"path,required"`
+	Recurse bool     `sidera:"recurse" doc:"remove a directory with everything in it"`
 }
 
 type pathOut struct {
-	Path string `sidereal:"path"`
+	Path string `sidera:"path"`
 }
 
 type statIn struct {
-	Path     sdk.Path `sidereal:"path,required"`
-	Checksum bool     `sidereal:"checksum" doc:"compute the SHA-256 of a file"`
+	Path     sdk.Path `sidera:"path,required"`
+	Checksum bool     `sidera:"checksum" doc:"compute the SHA-256 of a file"`
 }
 
 type statOut struct {
-	Exists bool   `sidereal:"exists"`
-	Type   string `sidereal:"type" doc:"file, directory, link, other or absent"`
-	Mode   string `sidereal:"mode" doc:"octal, four digits"`
-	Owner  string `sidereal:"owner"`
-	Group  string `sidereal:"group"`
-	UID    int    `sidereal:"uid"`
-	GID    int    `sidereal:"gid"`
-	Size   int64  `sidereal:"size"`
-	MTime  string `sidereal:"mtime" doc:"RFC 3339, in UTC; empty if the host cannot tell"`
-	Target string `sidereal:"target" doc:"of a symbolic link"`
-	SHA256 string `sidereal:"sha256"`
+	Exists bool   `sidera:"exists"`
+	Type   string `sidera:"type" doc:"file, directory, link, other or absent"`
+	Mode   string `sidera:"mode" doc:"octal, four digits"`
+	Owner  string `sidera:"owner"`
+	Group  string `sidera:"group"`
+	UID    int    `sidera:"uid"`
+	GID    int    `sidera:"gid"`
+	Size   int64  `sidera:"size"`
+	MTime  string `sidera:"mtime" doc:"RFC 3339, in UTC; empty if the host cannot tell"`
+	Target string `sidera:"target" doc:"of a symbolic link"`
+	SHA256 string `sidera:"sha256"`
 }
 
 type readIn struct {
-	Path    sdk.Path `sidereal:"path,required"`
-	MaxSize int      `sidereal:"max_size,default=1048576" doc:"fail if it is larger, in bytes"`
+	Path    sdk.Path `sidera:"path,required"`
+	MaxSize int      `sidera:"max_size,default=1048576" doc:"fail if it is larger, in bytes"`
 }
 
 type readOut struct {
-	Data []byte `sidereal:"data"`
-	Text string `sidereal:"text" doc:"the content as text; bytes that are not UTF-8 are replaced"`
-	Size int    `sidereal:"size"`
+	Data []byte `sidera:"data"`
+	Text string `sidera:"text" doc:"the content as text; bytes that are not UTF-8 are replaced"`
+	Size int    `sidera:"size"`
 }
 
 type fetchIn struct {
-	Path    sdk.Path `sidereal:"path,required"`
-	Dest    string   `sidereal:"dest" doc:"where to write it on the controller (default: under the record of the run)"`
-	MaxSize int      `sidereal:"max_size,default=67108864" doc:"fail if it is larger, in bytes"`
+	Path    sdk.Path `sidera:"path,required"`
+	Dest    string   `sidera:"dest" doc:"where to write it on the controller (default: under the record of the run)"`
+	MaxSize int      `sidera:"max_size,default=67108864" doc:"fail if it is larger, in bytes"`
 }
 
 type findIn struct {
-	Root    sdk.Path `sidereal:"root,required"`
-	Glob    string   `sidereal:"glob" doc:"pattern the names match, such as \"*.log\""`
-	Type    string   `sidereal:"type,enum=any|file|directory|link,default=file"`
-	Days    int      `sidereal:"older_than_days" doc:"last changed at least so many days ago"`
-	MinSize int      `sidereal:"min_size" doc:"at least so many bytes"`
+	Root    sdk.Path `sidera:"root,required"`
+	Glob    string   `sidera:"glob" doc:"pattern the names match, such as \"*.log\""`
+	Type    string   `sidera:"type,enum=any|file|directory|link,default=file"`
+	Days    int      `sidera:"older_than_days" doc:"last changed at least so many days ago"`
+	MinSize int      `sidera:"min_size" doc:"at least so many bytes"`
 }
 
 type findOut struct {
-	Paths []string `sidereal:"paths" doc:"sorted"`
+	Paths []string `sidera:"paths" doc:"sorted"`
 }
 
 type tempdirIn struct {
-	Keep bool `sidereal:"keep" doc:"leave it there when the run ends"`
+	Keep bool `sidera:"keep" doc:"leave it there when the run ends"`
 }
 
 func fileOps(e Env) []sdk.Operation {
@@ -629,11 +629,11 @@ func safeTempDir(dir string) bool {
 }
 
 type unpackIn struct {
-	Src     string   `sidereal:"src" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
-	HostSrc sdk.Path `sidereal:"host_src" doc:"an archive that is on the host already, such as one file.download brought, instead of src; it is kept"`
-	Dest    sdk.Path `sidereal:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
-	Creates sdk.Path `sidereal:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
-	Strip   int      `sidereal:"strip" doc:"leading directories to drop from the names (tar only)"`
+	Src     string   `sidera:"src" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
+	HostSrc sdk.Path `sidera:"host_src" doc:"an archive that is on the host already, such as one file.download brought, instead of src; it is kept"`
+	Dest    sdk.Path `sidera:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
+	Creates sdk.Path `sidera:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
+	Strip   int      `sidera:"strip" doc:"leading directories to drop from the names (tar only)"`
 }
 
 // formats are the endings of archives, and the tools of the host they need.

@@ -1,11 +1,11 @@
-# The lab as a project of sidereal: lab.sh makes the key; the LXD plugin
+# The lab as a project of sidera: lab.sh makes the key; the LXD plugin
 # lists the machines, with the host keys it reads through LXD's agent, so
 # that SSH accepts only those. project must be LAB_PROJECT of lab.env.
 fleet: [plugin:lxd]
 sources:
   lxd:
-    project: sidereal-lab
-    select: user.sidereal-lab
+    project: sidera-lab
+    select: user.sidera-lab
     user: deploy
 ssh:
   identities: [.state/id_ed25519]

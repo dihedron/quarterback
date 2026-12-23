@@ -10,34 +10,34 @@ import (
 	"testing"
 	"time"
 
-	showconfig "github.com/dihedron/sidereal/internal/command/config"
-	"github.com/dihedron/sidereal/internal/command/course"
-	"github.com/dihedron/sidereal/internal/command/fleet"
-	"github.com/dihedron/sidereal/internal/command/operation"
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/pkg/sdk"
+	showconfig "github.com/dihedron/sidera/internal/command/config"
+	"github.com/dihedron/sidera/internal/command/course"
+	"github.com/dihedron/sidera/internal/command/fleet"
+	"github.com/dihedron/sidera/internal/command/operation"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/pkg/sdk"
 	"golang.org/x/crypto/ssh"
 )
 
 type in struct {
-	Text  string     `sidereal:"text,default=hi" doc:"what to\nsay"`
-	Token sdk.Secret `sidereal:"token,required"`
+	Text  string     `sidera:"text,default=hi" doc:"what to\nsay"`
+	Token sdk.Secret `sidera:"token,required"`
 }
 
 type out struct {
-	Text string `sidereal:"text"`
+	Text string `sidera:"text"`
 }
 
 type settings struct {
-	Prefix string     `sidereal:"prefix,required"`
-	Key    sdk.Secret `sidereal:"key"`
+	Prefix string     `sidera:"prefix,required"`
+	Key    sdk.Secret `sidera:"key"`
 }
 
 type source struct {
-	Host    string `sidereal:"host,default=listed"`
-	HostKey string `sidereal:"host_key"`
+	Host    string `sidera:"host,default=listed"`
+	HostKey string `sidera:"host_key"`
 }
 
 // The test binary is the plugin too (see internal/plugin).
@@ -169,8 +169,8 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SR_TEST_KEY", "k3y-value")
-	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "sidereal.yaml:2", "plugins.say.prefix", "no ", "env:SR_TEST_KEY", "sources.say.host", "listed")
-	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "sidereal.yaml:6"`)
+	ok(&showconfig.Show{}, "forks", "default", "op_timeout", "30s", "sidera.yaml:2", "plugins.say.prefix", "no ", "env:SR_TEST_KEY", "sources.say.host", "listed")
+	ok(&showconfig.Show{Output: "json"}, `"name": "plugins.say.key"`, `"origin": "sidera.yaml:6"`)
 	ok(&fleet.Show{}, "listed 127.0.0.1 port 1")
 	run := func(target string, params ...string) *course.Apply {
 		c := &course.Apply{Params: params, Timeout: "1m", OpTimeout: "1m", Dir: "runs", Output: "json"}

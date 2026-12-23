@@ -21,11 +21,11 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	"github.com/dihedron/sidereal/internal/durability"
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/sched"
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/durability"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/sched"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // DefaultEntry is the function a course applys when none is named.

@@ -23,8 +23,8 @@ go.work.sum
 # generated documents and tools
 build/
 
-# run records written by sidereal in a project directory (spec §11)
-.sidereal/
+# run records written by sidera in a project directory (spec §11)
+.sidera/
 
 # state and local settings of the lab of virtual machines
 /test/lab/.state/

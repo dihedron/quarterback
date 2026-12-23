@@ -1,4 +1,4 @@
-// Package config reads sidereal.yaml, the configuration of a project
+// Package config reads sidera.yaml, the configuration of a project
 // (spec §13): fleet sources, limits, the SSH transport and the settings
 // of plugins. It decodes strictly: every value has the type its setting
 // declares, and an unknown name is an error.
@@ -17,13 +17,13 @@ import (
 
 	yaml "go.yaml.in/yaml/v3"
 
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/secret"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/secret"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // File is the name of the configuration file, in the project root.
-const File = "sidereal.yaml"
+const File = "sidera.yaml"
 
 // DefaultFleet is the fleet read when none is named.
 const DefaultFleet = "fleet.star"

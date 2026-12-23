@@ -1,5 +1,5 @@
 // Package operation is the operation object of the command line (spec §9,
-// §13): sidereal operation list | show, the reference that plugin
+// §13): sidera operation list | show, the reference that plugin
 // manifests carry.
 package operation
 
@@ -11,10 +11,10 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -73,7 +73,7 @@ func (c *Show) Execute([]string) error {
 	defer s.Close()
 	o := s.Operation(c.Args.Name)
 	if o == nil {
-		return exitcode.With(exitcode.Failed, fmt.Errorf("no operation %q: see \"sidereal operation list\"", c.Args.Name))
+		return exitcode.With(exitcode.Failed, fmt.Errorf("no operation %q: see \"sidera operation list\"", c.Args.Name))
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s, plugin %s)\n", o.Name(), kind(o), o.Plugin)

@@ -1,5 +1,5 @@
 // Package fleet is the fleet object of the command line:
-// sidereal fleet show [HOST], with the merged variables of each host
+// sidera fleet show [HOST], with the merged variables of each host
 // and the origin of each (spec §5).
 package fleet
 
@@ -14,13 +14,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/exitcode"
-	inv "github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/lang"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/redact"
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/exitcode"
+	inv "github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/lang"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/redact"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // Stdout is where the commands print; tests replace it.
@@ -33,7 +33,7 @@ type Fleet struct {
 
 // Show prints the fleet, or one host.
 type Show struct {
-	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidereal.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
+	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidera.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
 	Limit    string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
 	MaxSteps uint64   `long:"max-steps" description:"Step budget of each fleet file" default:"10000000"`
 	Output   string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`

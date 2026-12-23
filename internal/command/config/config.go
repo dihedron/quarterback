@@ -1,5 +1,5 @@
 // Package config is the config object of the command line (spec §13):
-// sidereal config show, the settings in force and where each comes from.
+// sidera config show, the settings in force and where each comes from.
 package config
 
 import (
@@ -10,9 +10,9 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"github.com/dihedron/sidereal/internal/config"
-	"github.com/dihedron/sidereal/internal/exitcode"
-	"github.com/dihedron/sidereal/internal/plugin"
+	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/plugin"
 )
 
 // Stdout is where the commands print; tests replace it.

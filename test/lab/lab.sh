@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The sidereal lab: LXD virtual machines, one of each family, that courses and
-# tests act on over SSH. See .specs/sidereal-lab.md and "lab.sh help". The
+# The sidera lab: LXD virtual machines, one of each family, that courses and
+# tests act on over SSH. See .specs/sidera-lab.md and "lab.sh help". The
 # courses lab.star, baseline.star, reset.star and down.star make and remove the
 # lab with the LXD plugin; this script checks the host and calls them.
 # Borrowed from the labs of ligo, veho and lxd-spiffe: the settings, the output
@@ -10,7 +10,7 @@ set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$LAB_DIR/../.." && pwd)"
-TAG=user.sidereal-lab
+TAG=user.sidera-lab
 
 usage() {
 	cat <<USAGE
@@ -18,12 +18,12 @@ usage: lab.sh <command> [options]
 
   preflight          check that this machine can run the lab
   up                 build the lab, or complete a partial one, prepare the
-                     machines with sidereal itself (prepare.star) and save
+                     machines with sidera itself (prepare.star) and save
                      the baseline
   down               destroy the lab, after confirmation
   status             show the machines
   test [-run REGEX]  reset, then run the engine's tests against the machines
-  course ARGS        sidereal course ARGS in this directory
+  course ARGS        sidera course ARGS in this directory
   reset [NAME...]    return the machines, or some, to the baseline: those with
                      a snapshot in machines.star from it, the others made again
   stop / start       stop the machines cleanly / start them as they were
@@ -89,7 +89,7 @@ preflight() {
 	local tool kind name what mem disk dir
 	[[ "$(uname -sm)" == "Linux x86_64" ]] && ok "Linux on x86-64" || fail "the lab needs Linux on x86-64, not $(uname -sm)"
 	[[ -r /dev/kvm && -w /dev/kvm ]] && ok "/dev/kvm usable" || fail "/dev/kvm missing or not usable: enable virtualization, and join the kvm group"
-	for tool in jq go ssh-keygen sidereal; do
+	for tool in jq go ssh-keygen sidera; do
 		command -v "$tool" >/dev/null && ok "$tool" || fail "$tool not found: install it"
 	done
 	if ! lxc query /1.0 >/dev/null 2>&1; then
@@ -127,12 +127,12 @@ project $LAB_PROJECT"
 		for name in $LAB_DATA_DISKS; do name="${name#*=}" what=$((what + ${name%GiB})); done
 		((disk >= what)) && ok "disk: $what GiB needed, $disk GiB free under $dir" || fail "disk: $what GiB needed, $disk GiB free under $dir: set LAB_STORAGE_SOURCE"
 	fi
-	if command -v sidereal >/dev/null; then
-		what="$(sidereal version | awk 'NF { print $2; exit }')"
-		[[ "$(printf '%s\nv0.2.0\n' "$what" | sort -V | head -1)" == v0.2.0 ]] && ok "sidereal $what" || fail "sidereal $what: the lab needs v0.2.0 or later"
-		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidereal plugin list 2>/dev/null) &&
-			ok "the LXD plugin of sidereal.lock" ||
-			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidereal plugin list here"
+	if command -v sidera >/dev/null; then
+		what="$(sidera version | awk 'NF { print $2; exit }')"
+		[[ "$(printf '%s\nv0.2.0\n' "$what" | sort -V | head -1)" == v0.2.0 ]] && ok "sidera $what" || fail "sidera $what: the lab needs v0.2.0 or later"
+		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidera plugin list 2>/dev/null) &&
+			ok "the LXD plugin of sidera.lock" ||
+			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidera plugin list here"
 	fi
 	((CHECK_FAILS == 0)) || die "preflight: $CHECK_FAILS check(s) failed"
 }
@@ -144,12 +144,12 @@ stop_all() {
 	done
 }
 
-# lab_course COURSE [ARGS]: one of the lab's courses, by the sidereal on the PATH
+# lab_course COURSE [ARGS]: one of the lab's courses, by the sidera on the PATH
 # (a release, not the code under test), with the settings of lab.env.
 lab_course() {
 	local course="$1"
 	shift
-	(cd "$LAB_DIR" && sidereal course apply -o human "$course" -p project="$LAB_PROJECT" -p network="$LAB_NETWORK" \
+	(cd "$LAB_DIR" && sidera course apply -o human "$course" -p project="$LAB_PROJECT" -p network="$LAB_NETWORK" \
 		-p subnet="${LAB_SUBNET%.*}" -p pool="$LAB_STORAGE_POOL" -p pool_driver="$LAB_STORAGE_DRIVER" -p storage="$LAB_STORAGE_SOURCE" \
 		-p cpus="$LAB_CPUS" -p memory="$LAB_MEMORY" -p disk="$LAB_DISK" "$@")
 }
@@ -157,8 +157,8 @@ lab_course() {
 require_lab() { [[ -f "$LAB_STATE_DIR/id_ed25519" ]] && lxc project show "$LAB_PROJECT" >/dev/null 2>&1 || die "the lab is not built: run lab.sh up"; }
 
 course() {
-	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/sidereal" ./cmd/sidereal)
-	(cd "$LAB_DIR" && "$LAB_STATE_DIR/sidereal" course "$@")
+	(cd "$REPO_DIR" && go build -o "$LAB_STATE_DIR/sidera" ./cmd/sidera)
+	(cd "$LAB_DIR" && "$LAB_STATE_DIR/sidera" course "$@")
 }
 
 # --- Commands -----------------------------------------------------------------
@@ -166,7 +166,7 @@ course() {
 cmd_up() {
 	preflight
 	mkdir -p "$LAB_STATE_DIR" && chmod 700 "$LAB_STATE_DIR"
-	[[ -f "$LAB_STATE_DIR/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C sidereal-lab -f "$LAB_STATE_DIR/id_ed25519"
+	[[ -f "$LAB_STATE_DIR/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C sidera-lab -f "$LAB_STATE_DIR/id_ed25519"
 	section "Machines"
 	lab_course lab.star
 	section "Preparation"
@@ -188,13 +188,13 @@ cmd_reset() {
 cmd_test() {
 	cmd_reset
 	cd "$REPO_DIR"
-	SIDEREAL_LAB="$LAB_STATE_DIR" go test -count=1 -tags lab -v -timeout 60m ./internal/lab -run "${2:-TestMachines}"
+	SIDERA_LAB="$LAB_STATE_DIR" go test -count=1 -tags lab -v -timeout 60m ./internal/lab -run "${2:-TestMachines}"
 }
 
 cmd_down() {
 	if [[ "$LAB_ASSUME_YES" != yes ]]; then
 		local answer
-		read -r -p "Destroy the sidereal lab (machines, network, project, pool, state)? [y/N] " answer
+		read -r -p "Destroy the sidera lab (machines, network, project, pool, state)? [y/N] " answer
 		[[ "$answer" == [yY]* ]] || die "cancelled"
 	fi
 	lab_course down.star -p destroy="$LAB_PROJECT"

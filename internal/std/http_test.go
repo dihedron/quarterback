@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 func TestCheckRedirect(t *testing.T) {

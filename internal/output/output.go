@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidera/internal/event"
 )
 
 // Kinds are the renderers New knows.

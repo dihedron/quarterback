@@ -11,11 +11,11 @@ import (
 )
 
 // The completion scripts, ported from raphael: static, built from the option
-// parser, so pressing TAB never runs sidereal. Each script finds the
+// parser, so pressing TAB never runs sidera. Each script finds the
 // command path among the words typed (course apply and course simulate differ),
 // skipping options and their values.
 
-const program = "sidereal"
+const program = "sidera"
 
 // stdout is where commands print; tests replace it.
 var stdout io.Writer = os.Stdout

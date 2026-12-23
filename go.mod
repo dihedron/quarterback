@@ -1,4 +1,4 @@
-module github.com/dihedron/sidereal
+module github.com/dihedron/sidera
 
 go 1.27.5
 

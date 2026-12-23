@@ -8,7 +8,7 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/dihedron/sidereal/internal/secret"
+	"github.com/dihedron/sidera/internal/secret"
 )
 
 // A secret template is rendered when it is revealed: each secret and the

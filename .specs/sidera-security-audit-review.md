@@ -1,6 +1,6 @@
-# Sidereal — review of the security audit
+# Sidera — review of the security audit
 
-- **Reviews:** [`sidereal-security-audit.md`](sidereal-security-audit.md), 20 findings on commit `e911859`
+- **Reviews:** [`sidera-security-audit.md`](sidera-security-audit.md), 20 findings on commit `e911859`
 - **Date:** 2026-12-20
 - **Status:** The original assessment below describes `e911859`. The branch through `14dadcf` contains the first round of changes. The follow-up below covers findings 1, 2, 5 and 17.
 
@@ -13,7 +13,7 @@
 | 5 | `c62a745` | `internal/command/play/play.go` defers snapshots until run exit, including handled failures. `TestLateSnapshot` registers a value during play execution and checks both files. See §12 and B-1 for resume semantics. |
 | 17 | `c0d2023` | `sr_fetch` restricts redirects of HTTPS to HTTPS, which only curl can do. wget is accepted for HTTP, and for HTTPS if the play gives a checksum. `TestLibraryEveryShell` checks curl arguments and refusal without curl. |
 
-**Operating limits.** Use the directory owner's identity for shared trees. Root extraction requires trusted archive contents and a trusted destination tree, including existing descendants. The checks cover the destination path and cannot make every filesystem operation atomic. See the [§10 threat model](sidereal-core-engine.md#10-remote-execution). Free space can change after the upload check. Abrupt loss of the controller or target can prevent cleanup or snapshot creation. Mark sensitive inputs at source because later registration cannot change earlier events.
+**Operating limits.** Use the directory owner's identity for shared trees. Root extraction requires trusted archive contents and a trusted destination tree, including existing descendants. The checks cover the destination path and cannot make every filesystem operation atomic. See the [§10 threat model](sidera-core-engine.md#10-remote-execution). Free space can change after the upload check. Abrupt loss of the controller or target can prevent cleanup or snapshot creation. Mark sensitive inputs at source because later registration cannot change earlier events.
 
 **Verification.** The uncached race suite and Docker integration lab passed on the follow-up tree. The lab covered Debian, AlmaLinux and Alpine. The LXD VM suite and both CIS showcases ran after the corrections to 2 and 16. `file.link` and `file.absent` came after the showcases; both labs ran again with them. The shell tests check redirect policy with command doubles.
 
@@ -165,7 +165,7 @@ Agreed. They come with the fixes of 1, 2 and 3, written first.
 - **9, `file.tempdir`.** The test on the path is weak, but the `rm -rf` runs on the host that gave the answer, with the rights it already had. Root on a host can delete its own files without us; nothing reaches the controller or another host. Apply the stricter check anyway, since it is one line.
 - **12, `lease_release.sh`.** The central claim is wrong. The numeric test is the condition of an `if`, where `set -e` does not apply: with `abc` in the place of the number, dash, bash and BusyBox print a message and go on (tried). The lease is then left to expire. Only root or the login user can change the file, because `lease_take.sh` refuses a directory of anybody else. Reading the number as `lease_take.sh` does is tidier, nothing more.
 - **14, completion.** File names with spaces are split in bash: reproduced. The second claim is wrong for bash and zsh: `$w` is inside double quotes in what we generate, so `*` is literal. It is true for fish, with no effect beyond odd suggestions.
-- **15, `cmd/sidereal/init.go`.** The message "successfully loaded" after an error, and the messages before the logger is set up, are real. The files do get the mode the umask gives, and 0600 is better. A heap profile holds sizes and call stacks, not the content of memory, so the reason given is wrong.
+- **15, `cmd/sidera/init.go`.** The message "successfully loaded" after an error, and the messages before the logger is set up, are real. The files do get the mode the umask gives, and 0600 is better. A heap profile holds sizes and call stacks, not the content of memory, so the reason given is wrong.
 - **18, `setup_bootloader.sh`.** `sed` fails with `console=/dev/ttyS0`. The play only passes `audit=1` and `audit_backlog_limit=8192`. Worth fixing because showcases get copied.
 - **20, `awk -v`.** Escapes are expanded, as said. In `service.sh` this is used for OpenRC only, so names of systemd units never get there. `godotenv` is part of a start-up file shared with other projects: dropping it is a question for all of them, not a fix.
 

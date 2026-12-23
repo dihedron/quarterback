@@ -12,7 +12,7 @@ MODULES_L2 = ["squashfs", "udf", "firewire-core"]
 
 BANNER = "Authorized users only. All activity may be monitored and reported.\n"
 
-TMP_MOUNT = """# CIS Rocky Linux 9: /tmp on its own file system. Managed by sidereal.
+TMP_MOUNT = """# CIS Rocky Linux 9: /tmp on its own file system. Managed by sidera.
 [Unit]
 Description=Temporary Directory /tmp
 ConditionPathIsSymbolicLink=!/tmp

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/durability"
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
+	"github.com/dihedron/sidera/internal/durability"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
 )
 
 func TestSerialBatches(t *testing.T) {

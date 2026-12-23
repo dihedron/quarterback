@@ -11,10 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/fleet"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
-	"github.com/dihedron/sidereal/pkg/sdk/sdktest"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/fleet"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/sdk/sdktest"
 )
 
 // canned answers scriptlets by name with records: what they do to a system is

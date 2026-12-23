@@ -19,11 +19,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dihedron/sidereal/internal/event"
+	"github.com/dihedron/sidera/internal/event"
 )
 
 // DefaultRoot is where run records go, relative to the project directory.
-const DefaultRoot = ".sidereal/runs"
+const DefaultRoot = ".sidera/runs"
 
 const (
 	eventsFile  = "events.jsonl"

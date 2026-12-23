@@ -13,9 +13,9 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	"github.com/dihedron/sidereal/internal/event"
-	"github.com/dihedron/sidereal/internal/sched"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/sched"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // resultType is the type name of an operation's Result (spec §4).

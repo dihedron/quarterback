@@ -1,6 +1,6 @@
 """The machines of the lab, as lab.env has them: the same names, and host
 parts of the addresses. The fleet comes from the LXD plugin, which reads
-the user.sidereal.* keys instance() sets (sidereal.yaml)."""
+the user.sidera.* keys instance() sets (sidera.yaml)."""
 
 # packages: what cloud-init installs; mirror: Arch's own, as the one of the
 # image was out of reach (2026-12-19); become and groups: of the host in the
@@ -15,15 +15,15 @@ MACHINES = [
     {"name": "rocky", "image": "images:rockylinux/9/cloud", "host": 16, "snapshot": True, "data_disk": "6GiB", "groups": "systemd,selinux"},
 ]
 
-OWNER = "user.sidereal-lab"
+OWNER = "user.sidera-lab"
 
 def lab_params(**more):
     """The parameters of the lab's courses: lab.sh passes those of lab.env."""
     return params(
-        project = param.string(default = "sidereal-lab"),
+        project = param.string(default = "sidera-lab"),
         network = param.string(default = "sr-lab"),
         subnet = param.string(default = "10.247.0"),  # the first three parts of a /24
-        pool = param.string(default = "sidereal-lab"),
+        pool = param.string(default = "sidera-lab"),
         pool_driver = param.string(default = "dir"),
         storage = param.string(default = ""),  # the pool's directory; empty: where LXD keeps its own
         cpus = param.string(default = "2"),
@@ -55,7 +55,7 @@ def instance(p, m, user_data):
         "limits.memory": p.memory,
         "security.secureboot": "false",
         "cloud-init.user-data": user_data,
-        "user.sidereal.become": m.get("become", "sudo"),
-        "user.sidereal.groups": m.get("groups", "systemd"),
+        "user.sidera.become": m.get("become", "sudo"),
+        "user.sidera.groups": m.get("groups", "systemd"),
     }
     return config, devices

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/dihedron/sidereal/internal/command"
-	"github.com/dihedron/sidereal/internal/exitcode"
+	"github.com/dihedron/sidera/internal/command"
+	"github.com/dihedron/sidera/internal/exitcode"
 	"github.com/jessevdk/go-flags"
 )
 
@@ -34,7 +34,7 @@ func run() int {
 		return exitcode.Usage
 	}
 	if msg := exitcode.Message(err); msg != "" {
-		_, _ = fmt.Fprintln(os.Stderr, "sidereal:", msg)
+		_, _ = fmt.Fprintln(os.Stderr, "sidera:", msg)
 	}
 	return exitcode.Of(err)
 }

@@ -13,8 +13,8 @@ import (
 	"go.starlark.net/starlark"
 	yaml "go.yaml.in/yaml/v3"
 
-	"github.com/dihedron/sidereal/internal/secret"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	"github.com/dihedron/sidera/internal/secret"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 // MaxSettingsSize caps a settings file.

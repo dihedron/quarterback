@@ -1,6 +1,6 @@
 """Builds the lab of virtual machines, or completes a partial one, and starts
-it: the LXD objects and the machines with cloud-init (.specs/sidereal-lab.md).
-The fleet, host keys included, comes from the LXD plugin (sidereal.yaml)."""
+it: the LXD objects and the machines with cloud-init (.specs/sidera-lab.md).
+The fleet, host keys included, comes from the LXD plugin (sidera.yaml)."""
 
 load("@op//local", "local")
 load("@op//lxd", "lxd")
@@ -16,7 +16,7 @@ def main(ctx):
         "ipv4.address": p.subnet + ".1/24",
         "ipv4.nat": "true",
         "ipv6.address": "none",
-        "dns.domain": "sidereal.lab",
+        "dns.domain": "sidera.lab",
     })
     lxd.project(lx, name = p.project, features = {"images": False, "profiles": True})
 

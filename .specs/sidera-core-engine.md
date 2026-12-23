@@ -1,10 +1,10 @@
-# Sidereal — Core Engine Specification (Draft)
+# Sidera — Core Engine Specification (Draft)
 
 Oct 24, 2026 · @Andrea Funtò
 
 ## 1. Purpose and principles
 
-Sidereal is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
+Sidera is an agentless configuration and orchestration engine: administrators write programs in a deterministic, always-terminating Starlark dialect; the engine runs them on a controller and acts on targets through plugins over SSH (POSIX `sh`) or remote APIs. Everything that Ansible hides in YAML — loops, variable scoping, host fan-out, handlers — is an ordinary, visible construct in the program.
 
 ### Goals
 
@@ -34,7 +34,7 @@ Sidereal is an agentless configuration and orchestration engine: administrators 
 
 ## 2. Architecture
 
-A single Go binary (`sidereal`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
+A single Go binary (`sidera`) is the controller. It evaluates the program, owns every SSH connection, launches plugins as child processes, and emits events. Plugins never open SSH connections themselves: they ask the engine to execute scriptlets on their behalf through a callback channel. This keeps credentials, connection pooling, privilege escalation and logging in one place.
 
 | Component | Responsibility |
 | --- | --- |
@@ -52,7 +52,7 @@ A single Go binary (`sidereal`) is the controller. It evaluates the program, own
 
 ```mermaid
 flowchart LR
-  subgraph C["sidereal controller (one Go binary)"]
+  subgraph C["sidera controller (one Go binary)"]
     INV["Fleet<br/>frozen hosts, groups, vars"] --> RT["Starlark runtime<br/>program, load(), step budget"]
     RT --> SCH["Scheduler<br/>parallel, serial, spawn, join"]
     SCH --> REG["Operation registry<br/>typed schema checks"]
@@ -81,7 +81,7 @@ The engine is *eager and imperative*: there is no separate planning pass that bu
 
 ## 3. The scripting language
 
-Sidereal programs are standard Starlark (via `go.starlark.net`) with a Sidereal-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
+Sidera programs are standard Starlark (via `go.starlark.net`) with a Sidera-provided set of builtins. There is **no grammar fork**: no new keywords, no new block syntax. Concurrency and control constructs are higher-order builtins that take nested `def` functions. This keeps every existing Starlark tool — formatter (`buildifier`), linters, LSP servers, syntax highlighters — usable as is.
 
 ### Why no new keywords
 
@@ -114,13 +114,13 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 | Form | Resolves to |
 | --- | --- |
-| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `sidereal.lock`) |
+| `load("//lib/web.star", "deploy_web")` | A file relative to the project root (the directory holding `sidera.lock`) |
 | `load("@std//net.star", "cidr")` | The standard library embedded in the binary |
 | `load("@op//pkg", "pkg")` | The operation namespace `pkg` exported by a plugin |
 
-Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `sidereal module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `sidereal module vendor` copies the pinned modules into the project for offline or air-gapped runs.
+Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `sidera module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `sidera module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
-Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (a fleet can loop over a range of hosts); `while` is not, anywhere. Without a `sidereal.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
+Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (a fleet can loop over a range of hosts); `while` is not, anywhere. Without a `sidera.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters
 
@@ -151,7 +151,7 @@ def main(ctx):
 
 ## 4. Types and values
 
-Starlark is dynamically typed; Sidereal adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
+Starlark is dynamically typed; Sidera adds a small set of engine types and checks schemas at every operation boundary. Inside a function, values behave like ordinary Starlark values.
 
 ### Engine types
 
@@ -206,7 +206,7 @@ The fleet is an immutable value built before `main` runs and passed in as `ctx.f
 
 ### Sources
 
-A fleet is assembled from one or more sources listed on the command line or in `sidereal.yaml`, merged in order:
+A fleet is assembled from one or more sources listed on the command line or in `sidera.yaml`, merged in order:
 
 | Source | Format | Notes |
 | --- | --- | --- |
@@ -217,7 +217,7 @@ A fleet is assembled from one or more sources listed on the command line or in `
 Example static fleet:
 
 ```python
-defaults = struct(user = "sidereal", become = "sudo")
+defaults = struct(user = "sidera", become = "sudo")
 
 group("web", vars = {"env": "prod", "http_port": 80})
 group("db",  vars = {"env": "prod"})
@@ -234,7 +234,7 @@ A host's `vars` are computed once, at fleet build time:
 1. Group vars, for each group the host belongs to.
 2. Host vars, which may override any group var.
 
-If two groups of the same host define the same key with different values, fleet build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of fleet vars. Values that vary per run belong in `PARAMS`, not in the fleet. `sidereal fleet show web-01` prints the resulting vars with the origin of each key.
+If two groups of the same host define the same key with different values, fleet build **fails** and names both groups, unless the host sets that key itself, which settles it. Every conflict is reported, not only the first. The settings that say how to reach a host merge by the same rule: `jump`, `password` and `become_password` are arguments of `host()` and `group()`. There is no precedence ladder, no `group_vars/all`, no command-line override of fleet vars. Values that vary per run belong in `PARAMS`, not in the fleet. `sidera fleet show web-01` prints the resulting vars with the origin of each key.
 
 ### Selection
 
@@ -272,7 +272,7 @@ ipv4 = lxd.instance(lx, name = "web-03", type = "virtual-machine").out.ipv4    #
 new = host("web-03", address = ipv4, user = "debian", host_key = key)
 ```
 
-`host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the fleet as well as at runtime, never of `group()`: a key belongs to one host. `sidereal fleet show` prints the SHA256 fingerprints.
+`host_key` is a string of one or more public keys in the format of `authorized_keys` and `.pub` files, one per line; comments and empty lines are ignored. It is checked when `host()` is called: a line that is not a key fails the call, naming the host. When it is given, the host's key must be one of them, and `known_hosts` is not read for that host nor written. `host_key` is an argument of `host()` only, in the fleet as well as at runtime, never of `group()`: a key belongs to one host. `sidera fleet show` prints the SHA256 fingerprints.
 
 `jump` of a runtime `host()` names a host of the fleet, or is a `Host` value, such as another host made at runtime: a lab VM made by the course, then the containers inside it, reached through it.
 
@@ -362,7 +362,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 
 **Preflight.** An operation that needs something of the host (root, a tool, a group, a directory) checks it before the first change. If it is missing, the operation fails with `permission`, `missing_tool` or `precondition`, names what is missing and what provides it, and leaves the host as it was: on BusyBox, "changing the shell of user bea needs usermod, which is not installed: Alpine has it in the package shadow". In check mode the same finding is a warning, because an earlier step of the program may be what provides it.
 
-An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidereal operation show file.content` prints the arguments of one. What holds for all of them:
+An operation belongs here if it works on any POSIX target, a typical server needs it, and its interface depends on no distribution; the others are first-party plugins (section 9). `sidera operation show file.content` prints the arguments of one. What holds for all of them:
 
 - **Paths.** A path on a host is absolute; a path on the controller starts at the project root. Writing through a symbolic link is refused with `kind = "precondition"`: the program names the file itself. So is a write by root where another account could interfere, such as `/home/bea`: there, use `_become = "bea"`.
 - **Scripts.** `cmd.sh`, `cmd.query` and `cmd.ensure` take a script as text, or with `src` as a file of the project, which is streamed and never copied to the disk of the host. A script of more than one line, or with a backslash, belongs in a file: it gets syntax highlighting and `shellcheck`, and no second level of escapes. Its name starts with the one of the program that uses it: `cis/setup_apparmor.sh` for `cis/setup.star`. A file for `cmd.ensure` defines two functions, `check` and `apply`, and whatever they share; both get the same arguments, and the same environment (`env`, and `secret_env` for secrets, as in `cmd.sh`). The engine calls `check`, then `apply` if it fails, then `check` again; a file without both is refused with `invalid_argument` before anything runs. Values reach a script as arguments or environment variables only: a script is not a template. Events and errors name the file, and `course preflight` reports a file that is not there.
@@ -471,9 +471,9 @@ def main(ctx):
     serial(changed, lambda h: service.restart(h, name = "app"), batch = "50%")
 ```
 
-### Ansible concepts and their Sidereal equivalent
+### Ansible concepts and their Sidera equivalent
 
-| Ansible | Sidereal | What becomes explicit |
+| Ansible | Sidera | What becomes explicit |
 | --- | --- | --- |
 | `hosts:` on a course | `parallel(inv.select(...), body)` | Which hosts, how many at once, failure tolerance |
 | `register:` | Assignment: `r = op(...)` | The variable's scope is the Starlark scope |
@@ -485,8 +485,8 @@ def main(ctx):
 | `delegate_to` | Call the operation with a different `Host` | Which host acts |
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
-| Variable precedence (22 levels) | Fleet merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidereal fleet show` |
-| Tags | Several entry points: `sidereal course apply site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Variable precedence (22 levels) | Fleet merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidera fleet show` |
+| Tags | Several entry points: `sidera course apply site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -509,9 +509,9 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Handshake and discovery
 
-- Handshake: `go-plugin` magic cookie `SIDEREAL_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
-- Location: `$XDG_DATA_HOME/sidereal/plugins/<name>/<version>/<os>_<arch>/`.
-- `sidereal.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `sidereal plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `sidereal plugin lock` pins installed plugins for this controller’s platform.
+- Handshake: `go-plugin` magic cookie `SIDERA_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
+- Location: `$XDG_DATA_HOME/sidera/plugins/<name>/<version>/<os>_<arch>/`.
+- `sidera.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `sidera plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `sidera plugin lock` pins installed plugins for this controller’s platform.
 - A plugin starts with an empty environment, and the gRPC connection uses mutual TLS with certificates made for that one process.
 - A namespace may be provided by exactly one plugin; a collision fails at startup.
 
@@ -526,7 +526,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 
 ### Manifest
 
-`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `sidereal operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `sidera operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
 
 ### Values on the wire
 
@@ -558,7 +558,7 @@ Plugins that offer `api` operations implement two more `Provider` RPCs:
 
 `Check` and `Apply` of an `api` operation carry only the `endpoint_id`, never the configuration or the secrets again. The engine serialises `Connect` per endpoint, so parallel tasks that reach a new endpoint at once open it once. A failed `Connect` fails every operation waiting on that endpoint with `kind = "endpoint_unreachable"`, naming the endpoint; the next operation tries again.
 
-Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `plugins.<name>` in `sidereal.yaml` through `Configure`: plugins do not inherit the user’s environment.
+Plugins make their API calls from their own process on the controller. Their network settings (proxy, CA bundle, timeouts) come from `plugins.<name>` in `sidera.yaml` through `Configure`: plugins do not inherit the user’s environment.
 
 ### Who holds connections and credentials
 
@@ -570,7 +570,7 @@ Plugins make their API calls from their own process on the controller. Their net
 | Traffic | Controller to target over SSH | Plugin process to the API over HTTPS |
 | A faulty plugin can | Only run what it asks the engine to run, all of it in the event stream | Do whatever its endpoints’ credentials allow |
 
-An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `sidereal.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
+An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash in `sidera.lock`, secrets delivered only for endpoints the program creates, and short-lived tokens (section 15) limit that trust; they do not remove it.
 
 ### Threat model
 
@@ -592,12 +592,12 @@ What does not belong in the core is released on its own, each plugin with its ow
 
 ```go
 type PackageIn struct {
-    Name    string `sidereal:"name,required"`
-    Version string `sidereal:"version"`
-    State   string `sidereal:"state,enum=present|absent|latest,default=present"`
+    Name    string `sidera:"name,required"`
+    Version string `sidera:"version"`
+    State   string `sidera:"state,enum=present|absent|latest,default=present"`
 }
 type PackageOut struct {
-    InstalledVersion string `sidereal:"installed_version,known_after_apply"`
+    InstalledVersion string `sidera:"installed_version,known_after_apply"`
 }
 
 // listed in sdk.Plugin{Namespaces: ...Operations}, which main passes to sdk.Serve
@@ -696,7 +696,7 @@ sr_emit out sha256 "${have_sum:-}"
 
 Before its first operation on a host, a run takes a lease there, so that two controllers never configure the same host at once.
 
-- **Mechanism:** the directory `/tmp/.sidereal-lease`, whose `holder` file has the run ID, the controller’s identity and an expiry (10 minutes, by the target’s clock). A lease that is free or expired changes hands through a claim: a file named after the holder it replaces, which the shell’s `set -C` (an exclusive create) gives to one controller only. `mkdir` cannot decide it: the one of uutils, the default in Ubuntu 26.04, reports success to several callers that race for one directory.
+- **Mechanism:** the directory `/tmp/.sidera-lease`, whose `holder` file has the run ID, the controller’s identity and an expiry (10 minutes, by the target’s clock). A lease that is free or expired changes hands through a claim: a file named after the holder it replaces, which the shell’s `set -C` (an exclusive create) gives to one controller only. `mkdir` cannot decide it: the one of uutils, the default in Ubuntu 26.04, reports success to several callers that race for one directory.
 - **Conflict:** a run that finds a live lease fails that host with `kind = "host_leased"`, naming the holder; the host counts against `max_fail` like any failure.
 - **Expiry:** the run renews its leases while it works; an expired lease (a crashed controller) is taken over and reported as a warning event. If a renewal fails, the next operation takes the lease again or fails. A lease that another user left is not written to, since its files may be links: the error asks to remove it.
 - **Cleanup:** leases are removed when the run ends, so nothing stays on the target.
@@ -710,7 +710,7 @@ Before its first operation on a host, a run takes a lease there, so that two con
 | Someone stands between the controller and a host | Strict host keys or a host CA, also through jump hosts (the session is end to end); no fallback to SHA-1 signatures | `--accept-new-hostkeys` trusts the first answer of a host without a known key |
 | A course writes outside its project, such as `~/.ssh/authorized_keys`, or replaces a file of it by mistake | `local.write` resolves `dest` inside the project's directory (Go's `os.Root`): absolute paths, `..` and symbolic links that lead out are refused; values typed `secret` are refused; an existing, different file is replaced only with `overwrite = True` | A course that says `overwrite = True` can replace any file of its own project, its programs included |
 | A course supplies the wrong key for a host it made | `host_key` replaces `known_hosts` for that host only, and only for the run; the key is read where the course says, typically through the hypervisor | The key is as trustworthy as the channel it was read from: one read over the same network as the session proves nothing |
-| A fleet source supplies the wrong key for a host | The keys replace `known_hosts` for that host only, and only for the run; the plugin is pinned by hash in `sidereal.lock`; `sidereal fleet show` prints the fingerprints and where they came from | A plugin that supplies keys vouches for its hosts: it can point a host's name at a machine of its choice. The keys are as trustworthy as the channel the plugin read them through |
+| A fleet source supplies the wrong key for a host | The keys replace `known_hosts` for that host only, and only for the run; the plugin is pinned by hash in `sidera.lock`; `sidera fleet show` prints the fingerprints and where they came from | A plugin that supplies keys vouches for its hosts: it can point a host's name at a machine of its choice. The keys are as trustworthy as the channel the plugin read them through |
 | A target forges the results of a scriptlet | Records carry a random nonce per invocation; sizes are bounded; the parser has a fuzz target | Root on a target can answer anything about that target |
 | The output of a command looks like a record | The nonce; records travel on their own descriptor up to the end of the pipe | |
 | Other users of the target read arguments or passwords | Everything goes through standard input, nothing through argv or files | The `environ` of a process is readable by its own user and root |
@@ -757,13 +757,13 @@ All events share `ts`, `seq` (monotonic), `run_id` and `task_id`. The schema is 
 
 ### Run record
 
-Each run writes `.sidereal/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen fleet snapshot, effective params, and hashes of every module, plugin and `srlib` used. `sidereal logbook show <run_id>` re-renders a past run; `sidereal logbook diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
+Each run writes `.sidera/runs/<run_id>/` containing `events.jsonl`, `summary.json`, the frozen fleet snapshot, effective params, and hashes of every module, plugin and `srlib` used. `sidera logbook show <run_id>` re-renders a past run; `sidera logbook diff <run_a> <run_b>` compares per-host outcomes. Retention is configurable.
 
-Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `sidereal course simulate` shows beforehand what is left to do.
+Whether an interrupted run can be resumed depends on the state store (section 12). Without one, the default, a run is run again from the start: idempotent operations converge, and `sidera course simulate` shows beforehand what is left to do.
 
 ### Program output
 
-Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Sidereal run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
+Whatever `main` (or the selected entry function) returns is validated as a record or plain data, emitted in `run.end`, and printed by `--output json` as the run result. This lets a Sidera run feed the next step of a pipeline (e.g. the IPs of newly provisioned VMs) without scraping logs.
 
 ### Redaction
 
@@ -792,7 +792,7 @@ Durable execution is optional and chosen by configuration: the same engine runs 
 | State store | Selected by | Resume | Controllers | Suits |
 | --- | --- | --- | --- | --- |
 | None (default) | nothing, or `--state none` | No: run again | Any number, no shared state | Laptops, CI, one-off runs |
-| SQLite file | `--state sqlite:.sidereal/state.db` | Yes, on the controller that holds the file | One process per file (single writer) | A team’s controller, small sites |
+| SQLite file | `--state sqlite:.sidera/state.db` | Yes, on the controller that holds the file | One process per file (single writer) | A team’s controller, small sites |
 | PostgreSQL | `--state postgres://...` | Yes, from any controller that reaches the database | Several, sharing one database | Enterprise, high availability (for example Patroni with a synchronous standby) |
 
 Scaling up is a configuration change between runs: point `state.url` at the next tier and the next run uses it. Runs in flight are not migrated between stores.
@@ -800,13 +800,13 @@ Scaling up is a configuration change between runs: point `state.url` at the next
 ### Configuration
 
 ```yaml
-# sidereal.yaml
+# sidera.yaml
 state:
   # unset, or "none": no durable execution
-  url: "sqlite:.sidereal/state.db"
-  # url: "postgres://sidereal@db.example.org/sidereal?sslmode=verify-full"
-  password: "vault:kv/sidereal/state#password"  # a secret reference, never inside the URL
-  key: "vault:kv/sidereal/state#key"            # seals step results (see Threat model)
+  url: "sqlite:.sidera/state.db"
+  # url: "postgres://sidera@db.example.org/sidera?sslmode=verify-full"
+  password: "vault:kv/sidera/state#password"  # a secret reference, never inside the URL
+  key: "vault:kv/sidera/state#key"            # seals step results (see Threat model)
 ```
 
 `--state URL` overrides `state.url` for one run, and `--state none` turns durability off whatever the file says. The run header and `run.start` event name the tier in use.
@@ -831,7 +831,7 @@ The engine’s test suite runs against both implementations, and against both DB
 
 ### How a run maps onto DBOS
 
-| Sidereal | DBOS | Identity |
+| Sidera | DBOS | Identity |
 | --- | --- | --- |
 | A run | Workflow | Run ID |
 | A `parallel`, `serial` or `spawn` body | Child workflow | Run ID + task ID (section 11), so goroutine scheduling never changes the numbering |
@@ -842,7 +842,7 @@ Every operation is a step, idempotent or not: replay must return the recorded re
 
 ### Resume
 
-`sidereal course resume <run_id>` continues an interrupted run:
+`sidera course resume <run_id>` continues an interrupted run:
 
 1. **Binding.** The run’s recorded hashes (program and its locked module graph, params, fleet snapshot, plugin lockfile, `srlib`) must match the current ones; otherwise resume refuses and names what changed.
 2. **Leases.** The run takes its host leases again; a lease held under its own run ID counts as its own (section 10).
@@ -855,7 +855,7 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 | Threat | Mitigation |
 | --- | --- |
-| Step results in the database disclose data (generated keys, addresses) | Fields typed `secret` are sealed with `state.key` before they are stored; the SQLite file is created `0600`; PostgreSQL requires TLS with `verify-full` and a role limited to the Sidereal schema |
+| Step results in the database disclose data (generated keys, addresses) | Fields typed `secret` are sealed with `state.key` before they are stored; the SQLite file is created `0600`; PostgreSQL requires TLS with `verify-full` and a role limited to the Sidera schema |
 | A tampered row changes what replay returns | Each stored result carries an HMAC under `state.key`; a row that fails it stops the resume |
 | Two controllers write one SQLite file | DBOS opens it for one process; the host lease still guards the targets |
 | A DBOS upgrade changes recovery semantics | DBOS is pinned; the behaviours the design relies on are listed and checked by a regression suite on every upgrade |
@@ -866,8 +866,8 @@ Without a state store, `resume` refuses and points to `--state`. Automatic takeo
 
 ```
 site/
-  sidereal.yaml          # fleet sources, defaults (forks, timeouts), secret backends
-  sidereal.lock          # pinned plugins (name, version, sha256) and module hashes
+  sidera.yaml          # fleet sources, defaults (forks, timeouts), secret backends
+  sidera.lock          # pinned plugins (name, version, sha256) and module hashes
   fleet.star
   site.star           # a course: PARAMS, main(), other entry points
   lib/
@@ -875,7 +875,7 @@ site/
     db.star
 ```
 
-`sidereal.yaml` is read with a YAML 1.2 parser and decoded strictly into typed structures, which removes YAML’s usual traps:
+`sidera.yaml` is read with a YAML 1.2 parser and decoded strictly into typed structures, which removes YAML’s usual traps:
 
 - **Unknown keys are errors**, with the file, line and the nearest known key.
 - **No implicit typing.** Values are decoded into the type the setting declares: a string setting keeps `no`, `on`, `08` or `1:30` as written, and a boolean accepts only `true` and `false`.
@@ -901,11 +901,13 @@ sources:                          # settings of plugins as fleet sources
 
 Relative paths start from the project root; a command line option overrides its setting.
 
-`sidereal config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
+`sidera config show` prints the effective configuration, with the line each value came from and secrets as references. It starts the plugins to learn their settings, but does not configure them, so it reads no secret.
 
 ### Names
 
-sidereal's words follow a star journey. They hold for the commands, the language, the files, the plugin protocol, the code and every document:
+The product is **sidera**, Latin for "the stars"; until 0.3 it was *sidereal*. The name holds for the binary, the Go module (`github.com/dihedron/sidera`), the project files (`sidera.yaml`, `sidera.lock`, `.sidera/`), the user's directories (`~/.config/sidera`, `~/.local/share/sidera`), the environment (`SIDERA_*`), the plugin protocol's package (`sidera.plugin.v1`) and the plugins (`sidera-<name>`, such as `sidera-lxd`). Nothing reads the old names: before 1.0, a rename keeps no compatibility. The release key keeps its first user ID, `sidereal packaging`.
+
+sidera's words follow a star journey. They hold for the commands, the language, the files, the plugin protocol, the code and every document:
 
 | Word | What it is | Was |
 | --- | --- | --- |
@@ -916,27 +918,27 @@ sidereal's words follow a star journey. They hold for the commands, the language
 | **fleet** | The hosts and groups: `fleet.star`, the `fleet` setting, `ctx.fleet`, fleet sources (`FleetSource` in the protocol) | inventory |
 | **logbook** | The run records of a project, each one an entry | run records |
 
-One execution of a course is still a **run**: `run_id`, the events `run.start` and `run.end`, and the log key `run_id` keep their names, which log consumers depend on. Operations keep theirs (a check mode run calls each operation's check), and so do plugins, the configuration and `.sidereal/`.
+One execution of a course is still a **run**: `run_id`, the events `run.start` and `run.end`, and the log key `run_id` keep their names, which log consumers depend on. Operations keep theirs (a check mode run calls each operation's check), and so do plugins, the configuration and `.sidera/`.
 
 ### Commands
 
-Commands follow `sidereal <object> <verb>`. The object that runs a program is a **course**.
+Commands follow `sidera <object> <verb>`. The object that runs a program is a **course**.
 
 | Command | Purpose |
 | --- | --- |
-| `sidereal course apply site.star[:entry] -p key=val --limit expr` | Apply a course |
-| `sidereal course simulate site.star ...` | Predict changes, make none: check mode |
-| `sidereal course preflight site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
-| `sidereal course test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
-| `sidereal course resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
-| `sidereal fleet show [host]` | Print hosts, groups and merged vars with the origin of each key |
-| `sidereal operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
-| `sidereal plugin install / lock / list` | Manage plugins and `sidereal.lock` |
-| `sidereal module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
-| `sidereal logbook list / show <run_id> / diff <a> <b>` | Inspect the logbook |
-| `sidereal version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
-| `sidereal completion <shell>` | Print a shell completion script |
-| `sidereal config show` | Print the effective configuration, with the file and line of each value and secrets masked |
+| `sidera course apply site.star[:entry] -p key=val --limit expr` | Apply a course |
+| `sidera course simulate site.star ...` | Predict changes, make none: check mode |
+| `sidera course preflight site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
+| `sidera course test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
+| `sidera course resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
+| `sidera fleet show [host]` | Print hosts, groups and merged vars with the origin of each key |
+| `sidera operation list` / `show <namespace.name>` | Operation reference from plugin manifests |
+| `sidera plugin install / lock / list` | Manage plugins and `sidera.lock` |
+| `sidera module lock / vendor` | Pin Git modules in the lockfile; copy them into the project |
+| `sidera logbook list / show <run_id> / diff <a> <b>` | Inspect the logbook |
+| `sidera version [-v] [-u]` | Show the version; `-u` asks GitHub whether a newer release exists |
+| `sidera completion <shell>` | Print a shell completion script |
+| `sidera config show` | Print the effective configuration, with the file and line of each value and secrets masked |
 
 ### Worked example: provision, configure, roll out
 
@@ -995,7 +997,7 @@ Decided on Dec 18, 2026:
 
 | Question | Decision | Section |
 | --- | --- | --- |
-| Name | Sidereal (was Cylon, then Tachyon, which clashes with 1E’s Tachyon endpoint platform) | throughout |
+| Name | Sidera (was Cylon, then Tachyon, which clashes with 1E’s Tachyon endpoint platform) | throughout |
 | `while` behind a flag | Never; `retry()` and `wait_for()` cover polling | 3 |
 | Module registry | Git, pinned to commit hashes in the lockfile; vendoring optional | 3 |
 | Static typing | At boundaries only: operations, `PARAMS`, `record()` | 4 |
@@ -1006,11 +1008,11 @@ Decided on Dec 18, 2026:
 | Interrupted runs | Optional durable execution on DBOS: none by default, SQLite or PostgreSQL by configuration, same code; without it, run again, with `check` to see what is left | 12 |
 | Command line | Object and verb everywhere; programs run as courses (course apply, check, lint, test); v1 has no state store | 12, 13 |
 | API connections | Endpoint values made by connect operations; one plugin session per endpoint, opened on first use; secrets resolved only into Connect | 4, 6, 9 |
-| Configuration format | YAML (sidereal.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
+| Configuration format | YAML (sidera.yaml), YAML 1.2, strict typed decoding, no anchors, aliases or tags | 13 |
 
 Still open:
 
-- [ ] **Trademark.** Confirm “Sidereal” is free for a public release.
+- [ ] **Trademark.** Confirm “Sidera” is free for a public release.
 - [ ] **Workload identity.** Whether to adopt the SPIFFE design of section 15, and how the controller is authorised to request SVIDs.
 - [ ] **Lease takeover.** `/tmp` is sticky, so only the lease owner or root can take over an expired lease: accept that, or take leases through `become`.
 - [ ] **Long commands.** How a command on a target survives a lost connection. Candidate: `cmd.run(..., detach = True)`, with `nohup` and a status file that is polled, bounded by `_timeout` (backlog B-13).
@@ -1023,7 +1025,7 @@ Each operation could run with a short-lived SPIFFE identity for the pair (progra
 
 ### Identity
 
-`spiffe://<trust-domain>/sidereal/<program-sha256>/<host>`, with selectors `sidereal:program:<sha256>` (the entry module and its locked `load()` graph), `sidereal:host:<name>`, `sidereal:run:<run_id>` and `sidereal:op:<namespace.name>`. SPIRE registration entries decide which (program, host) pairs exist, so authorisation lives in SPIRE, not in the program.
+`spiffe://<trust-domain>/sidera/<program-sha256>/<host>`, with selectors `sidera:program:<sha256>` (the entry module and its locked `load()` graph), `sidera:host:<name>`, `sidera:run:<run_id>` and `sidera:op:<namespace.name>`. SPIRE registration entries decide which (program, host) pairs exist, so authorisation lives in SPIRE, not in the program.
 
 ### Flow
 
@@ -1046,4 +1048,4 @@ Each operation could run with a short-lived SPIFFE identity for the pair (progra
 
 - Delegated Identity API or custom attestor on the controller.
 - Whether the host part should come from the target’s own node attestation instead of the controller’s claim, for targets that run a SPIRE agent.
-- How entries are created: by hand, by `sidereal` from the fleet, or by ligo.
+- How entries are created: by hand, by `sidera` from the fleet, or by ligo.

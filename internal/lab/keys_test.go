@@ -12,12 +12,12 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/dihedron/sidereal/internal/fleet"
-	"github.com/dihedron/sidereal/internal/plugin"
-	"github.com/dihedron/sidereal/internal/remote"
-	"github.com/dihedron/sidereal/internal/secret"
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/remote"
+	"github.com/dihedron/sidera/internal/secret"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // TestFleetSourceKeys: the keys a fleet source supplies are the only ones

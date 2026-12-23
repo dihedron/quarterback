@@ -12,7 +12,7 @@ Platform and operations engineers (SREs, infrastructure engineers) who automate 
 
 ## Product Purpose
 
-sidereal is an agentless automation engine: programs, called courses, are written in Starlark and applied to a fleet of hosts over SSH from one controller. Success is a run that does what the course says, ends, and leaves an entry in the logbook that can be replayed and compared.
+sidera is an agentless automation engine: programs, called courses, are written in Starlark and applied to a fleet of hosts over SSH from one controller. Success is a run that does what the course says, ends, and leaves an entry in the logbook that can be replayed and compared.
 
 ## Positioning
 
@@ -20,7 +20,7 @@ A course you can trust: courses always end (no unbounded loops, no recursion, st
 
 ## Operating Context
 
-Engineers write courses in a project directory (`fleet.star`, `site.star`, `sidereal.yaml`, `sidereal.lock`), check them with `sidereal course preflight`, apply them with `sidereal course apply`, and read past runs with `sidereal logbook`. Targets need only `sshd` and a POSIX `sh`. Plugins (Go, gRPC) add operations, such as the LXD plugin.
+Engineers write courses in a project directory (`fleet.star`, `site.star`, `sidera.yaml`, `sidera.lock`), check them with `sidera course preflight`, apply them with `sidera course apply`, and read past runs with `sidera logbook`. Targets need only `sshd` and a POSIX `sh`. Plugins (Go, gRPC) add operations, such as the LXD plugin.
 
 ## Capabilities and Constraints
 
@@ -32,10 +32,10 @@ Engineers write courses in a project directory (`fleet.star`, `site.star`, `side
 
 ## Brand Commitments
 
-- Name: sidereal (lower case in prose and commands). Wordmark and tagline in Noto Sans (Bold and Regular, SIL Open Font License), as in `assets/logo/sidereal-social.png`.
+- Name: sidera (lower case in prose and commands). Wordmark and tagline in Noto Sans (Bold and Regular, SIL Open Font License), as in `assets/logo/sidera-social.png`.
 - Metaphor: a star journey. Courses, the fleet and the logbook are binding vocabulary.
 - The mark must work as the GitHub avatar and in the README, as a favicon and small icons (16 to 32 px), and in the terminal and docs (monochrome or one colour, PDF guides).
-- The mark (chosen 2026-12-22): a sidereal dial. A navy squircle with gently curved sides holds a 24-hour dial (long ticks every six hours); a yellow course sweeps clockwise round it from lower left to upper right and ends on a white four-pointed star. A dial is bounded, as every course ends. Files: `assets/logo/` (`sidereal.svg`; `sidereal-small.svg`, with the long ticks only, for 32 px and below; `sidereal-mono.svg`, in one ink, for the terminal and the guides; PNGs and `favicon.ico`). Canvas: https://claude.ai/artifact/9ZXkE93Gm9TccZBkPJigpL
+- The mark (chosen 2026-12-22): a sidera dial. A navy squircle with gently curved sides holds a 24-hour dial (long ticks every six hours); a yellow course sweeps clockwise round it from lower left to upper right and ends on a white four-pointed star. A dial is bounded, as every course ends. Files: `assets/logo/` (`sidera.svg`; `sidera-small.svg`, with the long ticks only, for 32 px and below; `sidera-mono.svg`, in one ink, for the terminal and the guides; PNGs and `favicon.ico`). Canvas: https://claude.ai/artifact/9ZXkE93Gm9TccZBkPJigpL
 - Alternative kept on the canvas: a single yellow S-shaped light course ending on the brightest white four-pointed star, on navy.
 
 ## Evidence on Hand

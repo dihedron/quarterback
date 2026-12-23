@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strconv"
 
-	pluginv1 "github.com/dihedron/sidereal/pkg/plugin/v1"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
 const (

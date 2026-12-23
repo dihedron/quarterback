@@ -4,7 +4,7 @@
 
 version: 2
 
-project_name: sidereal
+project_name: sidera
 
 env:
   - CGO_ENABLED=0
@@ -15,12 +15,12 @@ before:
     - go mod tidy
     - go generate ./...
     # the completion scripts come from the option parser
-    - sh -c 'mkdir -p build/completions && go run ./cmd/sidereal completion bash >build/completions/sidereal && go run ./cmd/sidereal completion zsh >build/completions/_sidereal && go run ./cmd/sidereal completion fish >build/completions/sidereal.fish && go run ./cmd/sidereal completion powershell >build/completions/sidereal.ps1'
+    - sh -c 'mkdir -p build/completions && go run ./cmd/sidera completion bash >build/completions/sidera && go run ./cmd/sidera completion zsh >build/completions/_sidera && go run ./cmd/sidera completion fish >build/completions/sidera.fish && go run ./cmd/sidera completion powershell >build/completions/sidera.ps1'
 
 builds:
-  - id: sidereal
-    binary: sidereal
-    main: ./cmd/sidereal
+  - id: sidera
+    binary: sidera
+    main: ./cmd/sidera
     goos:
       - linux
       - windows
@@ -64,7 +64,7 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: sidereal
+  - id: sidera
     formats:
       - tar.gz
     name_template: >-
@@ -87,12 +87,12 @@ archives:
           - zip
 
 nfpms:
-  - id: sidereal
-    package_name: sidereal
-    homepage: "https://github.com/dihedron/sidereal"
+  - id: sidera
+    package_name: sidera
+    homepage: "https://github.com/dihedron/sidera"
     maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
     description: |
-      Sidereal is an agentless automation engine: programs written in
+      Sidera is an agentless automation engine: programs written in
       Starlark drive operations, provided by plugins, against hosts
       reached over SSH with nothing but a POSIX shell.
     vendor: "Andrea Funtò"
@@ -102,7 +102,7 @@ nfpms:
       - deb
       - apk
     ids:
-      - sidereal
+      - sidera
     # signed with the packaging key when GPG_KEY_FILE names its armored
     # private key (passphrase in NFPM_PASSPHRASE); unsigned otherwise
     rpm:
@@ -113,16 +113,16 @@ nfpms:
         key_file: '{{ if index .Env "GPG_KEY_FILE" }}{{ .Env.GPG_KEY_FILE }}{{ end }}'
         type: origin
     contents:
-      - src: ./build/completions/sidereal
-        dst: /usr/share/bash-completion/completions/sidereal
+      - src: ./build/completions/sidera
+        dst: /usr/share/bash-completion/completions/sidera
         file_info:
           mode: 0644
-      - src: ./build/completions/_sidereal
-        dst: /usr/share/zsh/site-functions/_sidereal
+      - src: ./build/completions/_sidera
+        dst: /usr/share/zsh/site-functions/_sidera
         file_info:
           mode: 0644
-      - src: ./build/completions/sidereal.fish
-        dst: /usr/share/fish/vendor_completions.d/sidereal.fish
+      - src: ./build/completions/sidera.fish
+        dst: /usr/share/fish/vendor_completions.d/sidera.fish
         file_info:
           mode: 0644
     scripts:

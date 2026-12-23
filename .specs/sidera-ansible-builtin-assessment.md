@@ -4,7 +4,7 @@ Oct 26, 2026
 
 ## Verdict
 
-Of the 70 modules in `ansible.builtin` ([ansible-core 2.21.5](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/index.html)), Sidereal's core should cover 33 as operations, which collapse into 9 namespaces; 20 are not operations at all and become language builtins or plain Starlark; 14 belong in separately released first-party plugins; 3 should be dropped. Ansible's builtin collection mixes three things Sidereal keeps apart: engine control flow dressed up as modules, portable host primitives, and tool- or distro-specific integrations.
+Of the 70 modules in `ansible.builtin` ([ansible-core 2.21.5](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/index.html)), Sidera's core should cover 33 as operations, which collapse into 9 namespaces; 20 are not operations at all and become language builtins or plain Starlark; 14 belong in separately released first-party plugins; 3 should be dropped. Ansible's builtin collection mixes three things Sidera keeps apart: engine control flow dressed up as modules, portable host primitives, and tool- or distro-specific integrations.
 
 ### The rule for what goes in core
 
@@ -14,7 +14,7 @@ An operation ships in the core binary only if all three hold:
 2. **Foundational.** A typical base server build, bootstrap or health check needs it, regardless of what the host will run.
 3. **Stable abstraction.** Its interface does not depend on one distribution, package format or vendor tool; backend differences hide behind feature tests.
 
-Anything failing (1) or (3) is a first-party plugin with its own release cycle. Anything that only manipulates the controller's state (variables, includes, inventory, output) is a language builtin, because in Sidereal those are code, not tasks.
+Anything failing (1) or (3) is a first-party plugin with its own release cycle. Anything that only manipulates the controller's state (variables, includes, inventory, output) is a language builtin, because in Sidera those are code, not tasks.
 
 ### Three departures from Ansible worth calling out
 
@@ -26,7 +26,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 
 ### Core operations (33 modules)
 
-| Ansible module | Sidereal equivalent | Notes |
+| Ansible module | Sidera equivalent | Notes |
 | --- | --- | --- |
 | `command` | `cmd.run(h, argv=)` | argv list, no shell parsing; `idempotent: false` |
 | `shell` | `cmd.sh(h, script=)` | Runs under `sh`; `interpreter="bash"` when needed |
@@ -64,7 +64,7 @@ Anything failing (1) or (3) is a first-party plugin with its own release cycle. 
 
 ### Language builtins or plain Starlark (20 modules)
 
-| Ansible module | Sidereal equivalent | Why it is not an operation |
+| Ansible module | Sidera equivalent | Why it is not an operation |
 | --- | --- | --- |
 | `add_host` | `host(...)` constructor | Hosts are values (spec section 5) |
 | `group_by` | `HostSet.filter()` / a dict of `HostSet`s | Grouping is a computation |

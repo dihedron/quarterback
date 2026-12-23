@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dihedron/sidereal/pkg/sdk"
+	"github.com/dihedron/sidera/pkg/sdk"
 )
 
 // Name is the name of the embedded plugin.
@@ -49,7 +49,7 @@ func text(names ...string) string {
 // Plugin returns the std plugin.
 func Plugin(e Env) *sdk.Plugin {
 	return &sdk.Plugin{
-		Name: Name, Version: e.Version, Doc: "The operations built into sidereal",
+		Name: Name, Version: e.Version, Doc: "The operations built into sidera",
 		Namespaces: []sdk.Namespace{
 			{Name: "cmd", Operations: cmdOps(e)},
 			{Name: "file", Operations: fileOps(e)},
