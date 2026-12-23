@@ -39,7 +39,7 @@ def machine(lx, p, m, key, cloud, listening):
     # done, with warnings
     done = False
     for _ in range(3):
-        r = attempt(lxd.exec, lx, instance = name, argv = ["cloud-init", "status", "--wait"])
+        r = attempt(lxd.exec_query, lx, instance = name, argv = ["cloud-init", "status", "--wait"])
         if r.ok and r.value.out.rc in (0, 2):
             done = True
             break
@@ -47,8 +47,9 @@ def machine(lx, p, m, key, cloud, listening):
     if not done:
         fail("%s: cloud-init did not finish: lab.sh ssh %s cat /var/log/cloud-init-output.log" % (name, name))
 
-    up = lxd.exec(lx, instance = name, argv = ["sh", "-c", listening]).out
+    up = lxd.exec_query(lx, instance = name, argv = ["sh", "-c", listening]).out
     if up.rc != 0:
         fail("%s: %s" % (name, up.stderr.strip()))
-    # a restored disk takes its whole size in the pool until it is trimmed
-    attempt(lxd.exec, lx, instance = name, argv = ["fstrim", "/"])
+    # a restored disk takes its whole size in the pool until it is trimmed; a
+    # query: freeing blocks changes nothing a course sees
+    attempt(lxd.exec_query, lx, instance = name, argv = ["fstrim", "/"])
