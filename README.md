@@ -10,7 +10,18 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.4.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.5.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.5.0:
+
+- **`sidera course simulate`**, check mode ([spec](.specs/sidera-simulate.md)): it calls each operation's Check, never Apply, and reports what would change. An output known only after apply (`known_after_apply`, such as a new VM's address) is **Unknown**: it flows through attributes, formatting and containers, and a call that takes one is reported as *would run, inputs unknown*, not sent. `is_known(v)` tests for it. A simulation takes no lease, and `--accept-new-hostkeys` trusts a new key for that run only.
+- **`--detailed-exitcode`** on `course apply` and `course simulate`: exit 2 when a call changed something, or would change or run.
+- **`sdktest.Idempotent`** simulates first and fails if the Check made the change.
+- `logbook list` shows each run's mode.
+
+Before upgrading:
+
+- Nothing to change. With sidera-lxd-plugin 0.3.0, a call that would change an LXD object returns its `json`, `ipv4` and `addresses` as Unknown in a simulation: gate what asks the machine with `if not is_known(vm.out.json): return`.
 
 New in 0.4.0:
 
@@ -84,7 +95,8 @@ New in 0.0.1:
 Known limits:
 
 - `host_key` can be set in `fleet.star` and at run time, not in YAML or INI fleets.
-- There is no check mode, `course test` or modules from git yet (plan M9).
+- There is no `course test` or modules from git yet (plan M9).
+- In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
 - The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
 - Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
