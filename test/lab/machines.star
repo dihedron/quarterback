@@ -24,6 +24,7 @@ def lab_params(**more):
         network = param.string(default = "sr-lab"),
         subnet = param.string(default = "10.247.0"),  # the first three parts of a /24
         pool = param.string(default = "sidereal-lab"),
+        pool_driver = param.string(default = "dir"),
         storage = param.string(default = ""),  # the pool's directory; empty: where LXD keeps its own
         cpus = param.string(default = "2"),
         memory = param.string(default = "1GiB"),
