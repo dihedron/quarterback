@@ -37,7 +37,7 @@ type requestIn struct {
 	Method  string                `sidereal:"method,enum=GET|HEAD|POST|PUT|PATCH|DELETE,default=POST"`
 	Headers map[string]string     `sidereal:"headers"`
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
-	Body    []byte                `sidereal:"body"`
+	Body    *string               `sidereal:"body" doc:"as text"`
 	SBody   sdk.Secret            `sidereal:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
 	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
@@ -72,7 +72,8 @@ func httpOps(e Env) []sdk.Operation {
 					if in.Body != nil {
 						return responseOut{}, invalid("body and secret_body: give one of them")
 					}
-					in.Body = in.SBody
+					b := string(in.SBody)
+					in.Body = &b
 				}
 				in.CA = e.ca(in.CA)
 				return request(ctx, in)
@@ -102,7 +103,11 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 	if err := checkURL(in.URL); err != nil {
 		return nil, err
 	}
-	r, err := http.NewRequestWithContext(ctx, in.Method, in.URL, strings.NewReader(string(in.Body)))
+	body := ""
+	if in.Body != nil {
+		body = *in.Body
+	}
+	r, err := http.NewRequestWithContext(ctx, in.Method, in.URL, strings.NewReader(body))
 	if err != nil {
 		return nil, invalid("%v", err)
 	}

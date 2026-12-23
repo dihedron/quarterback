@@ -620,7 +620,7 @@ func TestDownloadAndHTTP(t *testing.T) {
 
 	b.want(`[(False, 200, "data"), (True, 201, "PUT b", "1T"), "leaked:", (410, "gone away\n")]`,
 		`(lambda r: (r.changed, r.out.status, r.out.body))(http.get(url = "`+srv.URL+`/file"))`,
-		`(lambda r: (r.changed, r.out.status, r.out.body, r.out.headers["x-seen"]))(http.request(url = "`+srv.URL+`/echo", method = "PUT", body = b"b", headers = {"X-A": "1"}, secret_headers = `+token+`))`,
+		`(lambda r: (r.changed, r.out.status, r.out.body, r.out.headers["x-seen"]))(http.request(url = "`+srv.URL+`/echo", method = "PUT", body = "b", headers = {"X-A": "1"}, secret_headers = `+token+`))`,
 		`http.get(url = "`+srv.URL+`/away", secret_headers = `+token+`).out.body`,
 		`(lambda r: (r.out.status, r.out.body))(http.get(url = "`+srv.URL+`/gone", ok_codes = [410]))`)
 	b.want(`[("http_status", True), "too_large", "http", "invalid_argument"]`,
@@ -654,7 +654,7 @@ func TestDownloadAndHTTP(t *testing.T) {
 		`kind(http.get, url = "`+auth.URL+`", password = secret("file:`+b.env.Root+`/tok"))`)
 	b.want(`[(201, "POST {\"pw\": \"T\"}"), "invalid_argument"]`,
 		`(lambda r: (r.out.status, r.out.body))(http.request(url = "`+srv.URL+`/echo", secret_body = template.render("{\"pw\": \"{{.pw}}\"}", pw = secret("file:`+b.env.Root+`/tok"))))`,
-		`kind(http.request, url = "`+srv.URL+`/echo", body = b"x", secret_body = secret("file:`+b.env.Root+`/tok"))`)
+		`kind(http.request, url = "`+srv.URL+`/echo", body = "x", secret_body = secret("file:`+b.env.Root+`/tok"))`)
 
 	b.want(`["private", (True, "private"), "http", "invalid_argument", "local_file"]`,
 		`http.get(url = "`+tlsSrv.URL+`", ca = "ca.pem").out.body`,
