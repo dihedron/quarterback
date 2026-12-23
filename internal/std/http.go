@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +28,8 @@ type getIn struct {
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
 	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	User    string                `sidereal:"user" doc:"the user of HTTP basic authentication"`
+	Pass    sdk.Secret            `sidereal:"password" doc:"its password"`
 }
 
 type requestIn struct {
@@ -35,8 +38,11 @@ type requestIn struct {
 	Headers map[string]string     `sidereal:"headers"`
 	Secrets map[string]sdk.Secret `sidereal:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	Body    []byte                `sidereal:"body"`
+	SBody   sdk.Secret            `sidereal:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
 	OK      []int                 `sidereal:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
 	CA      string                `sidereal:"ca" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
+	User    string                `sidereal:"user" doc:"the user of HTTP basic authentication"`
+	Pass    sdk.Secret            `sidereal:"password" doc:"its password"`
 }
 
 type responseOut struct {
@@ -47,7 +53,7 @@ type responseOut struct {
 
 func httpOps(e Env) []sdk.Operation {
 	get := func(ctx sdk.Ctx, in getIn) (responseOut, error) {
-		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK, CA: e.ca(in.CA)})
+		return request(ctx, requestIn{URL: in.URL, Method: http.MethodGet, Headers: in.Headers, Secrets: in.Secrets, OK: in.OK, CA: e.ca(in.CA), User: in.User, Pass: in.Pass})
 	}
 	return []sdk.Operation{
 		sdk.LocalOp[getIn, responseOut]{
@@ -62,6 +68,12 @@ func httpOps(e Env) []sdk.Operation {
 		sdk.LocalOp[requestIn, responseOut]{
 			Name: "request", Doc: "Send a request from the controller; it always counts as a change",
 			Apply: func(ctx sdk.Ctx, in requestIn, _ sdk.Plan[responseOut]) (responseOut, error) {
+				if in.SBody != nil {
+					if in.Body != nil {
+						return responseOut{}, invalid("body and secret_body: give one of them")
+					}
+					in.Body = in.SBody
+				}
 				in.CA = e.ca(in.CA)
 				return request(ctx, in)
 			},
@@ -100,7 +112,20 @@ func open(ctx context.Context, in requestIn) (*http.Response, error) {
 	for k, v := range in.Secrets {
 		r.Header.Set(k, string(v))
 	}
-	client := &http.Client{CheckRedirect: checkRedirect(in.Secrets)}
+	if (in.User == "") != (in.Pass == nil) {
+		return nil, invalid("user and password: give both, or neither")
+	}
+	secrets := in.Secrets
+	if in.User != "" {
+		r.SetBasicAuth(in.User, string(in.Pass))
+		// dropped on a redirect to another host, as the secret headers are
+		secrets = maps.Clone(secrets)
+		if secrets == nil {
+			secrets = map[string]sdk.Secret{}
+		}
+		secrets["Authorization"] = in.Pass
+	}
+	client := &http.Client{CheckRedirect: checkRedirect(secrets)}
 	if in.CA != "" {
 		b, err := readLocal(in.CA)
 		if err != nil {
