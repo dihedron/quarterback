@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 
@@ -422,6 +423,24 @@ func TestFeaturesAndBash(t *testing.T) {
 	}
 	if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", realDir); err != nil {
 		t.Errorf("lease_release on non-numeric expiry: %v", err)
+	}
+	// two connections of one run to one host release its lease at once
+	for range 20 {
+		if err := os.WriteFile(filepath.Join(realDir, "holder"), []byte("9999999999 run1 me\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if _, err := tg.own(t.Context(), "", "lease_release", nil, io.Discard, "run1", realDir); err != nil {
+					t.Errorf("lease_release twice at once: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+		if err := os.Mkdir(realDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r, err = tg.Exec(t.Context(), "", &pluginv1.ExecRequest{Script: "head -c 1500000 /dev/zero; sr_changed"})
 	if err != nil || !r.GetTruncated() || len(r.GetStdout()) != MaxOutput || len(r.GetRecords()) != 1 {
