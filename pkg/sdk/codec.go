@@ -38,8 +38,8 @@ var (
 type tag struct {
 	name                  string
 	required, known, file bool
-	enum            []string
-	def             *string
+	enum                  []string
+	def                   *string
 }
 
 func parseTag(f reflect.StructField) (tag, error) {
