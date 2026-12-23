@@ -17,7 +17,7 @@ import (
 )
 
 type localReadIn struct {
-	Src string `sidera:"src,required" doc:"a file of the project"`
+	Src string `sidera:"src,required,project_file" doc:"a file of the project"`
 }
 
 type localReadOut struct {

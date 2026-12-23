@@ -80,6 +80,8 @@ func schemaFrom(s *pluginv1.Schema, at string, output bool, depth int) (*RecordT
 			return nil, fmt.Errorf("%s: field declared twice", path)
 		case f.GetKnownAfterApply() && !output:
 			return nil, fmt.Errorf("%s: known_after_apply is for outputs", path)
+		case f.GetProjectFile() && (output || depth > 0 || f.GetType().GetKind() != pluginv1.Kind_KIND_STRING):
+			return nil, fmt.Errorf("%s: project_file is for the top-level string fields of inputs", path)
 		case f.GetDefault() != nil && (output || f.GetRequired()):
 			return nil, fmt.Errorf("%s: a default is for an input that is not required", path)
 		}

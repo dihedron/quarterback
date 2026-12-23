@@ -601,8 +601,12 @@ type Field struct {
 	// Outputs only: Check cannot predict it when a change is due.
 	KnownAfterApply bool   `protobuf:"varint,5,opt,name=known_after_apply,json=knownAfterApply,proto3" json:"known_after_apply,omitempty"`
 	Doc             string `protobuf:"bytes,6,opt,name=doc,proto3" json:"doc,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Inputs only: a path of a file of the project, which the plugin reads on
+	// the controller. In a call from a module from Git, the engine rewrites it
+	// to the module's own copy (.specs/sidera-git-modules.md §3).
+	ProjectFile   bool `protobuf:"varint,7,opt,name=project_file,json=projectFile,proto3" json:"project_file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Field) Reset() {
@@ -675,6 +679,13 @@ func (x *Field) GetDoc() string {
 		return x.Doc
 	}
 	return ""
+}
+
+func (x *Field) GetProjectFile() bool {
+	if x != nil {
+		return x.ProjectFile
+	}
+	return false
 }
 
 type GetManifestRequest struct {
@@ -2527,14 +2538,15 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x06values\x18\x03 \x03(\tR\x06values\x120\n" +
 	"\x06record\x18\x04 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x06record\"9\n" +
 	"\x06Schema\x12/\n" +
-	"\x06fields\x18\x01 \x03(\v2\x17.sidera.plugin.v1.FieldR\x06fields\"\xd4\x01\n" +
+	"\x06fields\x18\x01 \x03(\v2\x17.sidera.plugin.v1.FieldR\x06fields\"\xf7\x01\n" +
 	"\x05Field\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12*\n" +
 	"\x04type\x18\x02 \x01(\v2\x16.sidera.plugin.v1.TypeR\x04type\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x121\n" +
 	"\adefault\x18\x04 \x01(\v2\x17.sidera.plugin.v1.ValueR\adefault\x12*\n" +
 	"\x11known_after_apply\x18\x05 \x01(\bR\x0fknownAfterApply\x12\x10\n" +
-	"\x03doc\x18\x06 \x01(\tR\x03doc\"\x14\n" +
+	"\x03doc\x18\x06 \x01(\tR\x03doc\x12!\n" +
+	"\fproject_file\x18\a \x01(\bR\vprojectFile\"\x14\n" +
 	"\x12GetManifestRequest\"\xe9\x01\n" +
 	"\bManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +

@@ -23,7 +23,7 @@ func (Secret) GoString() string { return "<secret>" }
 type Path string
 
 // tagName is the struct tag fields are declared with:
-// `sidera:"name[,required][,enum=a|b][,default=x][,known_after_apply]"`.
+// `sidera:"name[,required][,enum=a|b][,default=x][,known_after_apply][,project_file]"`.
 const tagName = "sidera"
 
 // maxDepth bounds the nesting of types, and so refuses recursive ones.
@@ -36,8 +36,8 @@ var (
 )
 
 type tag struct {
-	name            string
-	required, known bool
+	name                  string
+	required, known, file bool
 	enum            []string
 	def             *string
 }
@@ -59,6 +59,8 @@ func parseTag(f reflect.StructField) (tag, error) {
 			t.required = true
 		case "known_after_apply":
 			t.known = true
+		case "project_file":
+			t.file = true
 		case "enum":
 			t.enum = strings.Split(v, "|")
 		case "default":
@@ -98,6 +100,9 @@ func structSchema(t reflect.Type, output bool, depth int) (*pluginv1.Schema, err
 		if tg.known && (!output || depth > 0) {
 			return nil, fmt.Errorf("field %s: known_after_apply is for the top-level fields of outputs", f.Name)
 		}
+		if tg.file && (output || depth > 0 || f.Type.Kind() != reflect.String) {
+			return nil, fmt.Errorf("field %s: project_file is for the top-level string fields of inputs", f.Name)
+		}
 		ty, err := typeOf(f.Type, output, depth)
 		if err != nil {
 			return nil, fmt.Errorf("field %s: %w", f.Name, err)
@@ -108,7 +113,7 @@ func structSchema(t reflect.Type, output bool, depth int) (*pluginv1.Schema, err
 			}
 			ty = &pluginv1.Type{Kind: pluginv1.Kind_KIND_ENUM, Values: tg.enum}
 		}
-		pf := &pluginv1.Field{Name: tg.name, Type: ty, Required: tg.required, KnownAfterApply: tg.known, Doc: f.Tag.Get("doc")}
+		pf := &pluginv1.Field{Name: tg.name, Type: ty, Required: tg.required, KnownAfterApply: tg.known, ProjectFile: tg.file, Doc: f.Tag.Get("doc")}
 		if tg.def != nil {
 			if pf.Default, err = parseDefault(ty, *tg.def); err != nil {
 				return nil, fmt.Errorf("field %s: default %q: %w", f.Name, *tg.def, err)

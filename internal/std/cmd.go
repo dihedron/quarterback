@@ -22,7 +22,7 @@ type runIn struct {
 
 type shIn struct {
 	Script      string                `sidera:"script" doc:"the script, if it is one line; it stops at the first error, and has srlib"`
-	Src         string                `sidera:"src" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
+	Src         string                `sidera:"src,project_file" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
 	Args        []string              `sidera:"args" doc:"its arguments"`
 	Interpreter string                `sidera:"interpreter,enum=sh|bash,default=sh"`
 	Dir         sdk.Path              `sidera:"dir" doc:"directory to run it in"`
@@ -34,7 +34,7 @@ type shIn struct {
 
 type queryIn struct {
 	Script string   `sidera:"script" doc:"a script that only looks: it runs in check mode too"`
-	Src    string   `sidera:"src" doc:"the script, a file of the project, instead of script"`
+	Src    string   `sidera:"src,project_file" doc:"the script, a file of the project, instead of script"`
 	Args   []string `sidera:"args" doc:"its arguments"`
 	OK     []int    `sidera:"ok_codes" doc:"exit codes that are a success (default: 0)"`
 }
@@ -42,7 +42,7 @@ type queryIn struct {
 type ensureIn struct {
 	Check     string                `sidera:"check" doc:"a script that only looks, and exits with 0 if there is nothing to do"`
 	Script    string                `sidera:"script" doc:"the script that makes the change; check must succeed after it"`
-	Src       string                `sidera:"src" doc:"a file of the project that defines both, as the functions check and apply"`
+	Src       string                `sidera:"src,project_file" doc:"a file of the project that defines both, as the functions check and apply"`
 	Args      []string              `sidera:"args" doc:"the arguments of both"`
 	Env       map[string]string     `sidera:"env" doc:"environment variables of both"`
 	SecretEnv map[string]sdk.Secret `sidera:"secret_env" doc:"environment variables of both that are secrets"`

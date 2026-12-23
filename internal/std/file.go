@@ -226,7 +226,7 @@ type contentIn struct {
 }
 
 type copyIn struct {
-	Src   string   `sidera:"src,required" doc:"a file of the project"`
+	Src   string   `sidera:"src,required,project_file" doc:"a file of the project"`
 	Dest  sdk.Path `sidera:"dest,required" doc:"the file on the host; its directory must exist"`
 	Mode  string   `sidera:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
 	Owner string   `sidera:"owner"`
@@ -629,7 +629,7 @@ func safeTempDir(dir string) bool {
 }
 
 type unpackIn struct {
-	Src     string   `sidera:"src" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
+	Src     string   `sidera:"src,project_file" doc:"a .tar (also .gz, .bz2, .xz, .zst) or .zip file of the project"`
 	HostSrc sdk.Path `sidera:"host_src" doc:"an archive that is on the host already, such as one file.download brought, instead of src; it is kept"`
 	Dest    sdk.Path `sidera:"dest,required" doc:"the directory to unpack it in, made if it is missing"`
 	Creates sdk.Path `sidera:"creates,required" doc:"a path the archive brings: once it exists, nothing is done"`
