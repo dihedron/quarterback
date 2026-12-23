@@ -1,6 +1,6 @@
 # sidera: `course preflight` (static checks)
 
-Status: **draft** (2026-12-23). The second part of milestone M9 (`sidera-plan.md`). It makes the row of spec §13 real: "Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist". `course test` and Git modules come in specs of their own.
+Status: **approved** (2026-12-23), with the decisions of §9. The second part of milestone M9 (`sidera-plan.md`). It makes the row of spec §13 real: "Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist". `course test` and Git modules come in specs of their own.
 
 ## 1. Purpose
 
@@ -91,5 +91,5 @@ Preflight runs on the operator's own project, as `course apply` does, so the cou
 
 ## 9. Questions
 
-1. Should a finding of §4 (futures) be a warning instead of an error, given it is stricter than the run? Proposed: an error, as spec §7 says "rejects".
-2. Should preflight also run, by default, before `course apply` and `course simulate`? Proposed: no, not in this spec; it is cheap, so it may become a default later.
+1. Should a finding of §4 (futures) be a warning instead of an error, given it is stricter than the run? Decided: an error, as spec §7 says "rejects".
+2. Should preflight also run, by default, before `course apply` and `course simulate`? Decided: no, not in this spec; it is cheap, so it may become a default later.
