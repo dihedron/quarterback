@@ -10,7 +10,11 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.3.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.3.1, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+
+New in 0.3.1, from rebuilding ligo's lab with courses:
+
+- **Leases**: a run that reaches one machine through two host values (the same runtime host built twice) no longer warns that the lease was not released.
 
 New in 0.3.0, the gaps found rebuilding a whole lab (veho's: an LXD VM, an LXD inside it, a PostgreSQL cluster, Garage, Keycloak, OpenLDAP, Nexus, two OCI registries and a proxy) with courses only:
 
@@ -95,8 +99,8 @@ The `.deb` and `.rpm` packages are also signed themselves, with the same key; `r
 Plugins are released on their own, signed in the same way with keys of their own. The first is [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
 
 ```bash
-tar xzf sidereal-lxd-plugin_0.1.2_Linux_x86_64.tar.gz sidereal-lxd
-sidereal plugin install lxd@0.1.2 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
+tar xzf sidereal-lxd-plugin_0.1.4_Linux_x86_64.tar.gz sidereal-lxd
+sidereal plugin install lxd@0.1.4 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.
