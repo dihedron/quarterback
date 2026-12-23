@@ -129,7 +129,7 @@ project $LAB_PROJECT"
 	fi
 	if command -v sidera >/dev/null; then
 		what="$(sidera version | awk 'NF { print $2; exit }')"
-		[[ "$(printf '%s\nv0.2.0\n' "$what" | sort -V | head -1)" == v0.2.0 ]] && ok "sidera $what" || fail "sidera $what: the lab needs v0.2.0 or later"
+		[[ "$(printf '%s\nv0.5.0\n' "$what" | sort -V | head -1)" == v0.5.0 ]] && ok "sidera $what" || fail "sidera $what: the lab needs v0.5.0 or later"
 		awk '$1 == "lxd" && $3 == "ok" { found = 1 } END { exit !found }' < <(cd "$LAB_DIR" && sidera plugin list 2>/dev/null) &&
 			ok "the LXD plugin of sidera.lock" ||
 			fail "the lab's courses do not load: install the LXD plugin (README.md, Plugins), then run sidera plugin list here"

@@ -34,8 +34,10 @@ def machine(lx, p, m, key, cloud, listening):
     config, devices = instance(p, m, user_data)
     # the first build downloads the seven images at once: one may take more
     # than the default op_timeout
-    lxd.instance(lx, name = name, type = "virtual-machine", image = m["image"], config = config, devices = devices,
-                 state = "running", wait_agent = True, _timeout = "30m")
+    vm = lxd.instance(lx, name = name, type = "virtual-machine", image = m["image"], config = config, devices = devices,
+                      state = "running", wait_agent = True, _timeout = "30m")
+    if not is_known(vm.out.json):
+        return  # simulate: the machine changes first, nothing to ask it yet
 
     # Arch restarts once in its first start, which cuts the answer short; 2 is
     # done, with warnings
