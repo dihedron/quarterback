@@ -59,6 +59,12 @@ type runtime struct {
 	origins      []string               // of the Unknowns, by ID - 1
 	trappedAt    string                 // the first Unknown a truth test met
 	unknownHosts map[*fleet.Host]string // hosts made from an Unknown
+
+	// test mode (.specs/sidera-course-test.md); mocks and calls under mu
+	registry *Registry
+	mocks    map[string]*mock
+	calls    map[string][]starlark.Value
+	unmocked string // the first call with no mock: it fails the test
 }
 
 // reveal returns the value of a secret, registered with the redactor first.
@@ -118,7 +124,7 @@ func newRuntime(events Events, log *slog.Logger, maxSteps uint64, sleep func(con
 	if sleep == nil {
 		sleep = sleepCtx
 	}
-	return &runtime{events: events, log: log, maxSteps: maxSteps, sleep: sleep, hosts: hostCache{}, mode: "apply", unknownHosts: map[*fleet.Host]string{}}
+	return &runtime{events: events, log: log, maxSteps: maxSteps, sleep: sleep, hosts: hostCache{}, mode: "apply", unknownHosts: map[*fleet.Host]string{}, mocks: map[string]*mock{}, calls: map[string][]starlark.Value{}}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

@@ -180,9 +180,18 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 	if host != nil {
 		scope.Host = host.h
 	}
+	var rp *reply
+	if r.testing() {
+		if rp, err = r.replyTo(thr, o, callValue(host, ep, in, opt)); err != nil {
+			return nil, err
+		}
+	}
 	v, err := tk.Op(ctx, sched.Call{Host: scope.Host, Op: o.Name(), Shared: o.Desc.GetHostConcurrent(), Timeout: opt.timeout}, func(ctx context.Context) (any, error) {
-		return o.step(ctx, r, scope, host, ep, in, opt.name)
+		return o.step(ctx, r, scope, host, ep, in, opt.name, rp)
 	})
+	if r.testing() {
+		r.record(o.Name(), callValue(host, ep, in, opt))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +211,7 @@ type answer struct {
 }
 
 // step runs the operation between its two events.
-func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Host, ep *Endpoint, in *Record, label string) (starlark.Value, error) {
+func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Host, ep *Endpoint, in *Record, label string, rp *reply) (starlark.Value, error) {
 	hostName, hostValue := "-", starlark.Value(starlark.None)
 	if host != nil {
 		hostName, hostValue = host.h.Name, host
@@ -227,7 +236,7 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 	}
 	r.emit(scope.TaskID, event.OpStart, attrsOf(map[string]any{"args": args}))
 	start := time.Now()
-	a, err := o.run(ctx, r, scope, ep, in)
+	a, err := o.run(ctx, r, scope, ep, in, rp)
 	took := time.Since(start)
 	end := map[string]any{"ok": err == nil, "duration_ms": took.Milliseconds()}
 	if err != nil {
@@ -281,8 +290,25 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 }
 
 // run is the lifecycle of spec §6: resolve the secrets, check, apply if a
-// change is due, validate the output.
-func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoint, in *Record) (*answer, error) {
+// change is due, validate the output. In test mode, rp is the answer.
+func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoint, in *Record, rp *reply) (*answer, error) {
+	if r.testing() {
+		// the one way past the plugins: never to them
+		if ep != nil {
+			r.mu.Lock()
+			m := r.mocks[ep.op.Name()]
+			r.mu.Unlock()
+			if m != nil && m.fails != "" {
+				return nil, &OpError{Kind: KindEndpoint, Message: fmt.Sprintf("endpoint %s: %s", ep.name, m.message)}
+			}
+		}
+		switch {
+		case rp != nil:
+			return rp.answer()
+		case !o.readsProject():
+			return nil, &OpError{Kind: "internal", Message: "test mode without a mock"}
+		}
+	}
 	if r.checking() {
 		if a := o.unpredictable(r, scope, ep, in); a != nil {
 			return a, nil
@@ -306,6 +332,9 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 		if apply && r.checking() {
 			// the one way to a change: never in check mode
 			return nil, &OpError{Kind: "internal", Message: "check mode reached Apply"}
+		}
+		if r.testing() && (apply || !o.readsProject()) {
+			return nil, &OpError{Kind: "internal", Message: "test mode reached a plugin"}
 		}
 		resp, err := o.provider.Call(ctx, scope, apply, req)
 		if err != nil {
