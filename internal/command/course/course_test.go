@@ -284,6 +284,28 @@ def main(ctx):
 	}
 }
 
+// Lint finds a misspelled argument without running anything (M9).
+func TestLintCalls(t *testing.T) {
+	fs := files()
+	fs["site.star"] = `load("@op//cmd", "cmd")
+
+def main(ctx):
+    for h in ctx.fleet.select("host:*"):
+        cmd.sh(h, scirpt = "true")
+        cmd.shh(h, script = "true")
+        f = spawn(cmd.sh, h, script = "true")
+`
+	dir := project(t, fs)
+	capture(t)
+	c := &Preflight{}
+	c.Args.Course = filepath.Join(dir, "site.star")
+	err := c.Execute(nil)
+	want := "site.star:5:19: cmd.sh: no argument scirpt (did you mean script?)\nsite.star:6:13: cmd has no operation shh (did you mean sh?)\nsite.star:7:9: the future f is never joined"
+	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // The scripts of showcases/ pass shellcheck, as the engine runs them.
 func TestShowcaseScripts(t *testing.T) {
 	bin, err := exec.LookPath("shellcheck")

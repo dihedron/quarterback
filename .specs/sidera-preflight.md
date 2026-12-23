@@ -54,7 +54,7 @@ Spec §7: "A `Future` must be joined in the function that created it; the resolv
 Within each function body (and the module's top level), preflight tracks the **future names**: a local bound by an assignment whose right side is `spawn(...)`, a list comprehension whose element is `spawn(...)`, or another future name. A future name, or a `spawn(...)` call, may appear only:
 
 - in the arguments of `join(...)`, directly or as an element of a list literal;
-- on the right side of an assignment to another local (which becomes a future name), or as the iterable of a comprehension or `for` that builds such a local.
+- on the right side of an assignment to another local (which becomes a future name), or as the iterable of a list comprehension that builds such a local (`gs = [f for f in fs]`). A `for` loop over futures is a finding: the comprehension does what it would.
 
 Any other use is a finding: `a future of spawn at web.star:12 escapes without join: returned`, `... stored in an attribute`, `... passed to deploy()`. A future name that never reaches a `join` in its function is a finding too: `the future fs (web.star:12) is never joined`. `spawn` and `join` are the builtins only when the resolver binds them as predeclared.
 
