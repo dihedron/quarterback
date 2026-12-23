@@ -24,7 +24,7 @@ func Open(root string, cfg *config.Config, offline bool, log *slog.Logger) (*Sto
 	if err != nil {
 		return nil, err
 	}
-	return &Store{Root: root, Lock: l, Offline: offline, Fetcher: &Fetcher{URLs: cfg.Modules.URLs, Timeout: cfg.Modules.Timeout, Log: log}}, nil
+	return &Store{Root: root, Lock: l, Offline: offline, Fetcher: &Git{URLs: cfg.Modules.URLs, Timeout: cfg.Modules.Timeout, Log: log}}, nil
 }
 
 // Git is the loader's callback (lang.LoaderOptions.Git).

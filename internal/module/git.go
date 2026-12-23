@@ -23,10 +23,20 @@ var (
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// Fetcher runs the controller's git, with protocols restricted to https and
-// ssh, no hooks, no submodules and no checkout (spec §5).
-type Fetcher struct {
-	Git     string            // the binary, "git" if empty
+// Fetcher is where modules come from: Git today, an artifact repository
+// such as Nexus tomorrow (backlog B-31).
+type Fetcher interface {
+	// Resolve gives the commit a ref names, and whether the ref moves.
+	Resolve(ctx context.Context, repo, ref string) (commit string, branch bool, err error)
+	// Fetch writes the files of commit into dest, an empty directory,
+	// through Unpack's checks.
+	Fetch(ctx context.Context, repo, commit, dest string) error
+}
+
+// Git fetches with the controller's git, with protocols restricted to https
+// and ssh, no hooks, no submodules and no checkout (spec §5).
+type Git struct {
+	Binary  string            // the git binary, "git" if empty
 	Timeout time.Duration     // per call, DefaultTimeout if zero
 	URLs    map[string]string // repository -> URL, checked with lang.CheckGitURL
 	Log     *slog.Logger
@@ -35,7 +45,7 @@ type Fetcher struct {
 }
 
 // URL is where repo is fetched from.
-func (f *Fetcher) URL(repo string) (string, error) {
+func (f *Git) URL(repo string) (string, error) {
 	if err := lang.CheckRepo(repo); err != nil {
 		return "", err
 	}
@@ -54,7 +64,7 @@ func (f *Fetcher) URL(repo string) (string, error) {
 
 // Resolve gives the commit a ref names, and whether the ref is a branch.
 // A tag wins over a branch of the same name; an annotated tag is peeled.
-func (f *Fetcher) Resolve(ctx context.Context, repo, ref string) (commit string, branch bool, err error) {
+func (f *Git) Resolve(ctx context.Context, repo, ref string) (commit string, branch bool, err error) {
 	if err := lang.CheckRef(ref); err != nil {
 		return "", false, err
 	}
@@ -89,7 +99,7 @@ func (f *Fetcher) Resolve(ctx context.Context, repo, ref string) (commit string,
 
 // Fetch writes the files of commit into dest, an empty directory, through a
 // temporary bare repository and git archive: nothing of the repository runs.
-func (f *Fetcher) Fetch(ctx context.Context, repo, commit, dest string) error {
+func (f *Git) Fetch(ctx context.Context, repo, commit, dest string) error {
 	if !commitPattern.MatchString(commit) {
 		return fmt.Errorf("%s: invalid commit %q", repo, commit)
 	}
@@ -140,8 +150,8 @@ func (f *Fetcher) Fetch(ctx context.Context, repo, commit, dest string) error {
 	return nil
 }
 
-func (f *Fetcher) run(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
-	git := f.Git
+func (f *Git) run(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
+	git := f.Binary
 	if git == "" {
 		git = "git"
 	}
@@ -170,14 +180,14 @@ func (f *Fetcher) run(ctx context.Context, dir string, stdout io.Writer, args ..
 	return nil
 }
 
-func (f *Fetcher) timeout() time.Duration {
+func (f *Git) timeout() time.Duration {
 	if f.Timeout > 0 {
 		return f.Timeout
 	}
 	return DefaultTimeout
 }
 
-func (f *Fetcher) logger() *slog.Logger {
+func (f *Git) logger() *slog.Logger {
 	if f.Log != nil {
 		return f.Log
 	}
