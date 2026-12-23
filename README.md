@@ -10,7 +10,19 @@ The design is in [`.specs/sidereal-core-engine.md`](.specs/sidereal-core-engine.
 
 ## Status
 
-Version 0.2.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+Version 0.3.0, a preview, for trying sidereal out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidereal-plan.md) says what comes next.
+
+New in 0.3.0, the gaps found rebuilding a whole lab (veho's: an LXD VM, an LXD inside it, a PostgreSQL cluster, Garage, Keycloak, OpenLDAP, Nexus, two OCI registries and a proxy) with courses only:
+
+- **A jump through a host made at run time** (spec §5): `host(jump = h)` takes a Host value, such as a VM a course has just built, besides the name of a fleet host.
+- **Templates with secrets**: `template.render` with secrets among its data returns a secret, so a configuration file that holds passwords goes to `file.content(secret_data = ...)` and never shows in events.
+- **`file.unpack(host_src = ...)`**: unpacks an archive already on the host, such as one `file.download` brought, and keeps it.
+- **`cmd.ensure(env = ..., secret_env = ...)`**: the same environment for the check and the apply, so an idempotent script takes a password without it being an argument.
+- **`http.get` and `http.request`**: `ca` trusts a private CA (a file of the project), `user` and `password` (a secret) authenticate, `secret_body` sends a secret body; the Authorization header is dropped on a redirect to another host.
+
+Before upgrading:
+
+- `http.request(body = ...)` takes text, as `file.content(data = ...)` does: write `body = "x"` where 0.2.0 took `body = b"x"`.
 
 New in 0.2.0:
 
@@ -60,6 +72,7 @@ Known limits:
 - There is no check mode, `course test` or modules from git yet (plan M9).
 - The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
 - Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
+- `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
 - Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
 - As root, file operations refuse directories that another account can change, such as a home directory: use `_become = "user"` there.
@@ -82,8 +95,8 @@ The `.deb` and `.rpm` packages are also signed themselves, with the same key; `r
 Plugins are released on their own, signed in the same way with keys of their own. The first is [sidereal-lxd-plugin](https://github.com/dihedron/sidereal-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
 
 ```bash
-tar xzf sidereal-lxd-plugin_0.0.1_Linux_x86_64.tar.gz sidereal-lxd
-sidereal plugin install lxd@0.0.1 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
+tar xzf sidereal-lxd-plugin_0.1.2_Linux_x86_64.tar.gz sidereal-lxd
+sidereal plugin install lxd@0.1.2 ./sidereal-lxd   # copies the binary and pins it in sidereal.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.
