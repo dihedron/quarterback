@@ -179,6 +179,9 @@ func (r *runtime) replyTo(thr *starlark.Thread, o *Operation, call starlark.Valu
 	r.mu.Lock()
 	m := r.mocks[o.Name()]
 	r.mu.Unlock()
+	if m == nil && o.readsProject() {
+		return nil, nil // a real read of the project's file
+	}
 	if m == nil {
 		err := fmt.Errorf("no mock for %s (%s)", o.Name(), callSite(thr))
 		r.mu.Lock()
@@ -241,7 +244,14 @@ func (r *runtime) replyTo(thr *starlark.Thread, o *Operation, call starlark.Valu
 	return &rp, nil
 }
 
-// mocked is what run returns in test mode.
+// readsProject tells the one operation a test runs for real when it has no
+// mock: std's local.read, whose Check reads a file of the project and
+// changes nothing.
+func (o *Operation) readsProject() bool {
+	return o.Plugin == "std" && o.Name() == "local.read"
+}
+
+// answer is what run returns in test mode.
 func (rp *reply) answer() (*answer, error) {
 	if rp.fails != "" {
 		return nil, &OpError{Kind: rp.fails, Message: rp.message}

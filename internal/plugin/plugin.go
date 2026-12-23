@@ -58,6 +58,9 @@ type Options struct {
 	// Manifests starts the plugins only as far as their manifests: without
 	// settings, they describe their operations but run none.
 	Manifests bool
+	// Configure names the plugins configured all the same with Manifests:
+	// course test reads the project through std.
+	Configure []string
 }
 
 // Set is the running plugins and the registry of their operations.
@@ -401,7 +404,7 @@ func (p *Plugin) setUp(ctx context.Context, o Options, callback uint32) error {
 	if p.manifest, err = p.client.GetManifest(ctx, &pluginv1.GetManifestRequest{}); err != nil {
 		return rpc(err)
 	}
-	if o.Manifests {
+	if o.Manifests && !slices.Contains(o.Configure, p.manifest.GetName()) {
 		return nil
 	}
 	settings, refs, err := o.Config.Plugin(p.manifest.GetName(), p.manifest.GetConfig())

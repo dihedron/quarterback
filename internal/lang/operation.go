@@ -302,10 +302,12 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 				return nil, &OpError{Kind: KindEndpoint, Message: fmt.Sprintf("endpoint %s: %s", ep.name, m.message)}
 			}
 		}
-		if rp == nil {
+		switch {
+		case rp != nil:
+			return rp.answer()
+		case !o.readsProject():
 			return nil, &OpError{Kind: "internal", Message: "test mode without a mock"}
 		}
-		return rp.answer()
 	}
 	if r.checking() {
 		if a := o.unpredictable(r, scope, ep, in); a != nil {
@@ -331,7 +333,7 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 			// the one way to a change: never in check mode
 			return nil, &OpError{Kind: "internal", Message: "check mode reached Apply"}
 		}
-		if r.testing() {
+		if r.testing() && (apply || !o.readsProject()) {
 			return nil, &OpError{Kind: "internal", Message: "test mode reached a plugin"}
 		}
 		resp, err := o.provider.Call(ctx, scope, apply, req)

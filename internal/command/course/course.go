@@ -32,6 +32,7 @@ import (
 	"github.com/dihedron/sidera/internal/remote"
 	"github.com/dihedron/sidera/internal/sched"
 	"github.com/dihedron/sidera/internal/secret"
+	"github.com/dihedron/sidera/internal/std"
 	"github.com/dihedron/sidera/pkg/metadata"
 )
 
@@ -493,17 +494,18 @@ func (c *Test) Execute([]string) error {
 		return usage(err)
 	}
 	ctx := context.Background()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true})
+	cfg, err := config.Load(root)
+	if err != nil {
+		return usage(err)
+	}
+	// std only is configured: local.read reads the project in a test
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true, Configure: []string{std.Name}, Config: cfg})
 	if err != nil {
 		return usage(err)
 	}
 	defer plugins.Close()
 	var inv *fleet.Fleet
 	if len(c.Fleet) > 0 {
-		cfg, err := config.Load(root)
-		if err != nil {
-			return usage(err)
-		}
 		if inv, _, err = c.build(ctx, cfg, plugins); err != nil {
 			return usage(err)
 		}

@@ -311,6 +311,7 @@ def main(ctx):
 func TestCourseTest(t *testing.T) {
 	const tests = `load("//web.star", "deploy")
 load("@op//service", "service")
+load("@op//local", "local")
 
 def test_deploy_installs_then_restarts(ctx):
     web = [host("web1"), host("web2")]
@@ -333,6 +334,14 @@ def test_waits_and_retries_at_once(ctx):
     r = attempt(retry, lambda: service.restart(host("web1"), name = "nginx"), attempts = 3, delay = "1h")
     assert.eq(r.ok, False)
     assert.eq(len(mock.calls("service.restart")), 3)
+
+def test_reads_the_project(ctx):
+    assert.eq(local.read(src = "lib/hello.txt").out.content, "hello {{.who}}\n")
+    assert.eq(template.render(local.read(src = "lib/hello.txt").out.content, who = "web1"), "hello web1\n")
+    assert.fails(lambda: local.read(src = "../outside.txt"))
+    mock.op("local.read", returns = {"content": "mocked"})
+    assert.eq(local.read(src = "lib/hello.txt").out.content, "mocked")
+    assert.eq(len(mock.calls("local.read")), 4)
 `
 	course := func(body string) string {
 		return `load("@op//pkg", "pkg")
@@ -346,6 +355,7 @@ def deploy(ctx, hosts):
 	fs := files()
 	fs["web.star"] = course("        attempt(pkg.package, h, name = \"nginx\")\n        service.restart(h, name = \"nginx\")\n")
 	fs["lib/web_test.star"] = tests
+	fs["lib/hello.txt"] = "hello {{.who}}\n"
 	fs[".hidden/x_test.star"] = "def test_x(ctx):\n    fail(\"hidden\")\n"
 	dir := project(t, fs)
 	out := capture(t)
@@ -358,8 +368,8 @@ def deploy(ctx, hosts):
 	}
 	for _, want := range []string{
 		"ok    lib/web_test.star:test_deploy_installs_then_restarts",
-		"FAIL  lib/web_test.star:test_deploy_stops_on_a_failed_install\n      lib/web_test.star:16: assert.fails: lambda did not fail\n      print: before\n",
-		"3 tests, 1 failed\n",
+		"FAIL  lib/web_test.star:test_deploy_stops_on_a_failed_install\n      lib/web_test.star:17: assert.fails: lambda did not fail\n      print: before\n",
+		"4 tests, 1 failed\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("want %q in:\n%s", want, out)

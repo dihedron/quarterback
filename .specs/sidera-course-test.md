@@ -38,6 +38,7 @@ def test_deploy_stops_on_a_failed_install(ctx):
 
 - **Validation:** `name` must be an operation of an installed plugin (`sidera.lock`). The plugins start only as far as their manifests, as in preflight. `returns` is checked against the operation's output schema when `mock.op` is called, so a mock cannot return what the real operation never would. A field left out takes the zero value of its type. The arguments of each call are checked against the input schema as in a run.
 - **No mock:** a call of an operation with no mock fails the test: `no mock for pkg.package (web.star:12)`.
+- **`local.read` is real:** with no mock, `local.read` reads the project's file, through the Check of `std`, as in a run: it changes nothing and reaches nothing outside the project, and it lets a test render a module's real templates. `mock.op("local.read", ...)` replaces it as for any operation.
 - **Endpoints:** a `connect` operation has a default answer, an endpoint and nothing else. It can be mocked to fail.
 - **Results:** a call's Result is the one a run would give: `changed`, `diff`, `out`, and `Outcome` under `attempt`. Failure policies, `max_fail`, `retry` and `at_end` behave as in a run. `retry` does not sleep.
 
@@ -64,7 +65,7 @@ def test_deploy_stops_on_a_failed_install(ctx):
 - **Isolation:** each test starts with no mock and no recorded call. Module globals are frozen, so one test cannot change what another sees.
 - **Nothing reaches outside:**
   - no SSH transport is made;
-  - no plugin operation is called;
+  - no plugin operation is called, except the Check of `local.read` (§3), which reads a file of the project;
   - `wait_for` returns at once, as if the host answered;
   - there is no state store, no lease and no logbook record.
 
@@ -93,7 +94,7 @@ Each test runs as the main task of its own run, through `Program.Run`, with mode
 ## 8. Threat model
 
 - **The code under test** is the operator's own project, trusted as in `course apply`. The step budget and the per-run deadline (`--timeout`, default 1m for a test) bound each test.
-- **No outside effect:** test mode has no transport, calls no Apply or Check, and resolves no secret, and the guard of §7 enforces it in one place. A test therefore cannot change a host even when its mocks are incomplete: an unmocked call fails.
+- **No outside effect:** test mode has no transport, calls no Apply, calls no Check except that of `local.read` (a file of the project, confined to it by `std`), and resolves no secret, and the guard of §7 enforces it in one place. A test therefore cannot change a host even when its mocks are incomplete: an unmocked call fails.
 - **Plugin manifests** are read as in preflight, with `sidera.lock` checked. No operation runs.
 - **Output** goes through the redactor as in a run. Test secrets have fake values, so a real secret cannot appear in a test's output.
 - **Untrusted input:** none beyond the project's files. The test runner adds no parser of its own: test files are Starlark, and mock answers are checked against the manifests' schemas.
