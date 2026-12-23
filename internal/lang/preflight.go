@@ -1,0 +1,680 @@
+package lang
+
+import (
+	"cmp"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"go.starlark.net/resolve"
+	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
+	"go.starlark.net/syntax"
+
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+)
+
+// The static checks of course preflight (.specs/sidera-preflight.md): the
+// operation calls of a module, against the manifests, and its futures.
+
+// finding is one thing preflight reports.
+type finding struct {
+	pos syntax.Position
+	msg string
+}
+
+// checker holds what the checks of a module need from outside it.
+type checker struct {
+	reg     *Registry                              // nil: no operation is checked
+	globals func(label string) starlark.StringDict // a loaded module's globals
+	dir     string                                 // the project, for src
+}
+
+// checkModule reports what is wrong with a module, in the order of its lines.
+func (c checker) checkModule(rel string, src []byte) []error {
+	f, err := fileOptions.Parse(rel, src, 0)
+	if err != nil {
+		return []error{err}
+	}
+	pre := programBuiltins()
+	if err := resolve.File(f, pre.Has, starlark.Universe.Has); err != nil {
+		return []error{err}
+	}
+	var fs []finding
+	if c.reg != nil {
+		fs = c.calls(f)
+	}
+	a := &futures{tracked: map[*syntax.Ident]*future{}, outer: map[*syntax.Ident]*future{}}
+	a.body(f.Stmts)
+	a.end()
+	fs = append(fs, a.found...)
+	slices.SortStableFunc(fs, func(x, y finding) int {
+		return cmp.Or(cmp.Compare(x.pos.Line, y.pos.Line), cmp.Compare(x.pos.Col, y.pos.Col))
+	})
+	errs := make([]error, len(fs))
+	for i, x := range fs {
+		errs[i] = fmt.Errorf("%s: %s", x.pos, x.msg)
+	}
+	return errs
+}
+
+func binding(id *syntax.Ident) *resolve.Binding {
+	b, _ := id.Binding.(*resolve.Binding)
+	return b
+}
+
+// key names a variable: its first binding, the same in the functions that
+// use it as a free variable.
+func key(id *syntax.Ident) *syntax.Ident {
+	if b := binding(id); b != nil {
+		return b.First
+	}
+	return nil
+}
+
+// namespaces finds the names a module binds to operation namespaces: by
+// load("@op//ns", ...), or by a load of a module that re-exports one.
+func (c checker) namespaces(f *syntax.File) map[*syntax.Ident]string {
+	ns := map[*syntax.Ident]string{}
+	for _, s := range f.Stmts {
+		ls, ok := s.(*syntax.LoadStmt)
+		if !ok {
+			continue
+		}
+		label := ls.ModuleName()
+		for i, to := range ls.To {
+			b, from := key(to), ls.From[i].Name
+			if b == nil {
+				continue
+			}
+			if n, ok := strings.CutPrefix(label, "@op//"); ok {
+				if from == n && c.reg.namespaces[n] != nil {
+					ns[b] = n
+				}
+				continue
+			}
+			if c.globals == nil {
+				continue
+			}
+			if m, ok := c.globals(label)[from].(*starlarkstruct.Module); ok && c.reExport(m) {
+				ns[b] = m.Name
+			}
+		}
+	}
+	return ns
+}
+
+// reExport tells whether m is what load("@op//ns", "ns") gives.
+func (c checker) reExport(m *starlarkstruct.Module) bool {
+	ops := c.reg.namespaces[m.Name]
+	if ops == nil || len(m.Members) == 0 {
+		return false
+	}
+	for n, v := range m.Members {
+		b, ok := v.(*starlark.Builtin)
+		if !ok || ops[n] == nil || b.Name() != m.Name+"."+n {
+			return false
+		}
+	}
+	return true
+}
+
+// calls checks the operation calls of a module.
+func (c checker) calls(f *syntax.File) []finding {
+	ns := c.namespaces(f)
+	if len(ns) == 0 {
+		return nil
+	}
+	var fs []finding
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok {
+			return true
+		}
+		dot, ok := call.Fn.(*syntax.DotExpr)
+		if !ok {
+			return true
+		}
+		id, ok := dot.X.(*syntax.Ident)
+		if !ok {
+			return true
+		}
+		if space, ok := ns[key(id)]; ok {
+			fs = append(fs, c.call(space, dot.Name, call)...)
+		}
+		return true
+	})
+	return fs
+}
+
+var optionNames = []string{"_become", "_check", "_name", "_timeout"}
+
+// call checks one call of an operation of namespace space.
+func (c checker) call(space string, name *syntax.Ident, call *syntax.CallExpr) []finding {
+	var fs []finding
+	add := func(pos syntax.Position, format string, args ...any) {
+		fs = append(fs, finding{pos, fmt.Sprintf(format, args...)})
+	}
+	o := c.reg.namespaces[space][name.Name]
+	if o == nil {
+		names := make([]string, 0, len(c.reg.namespaces[space]))
+		for n := range c.reg.namespaces[space] {
+			names = append(names, n)
+		}
+		add(name.NamePos, "%s has no operation %s%s", space, name.Name, suggest(name.Name, names))
+		return fs
+	}
+	type kwarg struct {
+		name  *syntax.Ident
+		value syntax.Expr
+	}
+	var (
+		kwargs         []kwarg
+		positional     int
+		star, starstar bool
+	)
+	for _, a := range call.Args {
+		switch a := a.(type) {
+		case *syntax.BinaryExpr:
+			if id, ok := a.X.(*syntax.Ident); ok && a.Op == syntax.EQ {
+				kwargs = append(kwargs, kwarg{id, a.Y})
+				continue
+			}
+		case *syntax.UnaryExpr:
+			if a.Op == syntax.STAR {
+				star = true
+				continue
+			}
+			if a.Op == syntax.STARSTAR {
+				starstar = true
+				continue
+			}
+		}
+		positional++
+	}
+	if !star {
+		want := ""
+		switch o.Desc.GetKind() {
+		case pluginv1.OperationKind_OPERATION_KIND_TARGET:
+			want = "a host"
+		case pluginv1.OperationKind_OPERATION_KIND_API:
+			want = "an endpoint"
+		}
+		switch {
+		case want == "" && positional > 0:
+			add(name.NamePos, "%s: arguments are given by name", o.Name())
+		case want != "" && positional != 1:
+			add(name.NamePos, "%s: want %s and then arguments by name, got %d positional arguments", o.Name(), want, positional)
+		}
+	}
+	var fields []string
+	types := map[string]*Type{}
+	if o.in != nil {
+		fields, types = o.in.fields, o.in.types
+	}
+	given := map[string]bool{}
+	var options []starlark.Tuple
+	for _, kw := range kwargs {
+		k := kw.name.Name
+		given[k] = true
+		v, literal := literalValue(kw.value)
+		if strings.HasPrefix(k, "_") {
+			if !slices.Contains(optionNames, k) {
+				add(kw.name.NamePos, "%s: unknown option %s (%s)", o.Name(), k, strings.Join(optionNames, ", "))
+			} else if literal {
+				options = append(options, starlark.Tuple{starlark.String(k), v})
+			}
+			continue
+		}
+		t, ok := types[k]
+		if !ok {
+			add(kw.name.NamePos, "%s: no argument %s%s", o.Name(), k, suggest(k, fields))
+			continue
+		}
+		if !literal {
+			continue
+		}
+		at, _ := kw.value.Span()
+		if _, err := t.Check(v, o.Name()+"."+k); err != nil {
+			add(at, "%s", err)
+		}
+		if s, ok := v.(starlark.String); ok && k == "src" && (space == "cmd" || space == "file" || space == "local") && !filepath.IsAbs(string(s)) {
+			if fi, err := os.Stat(filepath.Join(c.dir, string(s))); err != nil || !fi.Mode().IsRegular() {
+				add(at, "src %q: no such file in the project", string(s))
+			}
+		}
+	}
+	if len(options) > 0 {
+		if _, _, err := o.split(options); err != nil {
+			add(name.NamePos, "%s", err)
+		}
+	}
+	if !star && !starstar && o.in != nil {
+		for _, f := range fields {
+			if _, d := o.in.defaults[f]; !given[f] && !d && types[f].kind != "optional" {
+				add(name.NamePos, "%s: missing argument %s", o.Name(), f)
+			}
+		}
+	}
+	return fs
+}
+
+// literalValue is the value of an expression made of literals only.
+func literalValue(e syntax.Expr) (starlark.Value, bool) {
+	switch e := e.(type) {
+	case *syntax.Literal:
+		switch v := e.Value.(type) {
+		case string:
+			if e.Token == syntax.BYTES {
+				return starlark.Bytes(v), true
+			}
+			return starlark.String(v), true
+		case int64:
+			return starlark.MakeInt64(v), true
+		case *big.Int:
+			return starlark.MakeBigInt(v), true
+		case float64:
+			return starlark.Float(v), true
+		}
+	case *syntax.Ident:
+		if b := binding(e); b != nil && b.Scope == resolve.Universal {
+			switch e.Name {
+			case "True", "False", "None":
+				return starlark.Universe[e.Name], true
+			}
+		}
+	case *syntax.ParenExpr:
+		return literalValue(e.X)
+	case *syntax.UnaryExpr:
+		if e.Op == syntax.MINUS || e.Op == syntax.PLUS {
+			if v, ok := literalValue(e.X); ok {
+				if r, err := starlark.Unary(e.Op, v); err == nil {
+					return r, true
+				}
+			}
+		}
+	case *syntax.ListExpr:
+		vs, ok := literalValues(e.List)
+		if ok {
+			return starlark.NewList(vs), true
+		}
+	case *syntax.TupleExpr:
+		vs, ok := literalValues(e.List)
+		if ok {
+			return starlark.Tuple(vs), true
+		}
+	case *syntax.DictExpr:
+		d := starlark.NewDict(len(e.List))
+		for _, x := range e.List {
+			entry, ok := x.(*syntax.DictEntry)
+			if !ok {
+				return nil, false
+			}
+			k, ok := literalValue(entry.Key)
+			if !ok {
+				return nil, false
+			}
+			v, ok := literalValue(entry.Value)
+			if !ok {
+				return nil, false
+			}
+			if err := d.SetKey(k, v); err != nil {
+				return nil, false
+			}
+		}
+		return d, true
+	}
+	return nil, false
+}
+
+func literalValues(es []syntax.Expr) ([]starlark.Value, bool) {
+	vs := make([]starlark.Value, len(es))
+	for i, x := range es {
+		v, ok := literalValue(x)
+		if !ok {
+			return nil, false
+		}
+		vs[i] = v
+	}
+	return vs, true
+}
+
+// suggest is " (did you mean x?)" when x is the one nearest name, at most two
+// edits away; "" otherwise.
+func suggest(name string, names []string) string {
+	best, n := "", 0
+	dist := 3
+	for _, c := range names {
+		switch d := editDistance(name, c); {
+		case d < dist:
+			best, dist, n = c, d, 1
+		case d == dist:
+			n++
+		}
+	}
+	if n != 1 {
+		return ""
+	}
+	return " (did you mean " + best + "?)"
+}
+
+// editDistance is the Levenshtein distance of a and b, in bytes.
+func editDistance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		prev := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			prev, row[j] = row[j], min(row[j]+1, row[j-1]+1, prev+cost)
+		}
+	}
+	return row[len(b)]
+}
+
+// --- Futures (spec §7; .specs/sidera-preflight.md §4) ---
+
+// future is a name bound to futures.
+type future struct {
+	name   string
+	pos    syntax.Position
+	joined bool // or handed to another future name, or already reported
+}
+
+// futures checks one function body: a future is joined in the function
+// that made it, and goes nowhere else.
+type futures struct {
+	tracked map[*syntax.Ident]*future // this function's future names
+	outer   map[*syntax.Ident]*future // those of the enclosing functions
+	found   []finding
+}
+
+func predeclared(e syntax.Expr, name string) bool {
+	id, ok := e.(*syntax.Ident)
+	if !ok || id.Name != name {
+		return false
+	}
+	b := binding(id)
+	return b != nil && b.Scope == resolve.Predeclared
+}
+
+func isSpawn(e syntax.Expr) bool {
+	call, ok := e.(*syntax.CallExpr)
+	return ok && predeclared(call.Fn, "spawn")
+}
+
+// nested starts the check of a function inside this one.
+func (a *futures) nested() *futures {
+	outer := map[*syntax.Ident]*future{}
+	for b, f := range a.outer {
+		outer[b] = f
+	}
+	for b, f := range a.tracked {
+		outer[b] = f
+	}
+	return &futures{tracked: map[*syntax.Ident]*future{}, outer: outer}
+}
+
+// end reports the future names of the body that were never joined.
+func (a *futures) end() {
+	for _, f := range a.tracked {
+		if !f.joined {
+			a.found = append(a.found, finding{f.pos, fmt.Sprintf("the future %s is never joined", f.name)})
+		}
+	}
+}
+
+func (a *futures) child(c *futures) { a.found = append(a.found, c.found...) }
+
+// isFuture tells whether e gives futures: a spawn, a future name, or a list
+// of them, made by hand, by a comprehension or by +.
+func (a *futures) isFuture(e syntax.Expr) bool {
+	switch e := e.(type) {
+	case *syntax.CallExpr:
+		return isSpawn(e)
+	case *syntax.Ident:
+		return a.tracked[key(e)] != nil
+	case *syntax.ParenExpr:
+		return a.isFuture(e.X)
+	case *syntax.ListExpr:
+		if len(e.List) == 0 {
+			return false
+		}
+		for _, x := range e.List {
+			if !a.isFuture(x) {
+				return false
+			}
+		}
+		return true
+	case *syntax.Comprehension:
+		if e.Curly {
+			return false
+		}
+		if a.isFuture(e.Body) {
+			return true
+		}
+		for _, cl := range e.Clauses {
+			if fc, ok := cl.(*syntax.ForClause); ok && a.isFuture(fc.X) {
+				if id, ok := e.Body.(*syntax.Ident); ok && identIn(id, fc.Vars) {
+					return true
+				}
+			}
+		}
+	case *syntax.BinaryExpr:
+		return e.Op == syntax.PLUS && a.isFuture(e.X) && a.isFuture(e.Y)
+	}
+	return false
+}
+
+// identIn tells whether id is one of the names a for clause binds.
+func identIn(id *syntax.Ident, vars syntax.Expr) bool {
+	v, ok := vars.(*syntax.Ident)
+	return ok && key(v) == key(id)
+}
+
+func (a *futures) body(stmts []syntax.Stmt) {
+	for _, s := range stmts {
+		a.stmt(s)
+	}
+}
+
+func (a *futures) stmt(s syntax.Stmt) {
+	switch s := s.(type) {
+	case *syntax.AssignStmt:
+		if a.assign(s.LHS, s.RHS, s.Op) {
+			return
+		}
+		reason := "used"
+		switch s.LHS.(type) {
+		case *syntax.DotExpr, *syntax.IndexExpr:
+			reason = "stored"
+		}
+		a.expr(s.RHS, reason)
+		if _, ok := s.LHS.(*syntax.Ident); !ok {
+			a.expr(s.LHS, "used")
+		}
+	case *syntax.ExprStmt:
+		a.expr(s.X, "discarded")
+	case *syntax.ReturnStmt:
+		if s.Result != nil {
+			a.expr(s.Result, "returned")
+		}
+	case *syntax.IfStmt:
+		a.expr(s.Cond, "used")
+		a.body(s.True)
+		a.body(s.False)
+	case *syntax.ForStmt:
+		a.expr(s.X, "used in a for loop")
+		a.body(s.Body)
+	case *syntax.WhileStmt:
+		a.expr(s.Cond, "used")
+		a.body(s.Body)
+	case *syntax.DefStmt:
+		for _, p := range s.Params {
+			a.expr(p, "used as a default")
+		}
+		c := a.nested()
+		c.body(s.Body)
+		c.end()
+		a.child(c)
+	}
+}
+
+// assign binds futures to names, element by element; false when the
+// assignment is not one of futures to plain names.
+func (a *futures) assign(lhs, rhs syntax.Expr, op syntax.Token) bool {
+	if l, ok := lhs.(*syntax.TupleExpr); ok && op == syntax.EQ {
+		var r []syntax.Expr
+		switch x := rhs.(type) {
+		case *syntax.TupleExpr:
+			r = x.List
+		case *syntax.ListExpr:
+			r = x.List
+		}
+		if len(r) != len(l.List) {
+			return false
+		}
+		for i := range r {
+			if _, ok := l.List[i].(*syntax.Ident); !ok || !a.isFuture(r[i]) {
+				return false
+			}
+		}
+		for i := range r {
+			a.assign(l.List[i], r[i], op)
+		}
+		return true
+	}
+	id, ok := lhs.(*syntax.Ident)
+	if !ok || !a.isFuture(rhs) {
+		return false
+	}
+	b := key(id)
+	if op != syntax.EQ && (op != syntax.PLUS_EQ || a.tracked[b] == nil) {
+		return false
+	}
+	a.consume(rhs)
+	if b != nil && a.tracked[b] == nil {
+		a.tracked[b] = &future{name: id.Name, pos: id.NamePos}
+	}
+	if b != nil && op == syntax.EQ {
+		a.tracked[b].joined = false
+	}
+	return true
+}
+
+// consume walks futures handed to a future name: the names hand theirs on,
+// and the arguments of the spawns are checked.
+func (a *futures) consume(e syntax.Expr) {
+	switch e := e.(type) {
+	case *syntax.CallExpr:
+		a.args(e)
+	case *syntax.Ident:
+		if f := a.tracked[key(e)]; f != nil {
+			f.joined = true
+		}
+	case *syntax.ParenExpr:
+		a.consume(e.X)
+	case *syntax.ListExpr:
+		for _, x := range e.List {
+			a.consume(x)
+		}
+	case *syntax.BinaryExpr:
+		a.consume(e.X)
+		a.consume(e.Y)
+	case *syntax.Comprehension:
+		for _, cl := range e.Clauses {
+			switch cl := cl.(type) {
+			case *syntax.ForClause:
+				if a.isFuture(cl.X) {
+					a.consume(cl.X)
+				} else {
+					a.expr(cl.X, "used")
+				}
+			case *syntax.IfClause:
+				a.expr(cl.Cond, "used")
+			}
+		}
+		if _, ok := e.Body.(*syntax.Ident); !ok {
+			a.consume(e.Body)
+		}
+	}
+}
+
+// args checks the arguments of a call: a future passed to a function escapes.
+func (a *futures) args(call *syntax.CallExpr) {
+	to := "a call"
+	if id, ok := call.Fn.(*syntax.Ident); ok {
+		to = id.Name + "()"
+	} else if d, ok := call.Fn.(*syntax.DotExpr); ok {
+		to = d.Name.Name + "()"
+	}
+	for _, x := range call.Args {
+		a.expr(x, "passed to "+to)
+	}
+}
+
+// expr reports the futures in e, which goes where reason says.
+func (a *futures) expr(e syntax.Expr, reason string) {
+	syntax.Walk(e, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Ident:
+			b := key(n)
+			if f := a.tracked[b]; f != nil && !f.joined {
+				f.joined = true // reported once
+				a.found = append(a.found, finding{n.NamePos, fmt.Sprintf("the future %s (%s) escapes without join: %s", f.name, f.pos, reason)})
+			} else if f := a.outer[b]; f != nil {
+				a.found = append(a.found, finding{n.NamePos, fmt.Sprintf("the future %s (%s) escapes without join: captured by a nested function", f.name, f.pos)})
+			}
+		case *syntax.CallExpr:
+			switch {
+			case predeclared(n.Fn, "join"):
+				a.join(n)
+			case isSpawn(n):
+				pos, _ := n.Span()
+				a.found = append(a.found, finding{pos, "a future of spawn escapes without join: " + reason})
+				a.args(n)
+			default:
+				a.expr(n.Fn, "used")
+				a.args(n)
+			}
+			return false
+		case *syntax.LambdaExpr:
+			c := a.nested()
+			c.expr(n.Body, "returned")
+			a.child(c)
+			return false
+		}
+		return true
+	})
+}
+
+// join marks the futures in its arguments joined.
+func (a *futures) join(call *syntax.CallExpr) {
+	syntax.Walk(call, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Ident:
+			if f := a.tracked[key(n)]; f != nil {
+				f.joined = true
+			} else if f := a.outer[key(n)]; f != nil {
+				a.found = append(a.found, finding{n.NamePos, fmt.Sprintf("the future %s (%s) escapes without join: captured by a nested function", f.name, f.pos)})
+			}
+		case *syntax.CallExpr:
+			if n != call && !isSpawn(n) && !predeclared(n.Fn, "range") {
+				a.args(n)
+				return false
+			}
+		case *syntax.LambdaExpr:
+			return false
+		}
+		return true
+	})
+}

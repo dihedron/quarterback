@@ -378,7 +378,9 @@ func parseParams(kvs []string) (map[string]string, error) {
 }
 
 // Preflight loads a course and checks it without running it: the load graph, the
-// entry function and the parameter declarations.
+// entry function, the parameter declarations, and the static checks of
+// .specs/sidera-preflight.md (operation calls against the manifests, futures
+// that escape without join, the files named by src).
 type Preflight struct {
 	Target
 	MaxSteps uint64 `long:"max-steps" description:"Step budget of each module's top level" default:"10000000"`
@@ -401,7 +403,7 @@ func (c *Preflight) Execute([]string) error {
 		return usage(err)
 	}
 	defer func() { _ = l.Close() }()
-	p, err := lang.Lint(l, file, entry)
+	p, err := lang.Lint(l, file, entry, plugins.Registry)
 	if err != nil {
 		return usage(err)
 	}

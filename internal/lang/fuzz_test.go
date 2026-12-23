@@ -75,3 +75,19 @@ func FuzzMarkers(f *testing.F) {
 		}
 	})
 }
+
+// FuzzPreflight: preflight walks the text of every module of a course. The
+// checks never panic, whatever the text.
+func FuzzPreflight(f *testing.F) {
+	for _, s := range []string{
+		"def f(h):\n    t.on(h, name = \"x\", imgae = [1, {2: -3.5}], _timeout = \"1m\")\n",
+		"def f():\n    a, b = spawn(g), spawn(g)\n    fs = [spawn(g, i) for i in range(2)]\n    fs += [a]\n    return join(fs + [b])\n",
+		"def f(x):\n    x.y = spawn(g)\n    k = lambda: [spawn(g) for z in x]\n    for q in x:\n        g(*x, **x)\n",
+	} {
+		f.Add(s)
+	}
+	reg := preflightRegistry(f)
+	f.Fuzz(func(t *testing.T, body string) {
+		preflightCheck(t, reg, body)
+	})
+}

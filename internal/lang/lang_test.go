@@ -330,7 +330,7 @@ func TestEntry(t *testing.T) {
 	dir := project(t, siteFiles("def main(ctx):\n    pass\n"))
 	l, _ := NewLoader(LoaderOptions{Root: dir})
 	defer func() { _ = l.Close() }()
-	if _, err := Lint(l, filepath.Join(dir, "site.star"), ""); err != nil {
+	if _, err := Lint(l, filepath.Join(dir, "site.star"), "", nil); err != nil {
 		t.Fatal(err)
 	}
 }
