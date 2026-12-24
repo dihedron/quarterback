@@ -29,3 +29,6 @@ build/
 # state and local settings of the lab of virtual machines
 /test/lab/.state/
 /test/lab/lab.local.env
+/test/lab/soak/.state/
+/test/lab/soak/.soak/
+/test/lab/soak/.sidera/
