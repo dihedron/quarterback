@@ -662,6 +662,12 @@ func TestDownloadAndHTTP(t *testing.T) {
 		`kind(http.get, url = "`+tlsSrv.URL+`")`,
 		`kind(http.get, url = "`+tlsSrv.URL+`", ca = "none.pem")`,
 		`kind(http.get, url = "`+tlsSrv.URL+`", ca = "nope.pem")`)
+	// the same CA as text, as a module from Git passes it
+	b.want(`["private", "private", "invalid_argument", "invalid_argument"]`,
+		`http.get(url = "`+tlsSrv.URL+`", ca_pem = local.read(src = "ca.pem").out.content).out.body`,
+		`http.request(url = "`+tlsSrv.URL+`", method = "GET", ca_pem = local.read(src = "ca.pem").out.content).out.body`,
+		`kind(http.get, url = "`+tlsSrv.URL+`", ca_pem = "no")`,
+		`kind(http.get, url = "`+tlsSrv.URL+`", ca = "ca.pem", ca_pem = local.read(src = "ca.pem").out.content)`)
 }
 
 // What changes a system runs in the lab; here, what is refused before.
