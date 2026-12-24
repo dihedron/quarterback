@@ -1,0 +1,26 @@
+== Building from source
+
+sidera is a Go program with no C code. With Go at the version `go.mod` names:
+
+[source,bash]
+----
+git clone https://github.com/dihedron/sidera.git
+cd sidera
+go build -o sidera ./cmd/sidera
+----
+
+That program lacks only the build information that `sidera version -v` prints: the commit, the date and the builder.
+
+The releases are built with `make`, which needs https://goreleaser.com[GoReleaser] v2 and golangci-lint v2 as well:
+
+[source,bash]
+----
+make          # lint, then build for this platform into dist/
+make test     # the tests, with coverage
+make docs     # this manual, into build/docs/
+make help     # every target
+----
+
+`make docs` needs Go, `curl`, `sha256sum` and `unzip`: it installs the pinned version of aldvs, which sets the manual, and downloads the `sidera` theme, which it checks against its pinned SHA-256.
+
+`RELEASING.md` in the repository says how a release is tagged, built, signed and published.

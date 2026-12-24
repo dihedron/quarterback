@@ -1,0 +1,36 @@
+= The sidera Manual
+sidera
+:doctype: book
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:imagesdir: common/artwork
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: sidera is an agentless automation engine: courses written in Starlark drive operations on a fleet of hosts reached over SSH
+
+[preface]
+== About this manual
+
+It describes sidera version {revnumber}, built on {revdate}.
+
+sidera is an agentless automation engine: https://github.com/dihedron/sidera[]. Courses, programs written in Starlark, run operations on the hosts of a fleet, which sidera reaches over SSH with nothing installed on them but `sshd` and a POSIX shell, and every run is kept in a logbook. Copyright © 2025–2026 Andrea Funtò; the software is licensed under the MIT License. Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+The manual grows with the product. This edition holds its first part, Setup: what a release holds, how to check and install it, a first project, plugins, building from source, and upgrading.
+
+= Setup
+
+include::manual/11-what-sidera-is.adoc[]
+
+include::manual/12-checking-a-release.adoc[]
+
+include::manual/13-installing.adoc[]
+
+include::manual/14-a-first-project.adoc[]
+
+include::manual/15-plugins.adoc[]
+
+include::manual/16-building.adoc[]
+
+include::manual/17-upgrading.adoc[]

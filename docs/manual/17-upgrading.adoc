@@ -1,0 +1,17 @@
+== Upgrading and removing
+
+=== Upgrading
+
+`sidera version -u` says whether a newer release exists. Until 1.0.0, a release may change the language, the plugin protocol or the configuration: the README's Status section lists, for each release, what is new and what to do before upgrading. Read it for every release between yours and the new one.
+
+Install the new release as you installed the first (<<Installing>>): the package manager replaces the package, and a new archive replaces the program. A project needs nothing else, unless the Status section says so. After upgrading, `sidera plugin list` shows whether the project's plugins still start: a plugin built for an older protocol may need its own new release.
+
+=== Removing
+
+[source,bash]
+----
+sudo apt remove sidera     # or dnf, zypper, apk del
+rm ~/.local/bin/sidera     # if installed from an archive
+----
+
+sidera keeps the installed plugins in `~/.local/share/sidera/plugins` (or `$XDG_DATA_HOME/sidera/plugins`): remove that directory to remove them. Each project keeps its logbook and fetched modules in its own `.sidera/` directory, and its pins in `sidera.lock`. Nothing was installed on the hosts, so there is nothing to remove from them.

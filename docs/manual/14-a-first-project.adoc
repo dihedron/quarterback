@@ -1,0 +1,73 @@
+== A first project
+
+A project is a directory: the courses, the fleet, the files they send, and `sidera.yaml` with the project's settings. sidera finds the project from the directory you run it in. It keeps its own state under `.sidera/` there: the logbook in `.sidera/runs`, and the modules it fetches from Git in `.sidera/modules`.
+
+=== The fleet
+
+`fleet.star` names the hosts and groups the courses may reach. It runs once, before any course, and can do nothing but describe them:
+
+[source,python]
+----
+# fleet.star
+group("web", vars = {"site": "example.org"})
+host("web-01", address = "203.0.113.11", user = "deploy", become = "sudo",
+     groups = ["web"])
+host("web-02", address = "203.0.113.12", user = "deploy", become = "sudo",
+     groups = ["web"])
+----
+
+`sidera fleet show` prints the fleet as sidera sees it: each host, its address and user, its groups, and each variable with where it came from.
+
+=== The settings
+
+`sidera.yaml` is optional. It says where the fleet comes from, how many hosts to work on at once, and which keys to log in with:
+
+[source,yaml]
+----
+# sidera.yaml
+fleet: [fleet.star]
+forks: 20
+ssh:
+  identities: [~/.ssh/deploy]
+----
+
+`sidera config show` prints the settings in force, each with where it came from.
+
+=== Reaching the hosts
+
+sidera logs in with the keys in `~/.ssh`, those named in `sidera.yaml`, or the ssh-agent, as the user the fleet names, or else as you. A host must be in `~/.ssh/known_hosts`. For a host you have not reached before, `--accept-new-hostkeys` records its key on the first run: use it only when you trust the network between you and the host. A host needs `sshd`, a POSIX `sh` and, for `become`, `sudo` or `doas`; nothing else is installed or left on it.
+
+=== A course
+
+[source,python]
+----
+# site.star
+load("@op//file", "file")
+load("@op//pkg", "pkg")
+
+def main(ctx):
+    def web(h):
+        pkg.package(h, name = "nginx", _become = True)
+        file.content(h, path = "/var/www/html/index.html",
+                     data = "Hello from %s\n" % h.name, _become = True)
+    parallel(ctx.fleet.group("web"), web)
+----
+
+`main(ctx)` is where a course starts. `ctx.fleet.group("web")` is the hosts of the group, and `parallel` calls `web` for each of them at once. Each operation takes the host first; `_become = True` runs it as root through the host's `become`.
+
+=== Checking, simulating and applying
+
+[source,bash]
+----
+sidera course preflight site.star   # checks the course without running it
+sidera course simulate site.star    # says what apply would change, changing nothing
+sidera course apply site.star       # makes the changes
+sidera course apply site.star       # a second run changes nothing
+sidera logbook list                 # the runs, newest first
+----
+
+`preflight` loads the course and checks its operation names, arguments and files; it reaches no host, so run it as you write. `simulate` and `apply` reach every host the course selects, and `--limit 'host:web-01'` narrows them. `--detailed-exitcode` makes `apply` and `simulate` exit 2 when something changed, or would.
+
+=== The lockfile
+
+`sidera.lock` pins what the project runs besides sidera itself: each plugin, by version and the SHA-256 of its binary for each platform, and each module from Git, by commit and a hash of its files. sidera writes it, and refuses to start a plugin or load a module that does not match it. Commit it with the project, so that everyone who runs the project runs the same code.
