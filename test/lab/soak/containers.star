@@ -16,8 +16,8 @@ PARAMS = params(
 )
 
 KINDS = {
-    "a": {"image": "images:alpine/3.23/cloud", "packages": "doas, openssh-server", "become": "doas", "groups": "openrc", "memory": "96MiB"},
-    "d": {"image": "images:debian/12/cloud", "packages": "sudo, openssh-server", "become": "sudo", "groups": "systemd", "memory": "192MiB"},
+    "a": {"image": "images:alpine/3.23/cloud", "packages": "doas, openssh-server", "become": "doas", "groups": "openrc", "memory": "128MiB"},
+    "d": {"image": "images:debian/12/cloud", "packages": "sudo, openssh-server", "become": "sudo", "groups": "systemd", "memory": "384MiB"},
 }
 
 def names(p):
@@ -49,7 +49,7 @@ def container(lx, p, k, i, key, cloud):
                  },
                  devices = {"root": {"type": "disk", "path": "/", "pool": p.pool, "size": "2GiB"}, "eth0": {"type": "nic", "network": p.network, "name": "eth0", "ipv4.address": "%s.%d" % (p.subnet, host)}})
     for _ in range(3):
-        r = attempt(lxd.exec_query, lx, instance = name, argv = ["cloud-init", "status", "--wait"])
+        r = attempt(lxd.exec_query, lx, instance = name, argv = ["cloud-init", "status", "--wait"], _timeout = "10m")
         if r.ok and r.value.out.rc in (0, 2):
             return name
     fail("%s: cloud-init did not finish" % name)

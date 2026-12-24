@@ -5,7 +5,15 @@
 # churn.star); this script drives them, injects the faults, samples the
 # processes and writes one JSON line per iteration in .soak/RUN/.
 # shellcheck disable=SC2015 # "check && ok || fail": ok does not fail
-set -euo pipefail
+set -Eeuo pipefail
+# a set -e exit names its line, so a stop is never silent
+on_err() {
+	local rc=$? line=$1 cmd=$2
+	[[ $- == *e* ]] || return 0
+	echo "$(date -u +%H:%M:%S) error: line $line: $cmd (exit $rc)" >&2
+	if [[ -n "${RUN:-}" ]]; then echo "error: line $line: $cmd (exit $rc)" >>"$RUN/status"; fi
+}
+trap 'on_err "$LINENO" "$BASH_COMMAND"' ERR
 
 SOAK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAB_DIR="$(cd "$SOAK_DIR/.." && pwd)"
@@ -105,11 +113,11 @@ run() {
 		s="/proc/$pid/status"
 		r=$(awk '/^VmRSS/ { print $2 }' "$s" 2>/dev/null || echo 0)
 		t=$(awk '/^Threads/ { print $2 }' "$s" 2>/dev/null || echo 0)
-		f=$(find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+		f=$({ find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 2>/dev/null || true; } | wc -l)
 		((${r:-0} > RSS)) && RSS=$r
 		((${f:-0} > FDS)) && FDS=$f
 		((${t:-0} > THREADS)) && THREADS=$t
-		kids+=" $(pgrep -P "$pid" | tr '\n' ' ')"
+		kids+=" $({ pgrep -P "$pid" || true; } | tr '\n' ' ')"
 		if ((SECONDS - start > SOAK_HANG)); then
 			HUNG=1
 			kill -9 "$pid" 2>/dev/null || true
@@ -148,15 +156,15 @@ failure() {
 # same WHAT WANT GOT: the two sets of host names are equal.
 same() {
 	local a b
-	a=$(tr ' ' '\n' <<<"$2" | grep -v '^$' | sort -u | tr '\n' ' ')
-	b=$(tr ' ' '\n' <<<"$3" | grep -v '^$' | sort -u | tr '\n' ' ')
+	a=$(tr ' ' '\n' <<<"$2" | { grep -v '^$' || true; } | sort -u | tr '\n' ' ')
+	b=$(tr ' ' '\n' <<<"$3" | { grep -v '^$' || true; } | sort -u | tr '\n' ' ')
 	[[ "$a" == "$b" ]] || failure "$1: want [$a], got [$b]"
 }
 
 # errors_named FILE: every failed operation names its host and operation.
 errors_named() {
 	local bad
-	bad=$(jq -r 'select(.type == "op.end" and .attrs.ok == false and ((.attrs.host // "") == "" or (.attrs.op // "") == "")) | .seq' "$1" | head -1)
+	bad=$({ jq -r 'select(.type == "op.end" and .attrs.ok == false and ((.attrs.host // "") == "" or (.attrs.op // "") == "")) | .seq' "$1" || true; } | head -1)
 	[[ -z "$bad" ]] || failure "$1: a failed operation without its host or operation (event $bad)"
 }
 
@@ -242,8 +250,8 @@ iteration() {
 			unfault "$victim"
 			((RC <= 2)) || failure "converge under fault $kind exited $RC"
 			# the hosts the fault did not reach converge as predicted
-			other=$(tr ' ' '\n' <<<"$want" | grep -vx "$victim" | tr '\n' ' ')
-			same "converge under $kind on $victim" "$other" "$(tr ' ' '\n' <<<"$got" | grep -vx "$victim" | tr '\n' ' ')"
+			other=$(tr ' ' '\n' <<<"$want" | { grep -vx "$victim" || true; } | tr '\n' ' ')
+			same "converge under $kind on $victim" "$other" "$(tr ' ' '\n' <<<"$got" | { grep -vx "$victim" || true; } | tr '\n' ' ')"
 			sleep 5
 			apply repair "$bin" --detailed-exitcode soak.star
 			((RC == 0 || RC == 2)) || failure "repair after $kind exited $RC: $(failed "$IT/repair.jsonl" | head -3 | tr '\n' ';')"
@@ -255,9 +263,17 @@ iteration() {
 	kill)
 		kind=controller
 		(cd "$SOAK_DIR" && exec "$bin" course apply -o json --timeout "$SOAK_TIMEOUT" soak.star) >"$IT/killed.jsonl" 2>&1 &
-		local kpid=$! waited=0
-		sleep $((5 + RANDOM % 10))
+		local kpid=$! waited=0 at=$((20 + RANDOM % 400)) done_ops=0
+		# killed after a random number of its ~700 operations, never after its end
+		while kill -0 "$kpid" 2>/dev/null; do
+			done_ops=$({ grep -c '"op.end"' "$IT/killed.jsonl" || true; })
+			((done_ops < at)) || break
+			sleep 0.2
+		done
 		kill -9 "$kpid" 2>/dev/null || true
+		if grep -q '"run.end"' "$IT/killed.jsonl"; then
+			failure "the controller kill came after the run's end ($done_ops of $at operations)"
+		fi
 		wait "$kpid" 2>/dev/null || true
 		pkill -9 -f "$STATE/sidera" 2>/dev/null || true # its plugins
 		# the next runs wait for the dead run's leases, or take them over
@@ -293,7 +309,7 @@ iteration() {
 		wait "$pa" || true
 		wait "$pb" || true
 		local both
-		both=$(comm -12 <(changed "$IT/run-a.jsonl" | tr ' ' '\n' | sort) <(changed "$IT/run-b.jsonl" | tr ' ' '\n' | sort) | grep -v '^$' | tr '\n' ' ')
+		both=$(comm -12 <(changed "$IT/run-a.jsonl" | tr ' ' '\n' | sort) <(changed "$IT/run-b.jsonl" | tr ' ' '\n' | sort) | { grep -v '^$' || true; } | tr '\n' ' ')
 		[[ -z "$both" ]] || failure "two runs changed the same hosts: $both"
 		errors_named "$IT/run-a.jsonl"
 		errors_named "$IT/run-b.jsonl"
@@ -320,13 +336,16 @@ iteration() {
 	done
 	run tests "$bin" course test .
 	((RC == 0)) || failure "course test exited $RC"
-	(cd "$REPO_DIR/showcases" && "$bin" course test . >"$IT/showcases.out" 2>&1) || failure "course test of the showcases failed"
+	for d in "$REPO_DIR"/showcases/*/; do
+		compgen -G "$d*_test.star" >/dev/null || continue
+		(cd "$d" && "$bin" course test .) >>"$IT/showcases.out" 2>&1 || failure "course test of showcase $(basename "$d") failed"
+	done
 
 	# limits
 	apply limits "$bin" limits.star
 	((RC == 0)) || failure "limits.star exited $RC: $(tail -2 "$IT/limits.err" | tr '\n' ' ')"
 	run budget "$bin" course apply -o json --max-steps 100000 limits.star:budget
-	((RC == 1)) && grep -qi 'step' "$IT/budget.jsonl" "$IT/budget.err" || failure "the step budget did not stop limits.star:budget (exit $RC)"
+	((RC == 4)) && grep -qi 'step' "$IT/budget.jsonl" "$IT/budget.err" || failure "the step budget did not stop limits.star:budget (exit $RC)"
 
 	# plugin churn, every other iteration
 	if ((i % 2 == 0)); then
@@ -367,6 +386,14 @@ cmd_run() {
 	end=$((SECONDS + SOAK_HOURS * 3600))
 	say "soak $RUN: ${SOAK_HOURS}h, seed $SOAK_SEED, $(containers | wc -l) containers, $(machines | wc -l) machines" | tee "$RUN/status"
 	trap 'for c in $(containers); do unfault "$c"; done; say "stopped" >>"$RUN/status"' EXIT
+	# the baseline: every host converged once, then quiet
+	IT="$RUN/baseline" PEAK_RSS=0 PEAK_FDS=0
+	mkdir -p "$IT"
+	apply converge "$STATE/sidera" soak.star
+	((RC == 0)) || die "the baseline converge failed: $(failed "$IT/converge.jsonl" | head -5 | tr '\n' ';')"
+	apply quiet "$STATE/sidera" --detailed-exitcode soak.star
+	((RC == 0)) || die "the baseline is not quiet (exit $RC): [$(changed "$IT/quiet.jsonl")]"
+	say "baseline: converged and quiet" | tee -a "$RUN/status"
 	while ((SECONDS < end)); do
 		seed=$((SOAK_SEED + i))
 		ITSTART=$SECONDS
