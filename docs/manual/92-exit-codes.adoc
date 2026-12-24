@@ -1,0 +1,24 @@
+[appendix]
+== Exit statuses
+
+Every command of sidera ends with one of these statuses; `sidera course apply` and `sidera course simulate` give `2` only with `--detailed-exitcode`.
+
+[cols="1,6"]
+|===
+| Code | Meaning
+
+| `0`
+| Success. With `--detailed-exitcode`: success, and nothing changed.
+
+| `1`
+| A failure the course did not tolerate: more hosts failed than `max_fail` allows, or the course raised an error. For the other commands: the command failed.
+
+| `2`
+| With `--detailed-exitcode` only: success, and something changed (with `simulate`: would change).
+
+| `3`
+| Nothing ran: a usage error, or an error in the configuration, the lockfile, a plugin or a schema, found before the first operation.
+
+| `4`
+| The run was aborted: by its deadline (`--timeout`), by the step budget (`--max-steps`), or by an interrupt.
+|===

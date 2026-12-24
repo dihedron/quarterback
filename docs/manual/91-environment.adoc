@@ -1,0 +1,44 @@
+[appendix]
+== The environment
+
+sidera reads few environment variables, and no course sees any of them: a course reads the environment only through a secret, `secret("env:NAME")`, which reads the variable `NAME` when an operation needs its value. Plugins start with an empty environment.
+
+[cols="2,5"]
+|===
+| Variable | Meaning
+
+| `SIDERA_LOG_LEVEL`
+| turns on sidera's own log, apart from the events of runs: `debug`, `info`, `warn`, `error`, or `off` (the default)
+
+| `SIDERA_LOG_STREAM`
+| where that log goes: `stderr` (the default), `stdout`, or `file`, which writes `sidera-PID.log` in the working directory, readable by its owner only
+
+| `SIDERA_CPU_PROFILE`
+| a file to write a CPU profile of the command to, for performance work
+
+| `SIDERA_MEM_PROFILE`
+| a file to write a heap profile to when the command ends
+
+| `SIDERA_DOTENV`
+| a `.env` file to load into sidera's environment before anything else, so that its variables are there for the others and for `env:` secrets; a file that holds secrets must be kept as safe as the secrets
+
+| `SSH_AUTH_SOCK`
+| the SSH agent that sidera asks for keys after the files of `ssh.identities`
+
+| `HOME`
+| where `~` starts: `~/.ssh/known_hosts`, `~/.local/share/sidera`, the paths of `sidera.yaml` that start with `~`
+
+| `XDG_DATA_HOME`
+| when it is an absolute path, where the plugins are installed, under `sidera/plugins`; else `~/.local/share/sidera/plugins`
+
+| `NO_COLOR`
+| when it is not empty, the `human` output uses no colour
+
+| `TERM`
+| when it is `dumb`, the `human` output draws no live view and uses no colour, as when it does not write to a terminal
+
+| `SIDERA_PLUGIN`
+| set by sidera for each plugin it starts, with the cookie of the handshake; a plugin started without it refuses to run
+|===
+
+The names `SIDERA_LOG_LEVEL`, `SIDERA_LOG_STREAM`, `SIDERA_CPU_PROFILE` and `SIDERA_MEM_PROFILE` come from the name of the binary: a copy renamed `sidera-dev` reads `SIDERA_DEV_LOG_LEVEL` and so on.

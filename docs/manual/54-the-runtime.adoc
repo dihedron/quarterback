@@ -1,0 +1,56 @@
+== The runtime
+
+`internal/lang` is the language: it loads modules, gives them the engine's types and builtins, and turns each operation call into a call to the scheduler. It is built on `go.starlark.net`, unchanged.
+
+=== The dialect
+
+Every module is parsed with the same options (`fileOptions` in `internal/lang/loader.go`): standard Starlark with `set` and top-level `if` and `for`, and Starlark's own refusals kept: no `while`, no recursion, no global assigned twice. `preflight` refuses a `while` with its own message. Each Starlark thread has a step budget, `DefaultMaxSteps` (ten million) unless `--max-steps` says otherwise: a thread that spends it stops, and the run fails with `ErrBudget` and the exit status `4`. With deadlines from the scheduler, these are why a course always ends.
+
+A module sees no clock, no randomness, no environment and no file system. The only ways out are `ctx` (whose `now` is fixed when the run starts) and operations.
+
+=== Loading
+
+`lang.NewLoader` makes the loader of a run; `lang.Load` compiles the entry module and follows its `load` statements:
+
+[cols="1,3"]
+|===
+| Label | Resolved by
+
+| `//path.star`
+| a file under the project's directory; nothing outside it can be loaded
+
+| `@std//name.star`
+| the standard library embedded in the binary (`internal/lang/std`, `lang.StdFS`)
+
+| `@op//ns`
+| the operation registry: the namespace's operations, as builtins
+
+| `+@git//HOST/OWNER/REPO:PATH@REF+`
+| `internal/module`, from the commit and the file hashes that `sidera.lock` pins: a run never fetches what the lockfile does not pin, and refuses bytes that do not match
+|===
+
+A module is loaded once per run and its globals are frozen when its top level ends, so that every task that loads it shares the same values, which none can change. A module is at most 4 MiB.
+
+=== Names
+
+`lang.Predeclared` gives the names that every module starts with: the engine's types (`host`, `hostset`, `struct`, `record`), the concurrency builtins (`parallel`, `serial`, `spawn`, `join`, `attempt`, `retry`, `wait_for`), the data builtins (`json`, `yaml`, `template`, `log`, `secret`, `is_known`, `fail`, `assert_`), `params` and `param`, next to Starlark's own, such as `print`; and, in a module whose name ends in `_test.star`, `mock` and `assert`. Part III lists them all.
+
+=== Values
+
+The runtime's types are in `internal/lang/values.go` and `internal/lang/program.go`: the fleet, `Host`, `HostSet`, `PerHost`, `Future` and `Secret`, with the results of operations and the outcomes of fan-outs as records. They are frozen: a value handed from one task to another cannot be changed by either, so tasks share nothing they could race on.
+
+A `Secret` shows its reference, never its value: it cannot be printed, compared, hashed or turned into a string, and only an argument typed `secret` takes it. Its value is read when an operation needs it, by the resolver of the run, which registers it with the redactor first (`RunOptions.Protect`). A secret that an operation returns is registered before the course can use it.
+
+=== Operation calls
+
+The registry (`internal/lang/registry.go`) is built from the plugins' manifests: one `lang.Operation` per `namespace.name`, with the schemas of its arguments and outputs (`internal/lang/schema.go`). The manifest is checked as it arrives: names, kinds, the flags that only some kinds may have, defaults that fit their types, `project_file` only on top-level strings, a `connect` for every namespace with API operations.
+
+A call (`internal/lang/operation.go`) splits its options (`_become`, `_timeout`, `_name`, `_check`) from its arguments, checks the arguments against the schema (types, required fields, enums, defaults), rewrites the `project_file` paths of a module from Git to its own tree, resolves its secrets, and hands the call to `Task.Op`. The answer is checked against the output schema: a plugin that breaks it fails the call with `plugin_contract`. The result is a `Result`, frozen.
+
+=== Unknown
+
+In a simulation (`RunOptions.Mode` is `check`), an output that `Check` cannot know is an Unknown (`internal/lang/unknown.go`): a value that remembers where it came from, such as `example.line(web1).out.sha256`. Unknowns flow through the course: an expression on one gives another, a call that gets one in its arguments is not sent to the plugin but reported as skipped, with the reason `inputs_unknown`, and a branch, a loop or a length that depends on one is trapped: the simulation stops at the next operation call, or at the course's end, with `cannot predict past` and the Unknown's origin, because the course would take a path that the run might not take. `is_known` lets a course test for one. When the run ends, no Unknown leaves it: they become `{"unknown": ORIGIN}` in its value.
+
+=== Test mode
+
+`sidera course test` runs with every operation answered by the mocks of the test (`internal/lang/mock.go`). The one path past the mocks is `std`'s reading of project files, so that a test can render the templates it ships; anything else that reaches a plugin is an error of the engine.

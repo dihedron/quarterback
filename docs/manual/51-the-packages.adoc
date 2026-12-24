@@ -1,0 +1,32 @@
+== The packages
+
+This part is for whoever reads or changes sidera's code. It follows the code: the packages, then a run from the command line to the logbook, then each layer the run goes through, and last the threat model that the layers answer. The spec, `.specs/sidera-core-engine.md`, says why each piece is as it is; this part says where it is.
+
+=== Layers
+
+sidera is one Go module, `github.com/dihedron/sidera`, built into one static binary without cgo. Its packages form layers, and each imports only those below it:
+
+[cols="1,3"]
+|===
+| Layer | Packages
+
+| The binary
+| `cmd/sidera`: the process, its own log and profiles, then `internal/command`
+
+| The command line
+| `internal/command` and one package per object (`course`, `fleet`, `logbook`, `module`, `operation`, `plugin`, `config`, `version`): flags, then the engine's packages put together for one command
+
+| The engine
+| `internal/lang` (the language), `internal/sched` and `internal/durability` (running tasks), `internal/plugin` and `internal/std` (operations), `internal/remote` (hosts), `internal/fleet`, `internal/config`, `internal/module`, `internal/secret`, `internal/redact`, `internal/event`, `internal/output`, `internal/logbook`, `internal/exitcode`
+
+| Public
+| `pkg/sdk` and `pkg/sdk/sdktest` (for plugins), `pkg/plugin/v1` (the protocol), `pkg/semver`, `pkg/metadata`
+|===
+
+Two rules hold the layers apart. The engine holds no global mutable state: everything a run needs is passed in its options, so that two runs in one process, as the tests make, share nothing. And the operations of the binary are a plugin like any other: `internal/std` is written against `pkg/sdk` and served in the engine's process through the same protocol (`sdk.InProcess`), so its operations reach hosts through the same callbacks as a third-party plugin's. It is given one thing more, `std.Env`: the project's directory and the run's, for the operations that read project files or keep what they fetch.
+
+=== Every package
+
+The table comes from the doc comment of each package, so it changes with the code.
+
+include::generated/packages.adoc[]
