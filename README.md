@@ -10,7 +10,17 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.6.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.7.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.7.0:
+
+- **Hosts a fleet source cannot reach** (spec §5): a source that knows a host but has no address for it, such as an LXD instance still starting, marks it `unreachable` with the reason. The host is in the fleet and in `sidera fleet show`. It is never dialled, not even by its name, and each operation on it fails as unreachable, naming it. The other hosts run, and so do courses that call the plugin's API only. Before, the LXD source failed the whole fleet.
+- **`ca_pem` in `http.get` and `http.request`**: the CA to trust, as text (a secret too), next to `ca`, a file of the project.
+- **The soak run** ([spec](.specs/sidera-soak.md), `test/lab/soak/`): about 55 hosts for hours, with drift, faults, a controller killed mid-run, concurrent runs, plugin churn and limits. Its first night found the LXD plugin's dropped file reads, fixed in sidera-lxd-plugin 0.3.1.
+
+Before upgrading:
+
+- The plugin protocol gains `Host.unreachable`. Plugins keep working unrebuilt. A fleet source sets it with the SDK of 0.7.0 (`sdk.FleetHost.Unreachable`), as sidera-lxd-plugin 0.4.0 does.
 
 New in 0.6.0:
 

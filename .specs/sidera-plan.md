@@ -81,7 +81,7 @@ Acceptance: every operation passes the idempotency harness on Debian, a RHEL-lik
 
 Changed: `file.content` takes secret text in an argument of its own, `secret_data`; `file.unpack` needs `creates`; `file.replace` refuses an expression that matches its own replacement. Added: `http.get`, which changes nothing; `service.restart` and `reload`; scriptlets left for the end of the run (`at_end`, for `file.tempdir`); `HostSet.filter()` (was B-11); services under systemd and OpenRC in the lab. Moved: `system.reboot` is tested against a simulated host only, because containers share the boot ID of their machine (B-12); `authorized_key` goes to the `ssh` plugin; what else is left is B-13 to B-16.
 
-## M9 — Check mode, lint and tests
+## M9 — Check mode, lint and tests — done
 
 - `course simulate`: predictions, Unknown values and their propagation (spec §6), `is_known`.
 - `course preflight`: static validation of operation calls with literal arguments, futures that escape without `join`.
@@ -92,7 +92,7 @@ Acceptance: a check run of the worked example of spec §13 reports every downstr
 
 ## M10 — Lab, documents and release 0.1.0
 
-- Lab on LXD: done for six Linux distributions (`sidera-lab.md`); to do: FreeBSD, and driving it by a course (B-17); soak run planned overnight (rules 10, 14, 15).
+- Lab on LXD: done for six Linux distributions (`sidera-lab.md`); to do: FreeBSD, and driving it by a course (B-17); soak run built (`test/lab/soak`, `sidera-soak.md`), its first full night to run.
 - Setup Guide, Operator's Guide, Architecture and Design Guide, Plugin Developer's Guide, Language Reference (rule 12).
 - README Status section and release 0.1.0 (rule 18).
 
