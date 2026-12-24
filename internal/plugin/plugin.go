@@ -350,10 +350,12 @@ func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 
 	back := newCallbacks(pin.Name, o)
 	stderr := &lastBytes{}
+	cmd := exec.Command(path) //nolint:gosec // the path is built from the checked pin, and the hash is checked
+	cmd.Dir = o.Root          // where the paths of project_file arguments start
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  sdk.Handshake,
 		Plugins:          goplugin.PluginSet{sdk.PluginKey: &wired{back: back}},
-		Cmd:              exec.Command(path), //nolint:gosec // the path is built from the checked pin, and the hash is checked
+		Cmd:              cmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		// again at the moment it starts
 		SecureConfig: &goplugin.SecureConfig{Checksum: sum, Hash: sha256.New()},

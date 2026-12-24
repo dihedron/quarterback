@@ -361,6 +361,29 @@ def main(ctx):
 	}
 }
 
+// A plugin starts in the project, where its project_file paths start.
+func TestStartsInProject(t *testing.T) {
+	o, exe := newProject(t)
+	if err := Install(t.Context(), o, "demo", "1.2.3", exe); err != nil {
+		t.Fatal(err)
+	}
+	red := redact.New()
+	o.Events = event.NewBus("20261219T080000Z-000000", red, nil, &sink{})
+	set, err := Open(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	v, err := runSet(t, set, o.Events.(*event.Bus), red, "def main(ctx):\n    return demo.cwd().out.text\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(o.Root)
+	if got, _ := filepath.EvalSymlinks(string(v.(starlark.String))); got != want {
+		t.Errorf("the plugin runs in %s, not in the project %s", got, want)
+	}
+}
+
 func TestFleetSource(t *testing.T) {
 	o, exe := newProject(t)
 	if err := Install(t.Context(), o, "demo", "1.2.3", exe); err != nil {

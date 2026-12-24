@@ -1,0 +1,32 @@
+== Releasing a plugin
+
+=== Versions
+
+A plugin's version is `MAJOR.MINOR.PATCH`, written without a leading `v` in `sdk.Plugin`, and it is what users install: `sidera plugin install NAME@VERSION FILE` refuses a binary whose manifest says another name or another version. So set the version at build time from the release's tag, or keep it in one place that the release checks against the tag.
+
+Courses depend on a plugin's operations, their arguments and their outputs: renaming or removing one, adding a required argument, or changing a type breaks the courses that use it, and is a new major version. Adding an operation, an optional argument or an output is a new minor version.
+
+The protocol has its own version, `1`, which the SDK sets: a plugin built for another version of the protocol is refused, so rebuild a plugin with the SDK of the sidera it is for when the protocol changes.
+
+=== Binaries
+
+Release a static binary for each platform that controllers run on: Linux, macOS and Windows, amd64 and arm64. Build with `CGO_ENABLED=0`, so that the binary runs on any distribution, and with `-trimpath`, so that it does not carry the paths of the build machine. A binary needs no installer: users take it out of the archive and hand it to `sidera plugin install`.
+
+`sidera.lock` pins one SHA-256 per platform. A project used on several platforms needs each platform's binary installed, or locked, once; so publish the same version for every platform at once.
+
+=== Signing
+
+Users check a plugin before they install it, as they check sidera (<<Checking a release>>): they need a `checksums.txt` that lists the SHA-256 of every file of the release, a detached signature of it, `checksums.txt.asc`, and the public key in the repository, at `packaging/signing-key.asc`, with its fingerprint published somewhere else too. sidera and `sidera-lxd-plugin` release with GoReleaser, which builds the archives, writes the checksums and signs them with a GPG key held in the repository's secrets; their `.goreleaser.yaml` and `RELEASING.md` are a starting point.
+
+Only the release workflow should hold the signing key. Users install the binary they checked; from then on, `sidera.lock` makes sure that the binary sidera starts is that one.
+
+=== Other languages
+
+A plugin in another language implements `pkg/plugin/v1/plugin.proto` and go-plugin's handshake itself:
+
+* it checks that the environment has `SIDERA_PLUGIN` with the value `agentless`, and exits otherwise;
+* it serves gRPC with go-plugin's mutual TLS, and prints go-plugin's handshake line with the protocol version `1`;
+* it registers the service under the plugin key `sidera`, and accepts messages of up to 64 MiB;
+* it reaches `Executor` and `Events` through the go-plugin broker, at the ID that `Configure` gives.
+
+The Go SDK keeps these values as `sdk.Handshake`, `sdk.PluginKey` and `sdk.MaxMessage`. Values travel as a generic `Value`, checked against the schemas of the manifest; secrets travel apart, in a map keyed by the path of their field. The Go SDK is the reference: what it does, from the schemas to the leaving out of the outputs known after apply, a plugin in another language must do too.

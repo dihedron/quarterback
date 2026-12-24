@@ -1,0 +1,157 @@
+== On the host
+
+A target operation works on its host through `sdk.Host`, the handle of its call. Every method goes through the engine, which runs it over its SSH connection as the user the call asks for, and records it in the event stream. `Host.Name` is the host's name in the fleet, for messages. The methods fail once the call is over.
+
+=== Scriptlets
+
+`Host.Exec` runs a scriptlet: a short program in POSIX `sh`, described by an `sdk.Script`:
+
+[cols="1,4"]
+|===
+| Field | Meaning
+
+| `Name`
+| what the `exec` event calls it, such as `"line check"`
+
+| `Text`
+| the program
+
+| `Args`
+| its positional parameters, `$1`, `$2` and on
+
+| `Interpreter`
+| `sh` (the default), `bash`, or `raw` (below)
+
+| `Stdin`
+| what it reads on standard input
+
+| `Env`
+| variables to export to it; the names `SR_NONCE` and `IFS` are refused
+|===
+
+The engine sends the whole program on the standard input of `/bin/sh -s`, through `sudo` or `doas` when the call asks for another user: neither the text nor the arguments appear in the host's process list, and nothing is written to the host's disk. Before the text come a preamble and `srlib`. The preamble sets `set -eu`, `umask 022`, `LC_ALL=C` and a fixed `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`): a scriptlet stops at its first failing command, and behaves the same whatever the login shell or the locale of the host.
+
+Keep scriptlets in files of their own and embed them, with `//go:embed`, as the example does; never build shell code by joining strings in Go. Pass values as `Args`, which arrive as they are, without quoting.
+
+`Interpreter: "bash"` runs the scriptlet with `bash`, which not every host has: ask `Features` first and use an `sh` fallback, or fail with `missing_tool`. `Interpreter: "raw"` runs `Text` as a command line for the login shell, for a host without a working `sh`; it has no `srlib`, no arguments, no environment and no other user.
+
+=== What a scriptlet leaves
+
+`Host.Exec` returns an `*sdk.Output`:
+
+[cols="1,4"]
+|===
+| Field or method | Meaning
+
+| `ExitCode`
+| its exit status; a status other than 0 is not an error of `Exec`
+
+| `Stdout`, `Stderr`
+| what it printed, outside the records; each is cut at 1 MiB
+
+| `Truncated`
+| `Stdout` or `Stderr` was cut
+
+| `Records`
+| the result records it reported, each an `sdk.Record` with a `Type`, a `Key` and a `Value`
+
+| `Get(KEY)`
+| the value that `sr_emit out KEY` reported; empty when none did
+
+| `Changed()`
+| whether `sr_changed` reported a change
+
+| `Diff()`
+| what `sr_diff` reported, a line each
+
+| `Err()`
+| the failure: what `sr_fail` said, with its kind, or the exit status with the end of the standard error; nil when it succeeded
+|===
+
+Records are how a scriptlet answers. They are framed with a random nonce per run of the scriptlet, so that no output of a command can pass for one, and they go to a file descriptor of their own, so that they survive command substitution: `+x=$(sr_emit ...)+` still reports. A command that may leave a daemon behind must not inherit that descriptor: end it with `3>&-`.
+
+The exit status says how it ended: 0 success, 1 failure, 3 a missing tool, 4 a failed precondition; `sr_fail` sets it from its kind. Records of type `log` and `warn` become events of the run.
+
+=== srlib
+
+`srlib` gives scriptlets one vocabulary across distributions, with the POSIX utilities that every target has (spec §10) and whatever better tool a host has:
+
+[cols="2,3"]
+|===
+| Function | Does
+
+| `sr_emit out KEY VALUE`
+| reports an output
+
+| `sr_changed [true]`
+| reports a change
+
+| `sr_diff LINE`
+| reports a line of the diff
+
+| `sr_log MESSAGE`, `sr_warn MESSAGE`
+| an event of the run, at info or warning level
+
+| `sr_fail MESSAGE [KIND]`
+| ends the scriptlet with an error of that kind (`error` by default)
+
+| `+sr_missing TOOL...+`
+| ends it with `missing_tool`, naming the tools it looked for
+
+| `sr_have CMD`
+| succeeds if the command is there
+
+| `sr_sha256 FILE`
+| the file's SHA-256, with whichever tool the host has
+
+| `sr_stat FILE`
+| `mode uid gid size`, the mode in octal, without following a link
+
+| `sr_mktemp [-d] [DIR]`
+| a private file, or directory, and its path
+
+| `sr_readlink PATH`
+| what a symbolic link points to
+
+| `sr_dirname PATH`
+| the directory a file is in
+
+| `sr_trusted_parent PATH [OWNER [new]]`
+| refuses to let root change a file in a directory that another account can change
+
+| `sr_label FILE PATH`
+| gives `FILE` the SELinux label of `PATH`; nothing without SELinux
+
+| `sr_replace NEW PATH`
+| puts `NEW` in place of `PATH` in one step, label first
+
+| `sr_write_atomic PATH MODE [OWNER [SHA256]]`
+| replaces a file with standard input; readers see the old content or the new one
+
+| `sr_fetch URL DEST [SHA256]`
+| downloads a file, with `curl` or `wget`; HTTPS without a checksum needs `curl`
+
+| `sr_service NAME ACTION`
+| `start`, `stop`, `restart`, `reload` or `status`, with whichever service manager the host has
+
+| `sr_pkg_manager`
+| the name of the package manager: `apt-get`, `dnf`, `yum`, `apk`, `zypper` or `pacman`
+|===
+
+Names that start with `sr_` belong to `srlib`; do not define your own. Functions that start with `sr__` are its internals.
+
+=== Portable scriptlets
+
+A target needs `sshd` and a POSIX `sh` only; anything beyond the utilities of the target requirements is found out first, with `sr_have` or `Features`, and has a fallback or a `missing_tool` error. Check scriptlets with `shellcheck -s sh`, and run them under `dash` and BusyBox `ash`, which have fewer extensions than `bash`. When root writes a file, call `sr_trusted_parent` or `sr_write_atomic`, which calls it: a directory that another account can change would let it redirect root's write.
+
+=== Files
+
+`Host.Put(ctx, PATH, MODE, OWNER, READER)` writes a file atomically: it streams the content to a temporary file next to it, checks it, and renames it into place; `OWNER` is `user[:group]`, or empty to leave it. `Host.Get(ctx, PATH, LIMIT)` reads a file of at most `LIMIT` bytes. Neither needs `scp` or SFTP.
+
+=== Features
+
+`+Host.Features(ctx, NAME...)+` returns the path of each tool, of those named, that the host has, as `command -v` finds it with the preamble's `PATH`. The engine remembers what a host has for the rest of the run; what it lacks is tested again, because an operation may have installed it since.
+
+=== Cleaning up
+
+`Host.AtEnd` leaves a scriptlet to run at the end of the run, whether it succeeds or not, last left first run: for what must not stay on the host, such as a temporary key. A failure there is a warning.

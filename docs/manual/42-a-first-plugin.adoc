@@ -1,0 +1,100 @@
+== A first plugin
+
+This chapter builds a whole plugin: `example`, with one operation, `example.line`, which makes sure a file has a line. Its code is the one in sidera's repository, under `docs/example/plugin`; a test there runs it against this machine on every change, so what follows works as printed.
+
+=== The module
+
+A plugin is a Go module of its own that needs one package of sidera's:
+
+[source,bash]
+----
+mkdir sidera-example && cd sidera-example
+go mod init example.org/sidera-example
+go get github.com/dihedron/sidera@latest
+----
+
+=== The code
+
+The operation runs two scriptlets on the host: one to look, one to write. Both are POSIX `sh`, kept in files of their own and embedded in the binary.
+
+[source,go]
+----
+include::../example/plugin/main.go[tag=code]
+----
+
+`LineIn` and `LineOut` are the operation's arguments and outputs: the SDK reads their struct tags and gives the engine a schema, which the engine checks every call against before the plugin sees it (<<Schemas>>). `line` is idempotent: its `Check` finds out whether the line is there, and its `Apply`, which the engine calls only when `Check` found a change, adds it (<<Writing operations>>). `main` hands the plugin to `sdk.Serve`, which answers the engine until it stops the plugin.
+
+The scriptlet that looks reports a change and its diff, or the file's checksum:
+
+[source,sh]
+----
+include::../example/plugin/check.sh[]
+----
+
+The one that writes keeps the file's mode, replaces the file in one step, and reports the new checksum:
+
+[source,sh]
+----
+include::../example/plugin/apply.sh[]
+----
+
+The `sr_` functions come from `srlib`, the library that the engine sends ahead of every scriptlet (<<On the host>>).
+
+=== Testing it
+
+`sdktest.Idempotent` checks the contract of an idempotent operation: a simulation predicts a change and makes none, the first run makes it, and the second run changes nothing. `sdktest.Shell` with no arguments runs the scriptlets on this machine, `srlib` included, as SSH would run them on a host:
+
+[source,go]
+----
+include::../example/plugin/main_test.go[tag=test]
+----
+
+=== Building and installing
+
+The release binaries of sidera and of its plugins are static: build without cgo.
+
+[source,bash]
+----
+CGO_ENABLED=0 go build -trimpath -o sidera-example .
+----
+
+Then, in a project, install it under the name and version that its manifest says:
+
+[source,bash]
+----
+sidera plugin install example@1.0.0 ./sidera-example
+sidera operation show example.line
+----
+
+`plugin install` starts the binary once, checks that it is `example` 1.0.0 and that its manifest is sound (a namespace that another plugin has, an output with a default, a `connect` missing for API operations: each is refused here), copies it to the plugin directory and pins its SHA-256 for this platform in `sidera.lock`. `sidera operation show` prints the operation as courses see it:
+
+[source]
+----
+example.line (target, plugin example)
+Make sure a file has a line
+idempotent
+
+Arguments:
+  path  path    the file, made if missing
+  line  string  the line it must have
+
+Output:
+  sha256  string  the checksum of the file
+----
+
+=== Calling it
+
+A course loads the namespace from `@op//` and calls the operation as it calls a built-in one:
+
+[source,python]
+----
+load("@op//example", "example")
+
+def main(ctx):
+    web1 = ctx.fleet.host("web1")
+    r = example.line(web1, path = "/etc/motd", line = "managed by sidera",
+                     _become = True)
+    log.info("motd", sha256 = r.out.sha256)
+----
+
+`/etc/motd` belongs to root, so the call asks for it with `_become`. `sidera course simulate` shows a change, whose diff adds the line `managed by sidera`, and leaves the file alone; `sha256` is Unknown there, because it is known after apply. `sidera course apply` adds the line and logs the checksum; run again, it reports no change and logs the same checksum, which `Check` now knows.

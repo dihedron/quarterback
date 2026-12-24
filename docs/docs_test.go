@@ -7,6 +7,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -423,15 +426,20 @@ func TestOperationReference(t *testing.T) {
 }
 
 // language is the text of Part III.
-func language(t *testing.T) string {
+func language(t *testing.T) string { return chapters(t, "manual/3*.adoc") }
+
+// chapters is the text of the files that match the patterns.
+func chapters(t *testing.T, patterns ...string) string {
 	t.Helper()
 	var b strings.Builder
-	files, err := filepath.Glob("manual/3*.adoc")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no chapter of Part III: %v", err)
-	}
-	for _, f := range files {
-		b.WriteString(read(t, f) + "\n")
+	for _, p := range patterns {
+		files, err := filepath.Glob(p)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("nothing matches %s: %v", p, err)
+		}
+		for _, f := range files {
+			b.WriteString(read(t, f) + "\n")
+		}
 	}
 	return b.String()
 }
@@ -478,4 +486,156 @@ func TestStdModulesNamed(t *testing.T) {
 			}
 		}
 	}
+}
+
+// plugins is the code of Part IV, with the example plugin it includes.
+func plugins(t *testing.T) string {
+	t.Helper()
+	return code(chapters(t, "manual/4*.adoc")) + chapters(t, "example/plugin/*.go", "example/plugin/*.sh")
+}
+
+// named fails the test for each name that text does not have as a word.
+func named(t *testing.T, text, where string, names []string) {
+	t.Helper()
+	if len(names) == 0 {
+		t.Fatalf("nothing to look for in %s", where)
+	}
+	for _, n := range names {
+		if !regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(n) + `($|[^\w])`).MatchString(text) {
+			t.Errorf("%s does not name %s", where, n)
+		}
+	}
+}
+
+// exported is every exported name of the Go package in dir: its types,
+// functions, variables and constants, and the fields and methods of its
+// exported types.
+func exported(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no Go file in %s: %v", dir, err)
+	}
+	var names []string
+	add := func(n string) {
+		if ast.IsExported(n) && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv != nil {
+					recv := d.Recv.List[0].Type
+					for {
+						if s, ok := recv.(*ast.StarExpr); ok {
+							recv = s.X
+							continue
+						}
+						if i, ok := recv.(*ast.IndexListExpr); ok {
+							recv = i.X
+							continue
+						}
+						if i, ok := recv.(*ast.IndexExpr); ok {
+							recv = i.X
+							continue
+						}
+						break
+					}
+					if !ast.IsExported(recv.(*ast.Ident).Name) {
+						continue
+					}
+				}
+				add(d.Name.Name)
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					switch sp := sp.(type) {
+					case *ast.TypeSpec:
+						add(sp.Name.Name)
+						if !ast.IsExported(sp.Name.Name) {
+							continue
+						}
+						if st, ok := sp.Type.(*ast.StructType); ok {
+							for _, fl := range st.Fields.List {
+								for _, n := range fl.Names {
+									add(n.Name)
+								}
+							}
+						}
+					case *ast.ValueSpec:
+						for _, n := range sp.Names {
+							add(n.Name)
+						}
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// Every exported name of the SDK and its conformance harness is in Part IV.
+func TestSDKNamed(t *testing.T) {
+	text := plugins(t)
+	named(t, text, "Part IV", exported(t, "../pkg/sdk"))
+	named(t, text, "Part IV", exported(t, "../pkg/sdk/sdktest"))
+}
+
+// Every option of the sidera struct tag is in the chapter on schemas.
+func TestTagOptionsNamed(t *testing.T) {
+	src := read(t, "../pkg/sdk/codec.go")
+	start := strings.Index(src, "func parseTag(")
+	if start < 0 {
+		t.Fatal("no parseTag in codec.go")
+	}
+	end := strings.Index(src[start:], "\n}\n")
+	var options []string
+	for _, m := range regexp.MustCompile(`case "(\w+)":`).FindAllStringSubmatch(src[start:start+end], -1) {
+		options = append(options, m[1])
+	}
+	named(t, code(read(t, "manual/44-schemas.adoc")), "the chapter on schemas", options)
+}
+
+// Every kind of the protocol's types is in the chapter on schemas.
+func TestSchemaKindsNamed(t *testing.T) {
+	var kinds []string
+	proto := read(t, "../pkg/plugin/v1/plugin.proto")
+	start := strings.Index(proto, "\nenum Kind {")
+	if start < 0 {
+		t.Fatal("no enum Kind in plugin.proto")
+	}
+	end := strings.Index(proto[start:], "\n}")
+	for _, m := range regexp.MustCompile(`\bKIND_([A-Z]+) = \d+;`).FindAllStringSubmatch(proto[start:start+end], -1) {
+		if m[1] != "UNSPECIFIED" {
+			kinds = append(kinds, strings.ToLower(m[1]))
+		}
+	}
+	named(t, code(read(t, "manual/44-schemas.adoc")), "the chapter on schemas", kinds)
+}
+
+// Every service of the protocol, and every call of each, is in the chapter
+// on the model.
+func TestRPCsNamed(t *testing.T) {
+	var names []string
+	for _, m := range regexp.MustCompile(`(?m)^\s*(?:service|rpc) (\w+)`).FindAllStringSubmatch(read(t, "../pkg/plugin/v1/plugin.proto"), -1) {
+		names = append(names, m[1])
+	}
+	named(t, code(read(t, "manual/41-the-model.adoc")), "the chapter on the model", names)
+}
+
+// Every public function of srlib is in the chapter on hosts.
+func TestSrlibNamed(t *testing.T) {
+	var names []string
+	for _, m := range regexp.MustCompile(`(?m)^(sr_[a-z]\w*)\(\)`).FindAllStringSubmatch(read(t, "../internal/remote/sh/srlib.sh"), -1) {
+		names = append(names, m[1])
+	}
+	named(t, code(read(t, "manual/45-on-the-host.adoc")), "the chapter on hosts", names)
 }

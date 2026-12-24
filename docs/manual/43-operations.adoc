@@ -1,0 +1,108 @@
+== Writing operations
+
+=== The plugin and its namespaces
+
+`sdk.Plugin` is what a binary exports, and `sdk.Serve` serves it:
+
+[cols="1,4"]
+|===
+| Field | Meaning
+
+| `Name`, `Version`
+| the plugin's name (lower case letters, digits, `-` and `_`) and its version, `MAJOR.MINOR.PATCH`; `sidera plugin install NAME@VERSION` checks both
+
+| `Doc`
+| one line on what it is for
+
+| `Config`
+| its settings, an `sdk.Settings` (<<Endpoints and settings>>); nil when it has none
+
+| `Fleet`
+| its fleet source, an `sdk.FleetList` (<<Listing the fleet>>); nil when it is not one
+
+| `Namespaces`
+| its operations, by namespace: each `sdk.Namespace` has a `Name`, its `Operations` and, for API operations, a `Connect`
+|===
+
+A namespace belongs to one plugin: two plugins that offer the same one cannot be used in the same project. The operations of a namespace `ns` are `ns.NAME` for courses, which load them with `load("@op//ns", "ns")`.
+
+`sdk.Plugin`, `sdk.Namespace`, the operations and the rest are checked when the plugin starts: a mistake that the SDK can find, such as an idempotent operation without a `Check`, stops it with a message on its standard error, which `sidera plugin install` shows.
+
+=== Three types of operation
+
+Each kind of operation has its type, generic in the struct of its arguments and the struct of its outputs:
+
+[cols="2,3"]
+|===
+| Type | Its functions receive
+
+| `sdk.TargetOp[In, Out]`
+| an `sdk.Host`, the host of the call (<<On the host>>)
+
+| `sdk.APIOp[S, In, Out]`
+| the session `S` that the namespace's endpoint made (<<Endpoints and settings>>)
+
+| `sdk.LocalOp[In, Out]`
+| neither
+|===
+
+They have these fields in common: `Name` and `Doc`; `Idempotent`; `Timeout`, the default deadline of a call, which `_timeout` overrides (zero: the engine's, `op_timeout`); and the functions `Check` and `Apply`. `TargetOp` and `APIOp` also have `Fused`. `TargetOp` alone has:
+
+* `HostConcurrent`: the operation may run on a host next to another one. Without it, the engine runs one operation at a time on each host; set it only for operations that read.
+* `RequiresBecome`: the operation needs root, whatever `_become` says; `sidera operation show` says so.
+
+All three types satisfy the interface `sdk.Operation`, the type of the elements of `Operations`.
+
+=== Check and apply
+
+An idempotent operation looks before it acts. Its `Check` finds out whether a change is due, without making it, and returns an `sdk.Plan`:
+
+[cols="1,4"]
+|===
+| Field | Meaning
+
+| `Changed`
+| a change is due
+
+| `Diff`
+| what it would change: a unified diff or a short text; shown in simulations and in the logbook
+
+| `Out`
+| the outputs; when a change is due, the fields marked `known_after_apply` are left out, and the course sees them as Unknown
+|===
+
+`Apply` makes the change. The engine calls it only when `Check` said `Changed`, and passes it that plan, so that `Apply` need not look again. What `Apply` returns is the outputs, complete; the call counts as a change. In a simulation the engine calls `Check` only.
+
+`Fused` replaces `Apply` when looking and acting cost one round trip together: it looks, acts if it must, and returns a plan that says whether it changed something. A run calls `Fused` alone; a simulation still calls `Check`, which the operation must therefore also have. `Fused` cannot be combined with `Apply`, nor used by an operation that is not idempotent.
+
+An operation that is not idempotent, such as one that runs a command, has an `Apply` only. Every call is a change, and a simulation does not call the plugin at all: it predicts a change, with Unknown outputs.
+
+`Check` must not change anything. `sdktest.Idempotent` checks that it does not, and that `Apply` leaves nothing for a second run to do (<<Testing plugins>>).
+
+=== Errors
+
+An error returned by `Check`, `Apply` or `Fused` fails the call, and the course sees it in `Result.error`, with a kind it can test. `sdk.Errorf` makes an error with a kind:
+
+[source,go]
+----
+if !found {
+    return sdk.Plan[Out]{}, sdk.Errorf("precondition", "%s: no such group", in.Group)
+}
+----
+
+It returns an `*sdk.Error`, with the fields `Kind` and `Message`. An error wrapped with `fmt.Errorf` and `%w` keeps its kind; any other error has the kind `error`, and so does a kind that is not a lower-case identifier. Use the kinds that courses already know when they fit (`precondition`, `missing_tool`, `permission`, `invalid_argument`, `concurrent_modification`); the full list is in <<Troubleshooting>>. In a simulation, a `Check` that fails with `precondition`, `missing_tool` or `permission` is only a warning, with Unknown outputs, because an earlier step of the course may provide what is missing; so give those kinds to exactly those failures. `Output.Err` gives the error that a scriptlet reported (<<On the host>>).
+
+`sdk.FromStatus` turns an error of a gRPC call back into an `*sdk.Error` with its kind; the SDK uses it on what the engine answers, and a plugin rarely needs it. `sdk.Tail` keeps the end of a long text, such as a command's standard error, for a message.
+
+A message names what failed: the file, the package, the object of the API. The engine adds the host, the operation and the line of the course. Never put a secret in a message.
+
+=== Events
+
+`sdk.Ctx`, the first argument of every function, is the call's `context.Context`, cancelled when the call's deadline passes or the run stops, and a way to report on the call. `Debug`, `Info`, `Warn` and `Progress` add an event to the run's stream, with name and value pairs:
+
+[source,go]
+----
+ctx.Progress("downloading", "image", in.Image, "done", "40%")
+----
+
+The `human` output shows warnings and progress; every event goes to the logbook. An event that cannot be delivered does not fail the call. Never put a secret in an event: the redactor masks the values sidera knows as secrets, not what a plugin derived from them.

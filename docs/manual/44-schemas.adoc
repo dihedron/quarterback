@@ -1,0 +1,120 @@
+== Schemas
+
+The arguments of an operation are the fields of a struct, and so are its outputs. The SDK reads the struct's tags and gives the engine a schema of each; the engine checks every call against the schema of its arguments before the plugin sees it, and every answer against the schema of its outputs. A plugin's code therefore receives values of the right types, with required ones present and defaults applied; and a plugin that answers what its schema does not allow fails the call with the kind `plugin_contract`.
+
+=== The tag
+
+[source,go]
+----
+type In struct {
+    Name  string        `sidera:"name,required" doc:"the package"`
+    State string        `sidera:"state,enum=present|absent,default=present"`
+    Wait  time.Duration `sidera:"wait,default=30s" doc:"how long to wait for the lock"`
+    Src   string        `sidera:"src,project_file" doc:"a file of the project"`
+}
+----
+
+The tag is `+sidera:"NAME[,OPTION]..."+`. `NAME` is the field's name for courses: an identifier, by convention in lower case, that does not start with `_`, because names such as `_become` are the options of every call. The options are:
+
+[cols="1,4"]
+|===
+| Option | Meaning
+
+| `required`
+| a course must pass it; for arguments only
+
+| `enum=a\|b\|c`
+| one of these strings; for string fields only
+
+| `default=VALUE`
+| what the engine passes when a course does not; for arguments of type bool, int, float, string, path, duration and enum
+
+| `known_after_apply`
+| an output that `Check` cannot know when a change is due, such as an identifier that the change creates; for the top-level fields of outputs only
+
+| `project_file`
+| an argument that names a file of the project; for top-level string arguments only
+|===
+
+The `doc` tag is the field's description: `sidera operation show` prints it, and every field should have one. An argument that is neither required nor has a default receives its type's zero value when a course leaves it out; a pointer receives nil, which is how an operation tells "not given" from zero.
+
+Every field must be exported and have a `sidera` tag. A struct with no fields, `struct{}`, is an operation with no arguments, or no outputs.
+
+=== Types
+
+[cols="2,1,3"]
+|===
+| Go type | Kind | In a course
+
+| `bool`
+| `bool`
+| `True`, `False`
+
+| `int`, `int8` to `int64`, `uint` to `uint64`
+| `int`
+| an int; a value that does not fit the Go type fails the call
+
+| `float32`, `float64`
+| `float`
+| a float, or an int
+
+| `string`
+| `string`
+| a string
+
+| `string` with `enum=`
+| `enum`
+| one of the strings listed
+
+| `[]byte`
+| `bytes`
+| bytes
+
+| `sdk.Path`
+| `path`
+| a string, cleaned: not empty, no NUL, `.` and `..` resolved as far as they go
+
+| `time.Duration`
+| `duration`
+| a string such as `"90s"` or `"1h30m"`
+
+| `sdk.Secret`
+| `secret`
+| a secret: `secret("env:TOKEN")`, or a secret output of another operation
+
+| `[]T`
+| `list`
+| a list, of elements of kind `T`
+
+| `map[string]T`
+| `map`
+| a dict with string keys
+
+| `*T`
+| `optional`
+| a value of kind `T`, or `None`
+
+| a struct
+| `record`
+| a dict, checked field by field as the struct says
+|===
+
+Types nest: a list of records, a map of lists. They cannot nest forever, so a recursive type is refused.
+
+=== Secrets
+
+An argument of type `sdk.Secret` receives the secret's bytes, resolved by the engine: a plugin never sees the reference, such as `env:TOKEN`, and never sees a secret that its arguments do not declare. Secrets travel apart from the other values, so that they never sit in a message that might be logged. `sdk.Secret` prints as `<secret>`, with its `String` and `GoString` methods, so that `fmt` and `slog` do not reveal it by accident; convert it to a `string` or `[]byte` only where the value is needed.
+
+The engine registers every secret with its redactor before the call, so a plugin that echoes a secret in an error, an event or a scriptlet's output has it masked. The redactor recognises the value only as it is: a secret that the plugin encodes, splits or transforms is not masked, and neither is one shorter than 4 bytes. Keep secrets out of messages altogether.
+
+An output of type `sdk.Secret` is a value the plugin generated, such as a key or a password: the engine registers it with the redactor before the course sees it, and the course receives a secret that it can pass on but cannot print.
+
+To hand a secret to a scriptlet, pass it on standard input (`Script.Stdin`), never as an argument, and never in the environment of a command that outlives the scriptlet.
+
+=== Project files
+
+An argument marked `project_file` names a file of the project by its path from the project's directory, such as `files/app.conf`. A plugin starts in the project's directory, so it opens the path as it is, after checking that it does not leave the project: refuse an absolute path and one that starts with `..`. Marking it matters for two reasons. `sidera course preflight` checks that the file is there. And when the call is made by a module fetched from Git, the engine rewrites the path to the module's own tree, so that the module's `files/app.conf` is its own and not the project's.
+
+=== Known after apply
+
+An output marked `known_after_apply` is one that a change creates: the identifier of a new object, the address of a new instance, the checksum of a file not yet written. When `Check` finds a change due, the SDK leaves those fields out of its answer, and a simulation shows them as Unknown, so that a course that uses them can still be simulated (<<Unknown values>>). When `Check` finds no change, the object exists, and `Check` must fill them in: they are known then. `Apply` always fills them.
