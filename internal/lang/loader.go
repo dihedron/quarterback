@@ -278,7 +278,7 @@ func (l *Loader) exec(label, filename string, src []byte) (starlark.StringDict, 
 		},
 	}
 	thr.SetMaxExecutionSteps(l.opts.MaxSteps)
-	g, err := starlark.ExecFileOptions(fileOptions, thr, filename, src, predeclared(label))
+	g, err := starlark.ExecFileOptions(fileOptions, thr, filename, src, Predeclared(label))
 	if err != nil {
 		return nil, located(err)
 	}
@@ -286,9 +286,9 @@ func (l *Loader) exec(label, filename string, src []byte) (starlark.StringDict, 
 	return g, nil
 }
 
-// predeclared are the names a module starts with: test files also get mock
+// Predeclared are the names a module starts with: test files also get mock
 // and assert (.specs/sidera-course-test.md §2).
-func predeclared(label string) starlark.StringDict {
+func Predeclared(label string) starlark.StringDict {
 	d := programBuiltins()
 	if strings.HasSuffix(label, "_test.star") {
 		d["mock"], d["assert"] = mockModule(), assertModule()

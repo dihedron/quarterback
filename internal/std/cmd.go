@@ -24,7 +24,7 @@ type shIn struct {
 	Script      string                `sidera:"script" doc:"the script, if it is one line; it stops at the first error, and has srlib"`
 	Src         string                `sidera:"src,project_file" doc:"the script, a file of the project, instead of script; it is not copied to the host"`
 	Args        []string              `sidera:"args" doc:"its arguments"`
-	Interpreter string                `sidera:"interpreter,enum=sh|bash,default=sh"`
+	Interpreter string                `sidera:"interpreter,enum=sh|bash,default=sh" doc:"the shell that runs it; bash must be on the host"`
 	Dir         sdk.Path              `sidera:"dir" doc:"directory to run it in"`
 	Stdin       []byte                `sidera:"stdin" doc:"what the script reads on its standard input"`
 	Env         map[string]string     `sidera:"env" doc:"environment variables"`
@@ -54,9 +54,9 @@ type rawIn struct {
 }
 
 type runOut struct {
-	ExitCode int    `sidera:"exit_code"`
-	Stdout   string `sidera:"stdout"`
-	Stderr   string `sidera:"stderr"`
+	ExitCode int    `sidera:"exit_code" doc:"the exit code of the command"`
+	Stdout   string `sidera:"stdout" doc:"its standard output"`
+	Stderr   string `sidera:"stderr" doc:"its standard error"`
 }
 
 func cmdOps(e Env) []sdk.Operation {

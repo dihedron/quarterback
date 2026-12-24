@@ -40,7 +40,7 @@ func (c checker) checkModule(rel string, src []byte) []error {
 	if err != nil {
 		return []error{err}
 	}
-	if err := resolve.File(f, predeclared(rel).Has, starlark.Universe.Has); err != nil {
+	if err := resolve.File(f, Predeclared(rel).Has, starlark.Universe.Has); err != nil {
 		return []error{err}
 	}
 	var fs []finding

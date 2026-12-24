@@ -1,0 +1,10 @@
+== The std operations
+
+`std` is the plugin built into sidera. Its operations are of two kinds:
+
+* `target` operations run on a host, which they take as their first argument, with a script sent over SSH;
+* `local` operations run on the controller, and take no host: `http.*` and `local.*`.
+
+An operation marked _idempotent_ changes nothing when the host is already as asked, and a second run reports no change; one that is not always counts as a change, and does not run in a simulation. _needs `_become`_ means it fails as an unprivileged user. An argument whose type is `+optional[...]+` may be left out, and a field marked _known after apply_ is Unknown in a simulation when a change is due (<<Unknown values>>).
+
+This reference is generated from the operations as sidera has them; `sidera operation show NAME` prints the same for one operation, and for the operations of plugins.

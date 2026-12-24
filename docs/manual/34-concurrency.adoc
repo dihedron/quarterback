@@ -1,0 +1,84 @@
+== Concurrency
+
+Four builtins run work at once. Each takes a function as its body, usually a nested `def`; the body's arguments and its return value are the only way data goes in and out of it.
+
+[cols="3,4"]
+|===
+| Builtin | Runs
+
+| `+parallel(hosts, body, limit = N, max_fail = 0, fail_fast = False)+`
+| `body(h)` for every host at once, at most `limit` at a time; returns a `PerHost`.
+
+| `+serial(hosts, body, batch = None, max_fail = 0, pause = None)+`
+| The hosts in batches, one batch after another, the hosts of a batch at once; returns a `PerHost`.
+
+| `+spawn(fn, *args, **kwargs)+`
+| `fn` next to the caller; returns a `Future`.
+
+| `+join(futures, max_fail = 0)+`
+| Waits for every future; returns their values, in the order given.
+|===
+
+=== Fan-out over hosts
+
+[source,python]
+----
+def main(ctx):
+    web = ctx.fleet.group("web")
+
+    def install(h):
+        pkg.package(h, name = "nginx", _become = True)
+        return file.copy(h, src = "files/nginx.conf",
+                         dest = "/etc/nginx/nginx.conf", _become = True)
+
+    res = parallel(web, install, max_fail = "10%")
+    reload = res.ok().filter(lambda h: res[h].value.changed)
+    serial(reload, lambda h: service.reload(h, name = "nginx", _become = True),
+           batch = 1, pause = "10s")
+----
+
+The `PerHost` that a fan-out returns has, for each host, an `Outcome`: `res[h].ok`, `res[h].value` (what the body returned) and `res[h].error`. It also has `res.ok()`, `res.failed()` and `res.changed()`, the sets of hosts that succeeded, failed or changed something; `res.values()`, the values of the hosts that succeeded, in the order of the fleet; `res.items()`; and `res.all_ok` and `res.any_changed`.
+
+A host that failed is never dropped without saying so: a later step that must reach only the hosts that succeeded says so, with `res.ok()`. Each outcome is in one of four states: `ok`, `failed`, `cancelled` (a failure policy stopped its body), or `skipped` (its body never started). Only `failed` counts against `max_fail`.
+
+=== Failure policy
+
+`max_fail` is the number of hosts allowed to fail, or a percentage of them: `"10%"` of 9 hosts allows none, since a percentage rounds down. When more fail, the builtin raises after the bodies that are running end, and the course stops unless it handles the error. `fail_fast = True` stops starting new bodies at the first failure beyond `max_fail`; the bodies running finish their current step on the host, then are cancelled.
+
+`serial` checks `max_fail` after each batch, over all the batches so far, and starts no batch once it is passed: a rolling update stops at the first bad batch. `batch` is a number, a percentage, or a list of them for a canary, such as `[1, "25%"]`: one host, then quarters, since the last size repeats until every host has its batch. Without `batch`, all the hosts are one batch. `pause` waits between batches.
+
+=== Fork and join
+
+`spawn` runs different work at once, such as two tiers made together:
+
+[source,python]
+----
+db_f = spawn(make_db, ctx.params.env)
+web_f = spawn(make_web, ctx.params.env, count = 3)
+db, web = join([db_f, web_f])
+----
+
+A future must be joined in the function that spawned it: `sidera course preflight` refuses a course in which a future is returned or stored without a `join`. When a spawned function fails, `join` raises its error, unless `max_fail` allows it; then its place in the list holds an `Outcome` with `ok = False`.
+
+=== Errors as values
+
+`attempt(fn, *args, **kwargs)` calls `fn` and returns an `Outcome` instead of raising: `ok`, `value`, and `error`, which has `kind`, `message`, `host` and `op` (<<Troubleshooting>>):
+
+[source,python]
+----
+o = attempt(cmd.query, h, script = "test -f /etc/app.conf")
+if not o.ok and o.error.kind == "exit_code":
+    log.info("not configured yet", host = h.name)
+----
+
+An exhausted step budget, or a run that is stopping, still raises.
+
+`retry(fn, attempts = 3, delay = "1s", backoff = 1.0)` calls `fn()` until it succeeds, at most `attempts` times (up to 100), waiting `delay` between tries, multiplied by `backoff` (1 to 10) each time.
+
+`wait_for(host, condition = "ssh", timeout = "5m")` returns once the host can be reached: `"ssh"` (it logs in and runs a script), `"port"` (`port = N` accepts connections on the host), `"path"` (`path` exists), or `"regex"` (`regex` matches the content of the file `path`). It is not an operation: it takes no lease and changes nothing.
+
+=== Tasks share nothing
+
+When a value goes into the body of `parallel`, `serial` or `spawn`, sidera freezes it: a task reads anything from the scope around it, but changes only what it made itself, and gives results back by returning them. There are no data races, and no shared variables to set.
+
+At most one operation runs on a host at a time, so that two package managers never fight; an operation that only reads may say it can run next to others. `--forks` caps the operations running at once across the run. Within a task, operations run in the order of the course; across tasks, only `join` and the end of a fan-out order them. Results are always in the order of the fleet, whatever order they ended in.

@@ -1,0 +1,32 @@
+== Unknown values
+
+In a simulation, some values do not exist yet: the address of a machine the course has not made, the ID of a user it has not created. An operation's output that only a change can give (a field its schema marks _known after apply_) is then **Unknown**. Unknown flows through the course like any value, so a simulation goes on past what does not exist yet, and shows everything downstream of it, instead of stopping.
+
+* Attributes, indexes and calls of an Unknown are Unknown: `vm.out.address.strip()`.
+* Arithmetic with an Unknown is Unknown, and so is a string formatted from one: `"%s:5432" % u`, `"{}".format(u)`, `str(u)`.
+* A list, dict or record that holds an Unknown stays one; only its Unknown elements are Unknown. An argument is Unknown if any part of it is.
+* An operation called with an Unknown argument is not sent to its plugin: it is reported as _would run, inputs unknown_, with `skipped = True`, and its outputs are Unknown too.
+* A host made with an Unknown address is still a host: operations on it are reported, not run, and `wait_for` on it returns at once.
+
+Each Unknown knows where it came from, such as `lxd.instance(vm1).out.address`, and every message about it says so. In `course apply` there is no Unknown.
+
+=== Testing for it
+
+`is_known(v)` is `False` when `v` is, or holds, an Unknown, and always `True` in an apply. A course tests it before it branches on a value that may not exist yet:
+
+[source,python]
+----
+r = lxd.instance(lx, name = "web-03", image = "images:debian/12/cloud")
+ip = r.out.ipv4
+if is_known(ip) and ip.startswith("203.0.113."):
+    log.info("in the lab range", address = ip)
+----
+
+=== What Starlark lets through
+
+Comparing two Unknowns, `x in u`, or an Unknown as a dict key is an error that names its origin. Starlark cannot make every test fail, though:
+
+* `if u:`, `not u`, `u or x`, `len(u)` and `for x in u` cannot raise where they happen; the simulation stops at the next operation call, with an error that names the Unknown.
+* `u == "yes"` is `False` without asking `u`, since Starlark compares values of different types as unequal.
+
+So test with `is_known()` first, wherever a value comes from an output that is known only after apply.

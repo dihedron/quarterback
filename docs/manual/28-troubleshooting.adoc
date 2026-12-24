@@ -54,6 +54,9 @@ An operation that fails says why with an error kind, in the output, in its `op.e
 | `timeout`
 | The operation ran past its deadline (`_timeout`, else `--op-timeout`), or what it waited for did not happen. What it did is not known: check the host, then run again, or give it more time.
 
+| `cancelled`
+| The run stopped the operation before it ended: an interrupt, the run's deadline, or `fail_fast` after another host failed. What it did on the host is not known.
+
 | `exit_code`
 | A command of `cmd.*` ended with an exit code the course did not accept. The error holds its standard error.
 
