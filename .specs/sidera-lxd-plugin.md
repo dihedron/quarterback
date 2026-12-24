@@ -104,7 +104,7 @@ Each instance that passes `select` and `status` becomes one host:
 | Field of the host | From |
 | --- | --- |
 | `name` | The instance's name |
-| `address` | `user.sidera.address`, else the instance's first global IPv4 address, as `lxd.instance` gives it (§4.1). An instance with neither fails `List`, naming it: an instance still booting is a fleet that is not ready, not a smaller fleet |
+| `address` | `user.sidera.address`, else the instance's first global IPv4 address, as `lxd.instance` gives it (§4.1). An instance with neither is a host with no address, marked `unreachable` with the reason (core spec §5): it is listed, never dialled, and each operation on it fails as unreachable, naming it. The fleet is not smaller, and the other hosts and the courses that call LXD's API, such as one that removes the instance, still run |
 | `port` | `user.sidera.port`, else the default |
 | `user`, `become` | `user.sidera.user` and `user.sidera.become`, else the settings |
 | `groups` | Those of `user.sidera.groups` (comma-separated), then the instance's profiles, then its type (`container` or `virtual-machine`) |

@@ -74,6 +74,22 @@ func TestHostKeysCarried(t *testing.T) {
 	}
 }
 
+// A host a fleet source cannot reach keeps its reason and no address: it
+// is never dialled by its name.
+func TestUnreachableCarried(t *testing.T) {
+	b := NewBuilder()
+	if err := b.AddHost(Spec{Name: "a", Unreachable: "no address yet"}); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, v := inv.Host("a"), inv.Describe()[0]; h.Address != "" || h.Unreachable != "no address yet" || v.Unreachable != "no address yet" {
+		t.Errorf("%+v %+v", h, v)
+	}
+}
+
 func FuzzParseHostKeys(f *testing.F) {
 	f.Add(testKey)
 	f.Add("# c\n" + testKey + "\n" + testKey)

@@ -283,6 +283,8 @@ db = host("db-a", address = "10.60.1.10", user = "deploy", host_key = db_key, ju
 
 A fleet source may supply a host's keys too: `host_keys` of a host in its answer to `List` (section 9), in the same format, under the same rules and the same limit on their number. They are checked when the fleet is built: a line that is not a key fails the build, naming the plugin and the host. A source supplies them only when it reads them through a channel other than the network SSH uses, such as a hypervisor's API; a source that has no such channel leaves them empty, and the host is checked against `known_hosts`.
 
+A fleet source that knows a host but has no address for it, such as an instance still starting, says so with `unreachable` in its answer: the reason, at most 512 bytes, and no address. The host is in the fleet, and `sidera fleet show` lists it with its reason. The engine never dials it, and never falls back on its name. Each operation on it fails with `kind = "unreachable"`, naming the host, the plugin and the reason, and counts towards `max_fail` as any unreachable host does. The other hosts run, as do operations that do not need the host, such as calls of a plugin's API. A host given both an address and `unreachable` fails the fleet build, naming the plugin and the host.
+
 ## 6. Operations
 
 An operation is a typed, named effect exported by a plugin as `namespace.name`. Calling it from Starlark validates the arguments, routes the call to the plugin, waits for the result, validates the output and returns a `Result`. Operations are the only way a program changes or observes the world.

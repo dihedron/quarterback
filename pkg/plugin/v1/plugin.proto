@@ -255,6 +255,11 @@ message Host {
   // host_keys are public keys in the format of authorized_keys, one per
   // line, read through a channel other than SSH's (spec §5); empty: none.
   string host_keys = 8;
+  // unreachable, when set, says why the source cannot give the host an
+  // address, such as an instance still starting; the host is in the fleet
+  // but never dialled, and each operation on it fails as unreachable.
+  // address is empty then.
+  string unreachable = 9;
 }
 
 // ---- Executor messages ----

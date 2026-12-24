@@ -40,6 +40,9 @@ const (
 	finishTimeout = time.Minute
 	// stderrTail is how much of a plugin's stderr a failed start shows.
 	stderrTail = 2 << 10
+	// maxUnreachable bounds the reason a fleet source gives for a host it
+	// cannot reach: it goes into every error on that host.
+	maxUnreachable = 512
 )
 
 // Options configure the plugins of a run.
@@ -216,6 +219,12 @@ func (s *Set) List(ctx context.Context, b *fleet.Builder, name string) error {
 		s := fleet.Spec{
 			Name: h.GetName(), Address: h.GetAddress(), Port: int(h.GetPort()), User: h.GetUser(),
 			Become: h.GetBecome(), Groups: h.GetGroups(), Vars: vars,
+		}
+		if u := h.GetUnreachable(); u != "" {
+			if s.Address != "" || len(u) > maxUnreachable {
+				return fmt.Errorf("plugin %s: host %s: unreachable needs no address and at most %d bytes", name, h.GetName(), maxUnreachable)
+			}
+			s.Unreachable = "plugin " + name + ": " + u
 		}
 		if h.GetHostKeys() != "" {
 			if s.HostKeys, err = fleet.ParseHostKeys(h.GetHostKeys()); err != nil {

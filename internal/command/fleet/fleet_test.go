@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dihedron/sidera/internal/exitcode"
+	inv "github.com/dihedron/sidera/internal/fleet"
 	"github.com/dihedron/sidera/internal/redact"
 	"github.com/dihedron/sidera/internal/secret"
 	"golang.org/x/crypto/ssh"
@@ -123,5 +124,13 @@ func TestSecretResolverRedactsErrors(t *testing.T) {
 	}
 	if redactErr(red, nil) != nil {
 		t.Error("nil error should stay nil")
+	}
+}
+
+func TestWriteHostUnreachable(t *testing.T) {
+	var b strings.Builder
+	writeHost(&b, inv.HostView{Name: "c1", Port: 22, Unreachable: "plugin lxd: no address yet"})
+	if got := b.String(); !strings.HasPrefix(got, "c1 port 22 unreachable: plugin lxd: no address yet\n") {
+		t.Errorf("%q", got)
 	}
 }

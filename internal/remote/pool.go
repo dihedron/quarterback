@@ -213,6 +213,9 @@ type permanentError struct{ error }
 func (e *permanentError) Unwrap() error { return e.error }
 
 func (p *Pool) dial(ctx context.Context, h *fleet.Host) (*ssh.Client, error) {
+	if h.Unreachable != "" { // its fleet source gave it no address: never dialled by name
+		return nil, &permanentError{fmt.Errorf("host %s has no address: %s", h.Name, h.Unreachable)}
+	}
 	addr := net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
 	login := h.User
 	if login == "" {
