@@ -27,7 +27,7 @@ import (
 	"github.com/dihedron/sidera/internal/secret"
 )
 
-// DefaultEntry is the function a course applys when none is named.
+// DefaultEntry is the function a course runs when none is named.
 const DefaultEntry = "main"
 
 // ErrParams marks a parameter the command line got wrong.

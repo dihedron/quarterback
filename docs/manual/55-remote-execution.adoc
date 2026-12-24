@@ -1,0 +1,37 @@
+== Remote execution
+
+`internal/remote` is the only package that talks to hosts. `remote.Pool` is the run's pool of connections; `remote.Target` runs scriptlets through a `Runner`, a function that runs a command line on a host: SSH for the pool, a local or `docker exec` shell for `sdktest.Shell`. Everything above the `Runner` is the same for both, which is why the conformance harness tests what SSH will run.
+
+=== Connections
+
+The pool opens one SSH connection per host, with `golang.org/x/crypto/ssh` and no OpenSSH client, at the host's first use, and keeps it until the run ends. Channels of that connection carry the scriptlets, at most 8 at once (`maxSessions`), under the `MaxSessions 10` that most `sshd` have. A connection lost between two operations is opened again; one lost during an operation fails it as `unreachable`, because what it did is not known.
+
+Authentication (`internal/remote/auth.go`) tries the key files of `ssh.identities` with their certificates, then the agent at `SSH_AUTH_SOCK`; a password comes only from a secret in the fleet. Host keys are checked strictly against `known_hosts`, or a `@cert-authority` line; a host whose source gave its keys is checked against those only. `--accept-new-hostkeys` accepts a key that nothing knows, writes it to the first `known_hosts` file (in a simulation it trusts it for that run only) and emits a warning; a key that differs from the known one is never accepted. A jump host is dialled first and the host is reached through it.
+
+=== A scriptlet on the wire
+
+`assemble` (`internal/remote/script.go`) builds what a host receives. The command line is the same for every scriptlet, `/bin/sh -s`, or `+sudo -n -- /bin/sh -s+` (or `doas`) for another user: neither the script, nor its arguments, nor its environment are in the command line, so none of them shows in the host's process list, needs quoting for the login shell, or hits a length limit. Standard input carries, in order:
+
+. the preamble: `set -eu`, `umask 022`, `LC_ALL=C` and the fixed `PATH`, and the run's nonce for this scriptlet, `SR_NONCE`;
+. `srlib` (`internal/remote/sh/srlib.sh`), embedded in the binary and identified by its hash, `remote.LibHash`, which every `exec` event carries;
+. the environment that the plugin asked for, each value quoted, the names checked;
+. `+set --+` with the arguments, quoted;
+. the scriptlet itself, in braces, as one compound command: a connection cut halfway leaves the shell with a syntax error, not with half of the work.
+
+When the scriptlet reads data of its own, a short loader reads exactly the program's bytes first and leaves the rest. With a `become_password`, the command is `sudo -k -S -p ''` and the password comes first, followed by a random marker line: the loader skips everything up to the marker, so that a password `sudo` did not ask for never reaches the program.
+
+=== Results
+
+Records are written to file descriptor 3, which the scriptlet's braces join to standard output, as `@@SR:NONCE TYPE KEY LENGTH`, a newline, the value and a newline. The nonce is new for every scriptlet and the length is in bytes (`LC_ALL=C`), so no output of a command can pass for a record (`internal/remote/parse.go`). What is not a record is kept as raw output, up to 1 MiB of standard output and of standard error (`remote.MaxOutput`), with truncation flagged.
+
+=== Files and features
+
+`Target.Put` sends a file through `cat` into a temporary file next to its destination, checks its SHA-256 and renames it into place; a file that already has the content, mode and owner is not sent. `Target.Get` streams a file back. Neither needs `scp` or SFTP. `Pool.Features` runs the probe scriptlet for the tools asked for, remembers those it found for the rest of the run and tests the others again next time.
+
+=== Leases
+
+Before a run's first operation on a host, the pool takes its lease (`internal/remote/sh/lease_take.sh`): the directory `/tmp/.sidera-lease`, with a file that names the run, the controller and the expiry, by the host's clock. A run renews it while it works and releases it at its end. Taking a lease that is free or expired goes through a file created with `noclobber`, named after the holder it replaces, so that of two controllers racing for an expired lease only one wins; the script checks at the end that the directory it worked in is still the one in place. A lease held by another run fails the host with `host_leased`. `--no-lease` skips it.
+
+=== Cancellation
+
+A cancelled operation, or one past its deadline, sends `SIGTERM` to its scriptlet and closes its channel. What the scriptlet started as another user may outlive it, because the login user cannot signal it.

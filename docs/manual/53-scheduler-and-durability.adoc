@@ -1,0 +1,55 @@
+== The scheduler and durability
+
+`internal/sched` runs a run's tasks and its operation calls; `internal/durability` is the one door through which they would reach a state store. The language runtime calls the scheduler for every operation and every fan-out, and never makes a goroutine of its own.
+
+=== Tasks
+
+A task is a body of Starlark code that runs on one goroutine, start to end: the entry function is the task `main`, and `parallel`, `serial` and `spawn` make more. A task's body is sequential, and only its goroutine touches its `sched.Task`. That is what keeps two numbers independent of scheduling: the task's ID, and the position of each operation call within the task.
+
+A task ID is a path from `main`, of call sites and hosts: `+main/parallel@site.star:42/web-01+` is the body of the `parallel` at line 42 of `site.star`, for `web-01`; `+main/spawn@site.star:57#1+` is the first `spawn` at line 57. A `spawn` is always numbered; a `parallel` or a `serial` only from its second run at the same call site, as in a loop (`Task.child` in `internal/sched/sched.go`). Two runs of the same course get the same IDs, which makes their events and logbook entries comparable, and is what durable execution will key on.
+
+`runTask` wraps every task: it emits `task.start` and `task.end`, turns a panic into an error of that task, and before the task ends waits for the futures it spawned and never joined, which is an error.
+
+=== Fan-outs
+
+`Task.Parallel` runs a body once per host of a host set, as many at once as its `limit` allows, and returns when every body it started has ended. `Task.Serial` splits the hosts into batches (the last size repeats; none means one batch of all), runs each batch as a `parallel` and pauses between them. Both return a `sched.Fanout`, the outcome of every host in fleet order, whatever order they finished in: failed, cancelled and skipped hosts are there too.
+
+The failure policy (`sched.Policy`, `sched.SerialPolicy`) counts failures against `max_fail`, a number or a percentage (`sched.Threshold`). Past it, the fan-out fails with a `*sched.FailError` that holds every body's error. With `fail_fast`, the first failure past it also cancels the running bodies with the cause `ErrStopped`: operations already started finish, the next ones do not start. A `serial` stops after the batch in which the breach happened, and the later hosts are skipped.
+
+`Task.Spawn` starts a task and returns a `sched.Future`; `Task.Join` waits for it. A future belongs to the task that spawned it.
+
+=== Operation calls
+
+Every operation call goes through `Task.Op`:
+
+. it takes the host's lock, so that one target operation at a time runs on a host, whatever the nesting of fan-outs, unless the operation is `host_concurrent`;
+. it takes one of the run's `--forks` slots (50 by default), a limit on operations running at once, not on tasks;
+. it gives the call its own deadline (`_timeout`, else the operation's default, else `op_timeout`);
+. it calls the operation through `Durability.Step`, with the task's next step key.
+
+Cancelling a task stops a call from starting; once started, a call runs to its end, unless the run is aborted, reaches its deadline, or the call reaches its own, which gives a `*sched.TimeoutError`. This is why a `fail_fast` never cuts an operation in the middle of a change.
+
+=== Ordering
+
+Within a task, operations happen in program order. Across tasks there is no order but the one that `join` and the end of a fan-out impose. Results are in fleet order.
+
+=== Durability
+
+The scheduler and the operation layer never call a state store directly. They call one interface, `durability.Durability`:
+
+[source,go]
+----
+type Durability interface {
+    Run(ctx context.Context, run RunSpec,
+        main func(context.Context) (Value, error)) (Value, error)
+    Task(ctx context.Context, taskID string,
+        body func(context.Context) (Value, error)) (Value, error)
+    Step(ctx context.Context, key StepKey,
+        call func(context.Context) (Result, error)) (Result, error)
+    Name() string
+}
+----
+
+`Run` wraps a run, `Task` the body of each `parallel`, `serial` and `spawn` (not `main` and not the fan-outs themselves), and `Step` each operation call, keyed by `StepKey`: the task's ID and the call's position in it. The tests run against it, so any implementation behaves the same.
+
+v1 has one implementation, `durability.Direct`, which keeps no state and calls each function as it comes: a run that stops is run again from the start, and the operations' idempotence makes that safe. The tiers of spec §12, DBOS on SQLite and on PostgreSQL (backlog B-1, B-2), will plug in behind the same interface, so that an interrupted run can resume: a replay will return the recorded result of each step instead of calling the operation again, for every operation, idempotent or not, because a fresh result could send the course down another path. Secrets are not steps: they are resolved again on resume. A simulation is never durable, since it changes nothing.

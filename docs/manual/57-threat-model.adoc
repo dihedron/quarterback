@@ -1,0 +1,102 @@
+== The threat model
+
+The layers of this part answer threats that the spec names, chapter by chapter (§4 secrets, §9 plugins, §10 remote execution, and the spec of modules from Git), and that the security audit of December 2026 tested (`.specs/sidera-security-audit.md`, with its review). This chapter puts them together.
+
+=== What is worth protecting
+
+* *Credentials:* the keys, certificates and agent that reach the fleet, the passwords of `sudo`, the tokens of APIs.
+* *Secrets:* every value a course reads through a reference, and every secret an operation makes.
+* *The hosts:* what runs on them as root, and the files that root writes.
+* *The controller:* the operator's account, whose rights sidera and its plugins run with.
+
+=== Who is trusted, and how far
+
+[cols="1,3"]
+|===
+| Party | Trust
+
+| The operator
+| Fully: they choose the project, the plugins and the flags
+
+| The course and its modules
+| As code with the power of the run: they drive the fleet and read the secrets given to them. Modules from Git are pinned by commit and hash, so a review of the lockfile is a review of what runs
+
+| Plugins
+| As code with the operator's rights on the controller, pinned by hash; on hosts, only through the engine, for one call at a time
+
+| Targets
+| Each target is trusted about itself only: root there can answer anything about that host, nothing about another
+
+| The network
+| Not at all: every session is authenticated and encrypted end to end, through jump hosts too
+
+| Remote APIs
+| As far as their endpoint's credentials go, through the plugin that holds them
+|===
+
+=== Threats
+
+[cols="2,4,3"]
+|===
+| Threat | Mitigation | Residual risk
+
+| A secret shows up in output, the logbook or an error
+| Secrets are values that cannot be printed or compared; every value read or made is registered with the redactor (`internal/redact`) before use, and every event goes through it on the bus (`internal/event`); snapshots are written at the run's end with every value registered; fleet variables named like secrets are masked
+| A value transformed by a plugin or a script is not recognised; values under 4 bytes are not masked; a password written as a plain string is not a secret
+
+| Someone stands between the controller and a host
+| Strict host keys, a host CA, or the keys of a fleet source read through another channel; no SHA-1 signatures; jump hosts only forward the encrypted session, and the agent is never forwarded (`internal/remote/auth.go`)
+| `--accept-new-hostkeys` trusts a host's first answer
+
+| Other users of a target read arguments or passwords
+| Scripts, arguments, environment and passwords travel on standard input, never in argv or files (`internal/remote/script.go`); the nonce of a password run never appears in argv
+| The environment of a process is readable by its own user and root
+
+| A target forges a result, or a command's output looks like one
+| Records carry a random nonce per scriptlet, travel on their own descriptor and are bounded; the parser has a fuzz target, `FuzzParser` (`internal/remote/parse.go`)
+| Root on a target can answer anything about it
+
+| Another account controls a directory that root writes in
+| `sr_trusted_parent` checks every directory of the path from `/` before root writes, links, removes, or changes owner or mode (`internal/remote/sh/srlib.sh`); `_become` takes the owner of a user's tree
+| Groups of the system are trusted; ACLs are not read; extraction needs a trusted archive and tree
+
+| Two runs work on one host
+| The host lease, taken with `noclobber` and checked in place (`internal/remote/sh/lease_take.sh`)
+| It is advisory: `--no-lease`, other tools and people are not held by it
+
+| A plugin's binary is swapped, or a malicious one installed
+| Its SHA-256 is pinned per platform in `sidera.lock` and checked at every start, twice (`internal/plugin/plugin.go`); installing is explicit, one file at a time
+| A plugin is code with the operator's rights; nothing sandboxes it on the controller
+
+| A plugin reaches a host it was not given, or after its call
+| One random handle per call, for one host, one plugin and one user, revoked when the call ends (`internal/plugin/callback.go`); every request is an event
+| Within its call, a plugin runs what it wants on that host
+
+| A plugin reads the operator's secrets
+| An empty environment; secrets resolved only for the fields an operation declares as secrets, and for endpoints the course makes
+| It can read the operator's files; an API plugin holds its endpoints' credentials
+
+| A plugin's manifest or answer is malformed or hostile
+| Manifests checked when the plugin starts (`internal/lang/registry.go`, fuzzed by `FuzzManifest`), every answer checked against its schema (`internal/lang/wire.go`), sizes and nesting bounded
+|
+
+| A module from Git changes under the project
+| Commit and tree hash pinned in `sidera.lock`; a run never fetches; `git` runs with hooks off and https or ssh only; archives unpacked with links, `..` and oversized files refused (`internal/module`)
+| A module is code: pinning makes a review possible, not a review happen
+
+| A course loops forever or exhausts the controller
+| No `while`, no recursion, a step budget per thread, deadlines per operation and per run (`internal/lang`, `internal/sched`)
+| A course can still ask for long operations, up to its deadlines
+
+| A download or a file is replaced on its way
+| Checksums required and checked before the rename; HTTPS redirects only to HTTPS
+| `insecure = True` accepts anything
+
+| A course writes outside its project on the controller
+| `local.write` resolves paths inside the project with `os.Root`, refuses secrets, and replaces a file only with `overwrite = True`
+| A course that says `overwrite = True` can replace any file of its project
+|===
+
+=== What sidera leaves behind
+
+On a host: nothing but what a course asks for, and the lease directory while a run holds it; temporary files are removed at the end of the call or the run. On the controller: the logbook entry, with secrets masked, and the `known_hosts` lines that `--accept-new-hostkeys` adds. No secret is written to the controller's disk.
