@@ -1,6 +1,6 @@
 # sidera: release documents
 
-**Status:** draft, for approval. Requirement: `AGENTS.md` rule 12, plan M10, backlog B-30. Requested on 2026-12-24: the Aldine ("aldus") theme with the black-and-white sidera logo, and a document for each module of the library.
+**Status:** approved 2026-12-24 (the answers to §8). Requirement: `AGENTS.md` rule 12, plan M10, backlog B-30. Requested on 2026-12-24: the Aldine ("aldus") theme, made into a theme of sidera's own in its navy, with the one-colour sidera logo, and a document for each module of the library.
 
 ## 1. The documents
 
@@ -24,13 +24,13 @@ Every document stands alone: a reader never needs `.specs/`, which stays the dev
 
 - AsciiDoc, set as tagged PDF (PDF/UA-1) by [aldvs](https://github.com/dihedron/aldvs) at a pinned version (v0.21.0 today), installed with `go install` into `build/tools` by `docs/build.sh`, as raphael does: Go is the only requirement, no docker, no LaTeX. Mermaid diagrams are `[mermaid]` blocks. Tables and diagrams too wide for a portrait page go in landscape sections (rule 12).
 - One master per document (`docs/setup-guide.adoc`...), one file per chapter (`docs/<document>/NN-name.adoc`), shared parts in `docs/common/`.
-- Rule 12 says "from Markdown sources"; aldvs reads AsciiDoc, so rule 12 changes to "from AsciiDoc (or Markdown) sources" (question 1).
+- Rule 12 said "from Markdown sources"; aldvs reads AsciiDoc, so rule 12 reads "from AsciiDoc (or Markdown) sources" in the three repositories.
 
 ## 3. Look
 
-- The Aldine theme of the aldvs manual (`docs/manual/theme` in aldvs), as raphael has it: A4 pages, 25 mm side margins, 11pt Cardo (SIL OFL 1.1, with its licence and `SHA256SUMS`, checked by the build), black ink, and the rubric red for marks and initials (question 4).
-- The theme is named `sidera-guide`. It is one pack, used by all three repositories (question 2).
-- The logo is `assets/logo/sidera-mono.svg` set in pure black (`#000`) on a transparent background: `docs/common/artwork/logo.png` (900 px wide), on the title page and in the middle of the running head. The page number is at the outer edge. The document's title, version and date are on the title page and in the running foot.
+- A theme of its own, **`sidera`**, derived from the Aldine theme of the aldvs manual (`docs/manual/theme` in aldvs), as raphael has it: A4 pages, 25 mm side margins, 11pt Cardo (SIL OFL 1.1, with its licence and `SHA256SUMS`, checked by the pack), black ink, and **sidera's navy, `#141B3C`, wherever the Aldine theme has its rubric red** (marks, initials, rules of headings, links).
+- The theme is one pack in [aldvs-themes](https://github.com/dihedron/aldvs-themes), `sidera-X.Y.Z.zip`, listed in its `themes.json`. The three repositories fetch it with `--theme-dir https://…`, pinned to a version and its SHA-256.
+- The logo is `assets/logo/sidera-mono.svg` in that navy alone, on a transparent background: `docs/common/artwork/logo.png` (900 px wide), in the pack. It is on the title page and in the middle of the running head. The page number is at the outer edge; the document's title, version and date are on the title page and in the running foot.
 
 ## 4. Kept complete
 
@@ -44,9 +44,9 @@ Every document stands alone: a reader never needs `.specs/`, which stays the dev
 
 - `make docs` builds the PDFs into `build/docs/` (goreleaser cleans `dist/`). `make release` builds them with the release tag first. goreleaser attaches them to the release and lists them in the signed `checksums.txt`. A `docs.yml` workflow builds them on every change to `docs/` and attaches them to the run.
 - The plugin does the same, with its own `docs/` and the same theme.
-- The library gets releases: a tag `vX.Y.Z` builds the module guides and attaches them with a `checksums.txt`. Its first tag is `v0.1.0`, which is also what `@git//…@v0.1.0` labels in the guides and READMEs need (question 3).
+- The library gets releases: a tag `vX.Y.Z` builds the module guides and attaches them with a `checksums.txt`. Its first tag is `v0.1.0`, which is also what `@git//…@v0.1.0` labels in the guides and READMEs need.
 - The documentation goes through the work in this order. Each step ends in a PR.
-  1. The theme, the build, and the Setup Guide.
+  1. The `sidera` theme pack in aldvs-themes, the build, and the Setup Guide.
   2. The Operator's Guide.
   3. The Language Reference.
   4. The Plugin Developer's Guide.
@@ -62,14 +62,16 @@ Every document stands alone: a reader never needs `.specs/`, which stays the dev
 
 ## 7. Acceptance
 
-- `make docs` in each repository builds tagged PDFs (PDF/UA-1), which pass veraPDF as aldvs checks them, with the theme and the black logo.
+- `make docs` in each repository builds tagged PDFs (PDF/UA-1), which pass veraPDF as aldvs checks them, with the `sidera` theme and the navy logo.
 - `go test ./docs` passes, and fails when an operation, command, setting or module function is added without documentation.
 - The releases of sidera (next minor) and of the plugin attach their guides in the signed checksums; the library's `v0.1.0` attaches the module guides.
 - `make secrets` passes over `docs/`.
 
-## 8. Questions
+## 8. Decisions
 
-1. Rule 12 says Markdown; aldvs reads AsciiDoc. Proposed: AsciiDoc, and rule 12 reworded to "from AsciiDoc (or Markdown) sources".
-2. Where the theme lives. Proposed: one `sidera-guide` pack in [aldvs-themes](https://github.com/dihedron/aldvs-themes), which the three repositories fetch with `--theme-dir https://…`, pinned by SHA-256, rather than three copies to keep in step.
-3. The library has no releases yet. Proposed: releases from `v0.1.0`, with the module guides attached. The Git labels in the docs need the tag anyway.
-4. "B&W" for the logo only, or for the whole theme? Proposed: the logo in pure black, and the theme keeps its rubric red for marks and initials, as the Aldine books did.
+Answered on 2026-12-24:
+
+1. AsciiDoc, and rule 12 reworded to "from AsciiDoc (or Markdown) sources".
+2. One pack in aldvs-themes, fetched over HTTPS and pinned by SHA-256.
+3. Library releases from `v0.1.0`, with the module guides attached.
+4. The logo in navy alone, and a theme named `sidera`, derived from the Aldine one, with that navy instead of the rubric red.
