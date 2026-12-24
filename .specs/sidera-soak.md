@@ -14,9 +14,9 @@ A run of several hours that stresses sidera the way a fleet does, and finds what
 ## 2. The targets
 
 - **The lab VMs** of `sidera-lab.md` (seven distributions), with their snapshots.
-- **48 LXD containers** in a project of their own, `sidera-soak`, on the lab's network: 32 Alpine and 16 Debian. They are cheap targets, so one run fans out to about 55 hosts with `forks = 50`. Each has about 64 MiB of memory, so they take about 3 GiB in all. The host has 16 CPUs, about 14 GiB of free memory and 290 GB free on `/data` today. `soak.sh preflight` checks that 6 GiB of memory and 20 GB of disk are free, and refuses to start otherwise.
+- **48 LXD containers** in the lab's project, `sidera-lab`, on the lab's network (the lab's own fleet selects `user.sidera-lab`, so it does not see them): 32 Alpine and 16 Debian. They are cheap targets, so one run fans out to about 55 hosts with `forks = 50`. Each Alpine container has 128 MiB of memory and each Debian one 384 MiB (Debian at 192 MiB was OOM-killed in cloud-init), so they take about 10 GiB in all. The host has 16 CPUs, about 14 GiB of free memory and 290 GB free on `/data` today. `soak.sh preflight` checks that 6 GiB of memory and 20 GB of disk are free, and refuses to start otherwise.
 
-`soak.sh up` makes the containers, and `soak.sh down` removes them. The containers and the chaos never touch anything outside the projects `sidera-lab` and `sidera-soak`, and they act only on instances whose names begin with `soak-` or that are lab machines (§7).
+`soak.sh up` makes the containers, and `soak.sh down` removes them. The containers and the chaos never touch anything outside the project `sidera-lab`, and they act only on instances whose names begin with `soak-` or that are lab machines (§7).
 
 ## 3. The workloads
 
@@ -41,7 +41,7 @@ One iteration takes 10 to 15 minutes. It runs these steps in order, with the par
    - the std plugin process killed (`SIGKILL`).
 
    What is expected: the run ends, with no hang past `--timeout`. Each error names the host, the operation and the call site, and its kind is one of the documented ones (`unreachable`, `timeout`, `missing_tool`...). The hosts that were not hit converge. A killed plugin leaves no zombie or orphan. The next converge, without the fault, fixes the hosts that were hit.
-6. **Controller killed.** In one iteration out of four, `SIGKILL` reaches sidera itself in the middle of a converge. The next run must either wait for the lease and report the run that holds it, or take the lease over once it has expired (10 minutes). It must not touch a host that another live run holds. The run after that converges. Durable execution on SQLite and PostgreSQL is not in this version (`durability.Open` refuses both), so replay after a crash is out of scope here. It comes back with B-tier durability.
+6. **Controller killed.** In one iteration out of four, `SIGKILL` reaches sidera itself in the middle of a converge, after a random number of its operations; an iteration whose kill came after the run's end fails. The next run must either wait for the lease and report the run that holds it, or take the lease over once it has expired (10 minutes). It must not touch a host that another live run holds. The run after that converges. Durable execution on SQLite and PostgreSQL is not in this version (`durability.Open` refuses both), so replay after a crash is out of scope here. It comes back with B-tier durability.
 7. **Two runs at once.** In one iteration out of four, two converges start on overlapping halves of the fleet. Each host must be changed by one run only. The other run reports the lease on that host and ends failed, or waits, as its options say.
 8. **Plugin churn.** The LXD plugin creates, changes and deletes 5 `soak-x-N` instances through `lxd.instance`, and simulates first. Leftovers are counted (§4).
 9. **Limits.** One course of the iteration:
@@ -85,20 +85,22 @@ A **lab failure** is fixed in the lab, and the run goes on: the host runs out of
 ## 6. Running it
 
 ```bash
-test/lab/soak.sh preflight        # resources, the lab up, sidera built (release and -race)
-test/lab/soak.sh up               # the 48 containers
-test/lab/soak.sh run --hours 8    # the loop; Ctrl-C or the deadline ends it cleanly
-test/lab/soak.sh report RUN       # the summary: failures, trends, slowest operations
-test/lab/soak.sh down             # the containers removed, the lab restored to its snapshots
+test/lab/soak/soak.sh preflight          # resources, the lab up, sidera built (release and -race)
+test/lab/soak/soak.sh up                 # the 48 containers
+SOAK_HOURS=8 test/lab/soak/soak.sh run   # the loop; the deadline or the first failure ends it
+test/lab/soak/soak.sh report [RUN]       # the summary (JSON): failures, modes, RSS, fds, durations
+test/lab/soak/soak.sh down               # the containers removed
 ```
 
-`soak.sh` follows `lab.sh`: POSIX shell, its settings in `lab.env` (`SOAK_*`), its state in `.soak/`, which is not versioned. The driver is the only shell part. The workloads and the chaos are courses (`soak.star`, `chaos.star`, `limits.star`), so the soak is also a long test of the language.
+`soak.sh` is bash (checked with shellcheck), its settings in `SOAK_*` variables, its state in `.state/` and its runs in `.soak/`, neither versioned. A `set -e` exit names its line in the run's `status`, so no stop is silent. The driver is the only shell part. The workloads and the chaos are courses (`soak.star`, `chaos.star`, `limits.star`, `churn.star`), so the soak is also a long test of the language.
 
-**The overnight run:** about 8 hours, about 35 iterations, unattended. It starts in the evening, as rule 14 asks. A scheduled check every hour (rule 15) reports in one line: iterations done, failures, the RSS and file descriptors trend, and the host's disk and memory. The morning report goes in `.soak/RUN/report.md` and in the README of the M10 milestone.
+The run is started outside the agent's session, under `systemd-run --user --unit sidera-soak`, so that it outlives the session that started it: the first night's run, a background task of the session, died with it.
+
+**The overnight run:** about 8 hours, about 60 iterations (one in four waits out a lease), unattended. It starts in the evening, as rule 14 asks. A scheduled check every hour (rule 15) reports in one line: iterations done, failures, the RSS and file descriptors trend, and the host's disk and memory. The morning report is `soak.sh report`, summarised in the PR or the README of the M10 milestone.
 
 ## 7. Threat notes
 
-- The chaos runs as root on lab instances. Each of its actions names its target by instance name. The driver refuses a target that is not in `sidera-lab` or `sidera-soak`, or whose name is not a lab machine and does not begin with `soak-`. Nothing reaches the host's own network or other LXD projects: `tc` and `iptables` act inside the instance.
+- The chaos runs as root on lab instances. Each of its actions names its target by instance name. The driver refuses a target that is not in `sidera-lab`, or whose name is not a lab machine and does not begin with `soak-`. Nothing reaches the host's own network or other LXD projects: `tc` and `iptables` act inside the instance.
 - No real secret is used. The passwords and keys of the soak are made by `soak.sh up` in `.soak/`, and are not versioned. They exercise the redactor: the report greps every event, log and record of the night for their values, and any match is a product failure.
 - A fault that outlives its iteration, such as a netem rule or a filled disk, is undone by the driver's cleanup on every exit, including Ctrl-C. `soak.sh down` restores the VMs' snapshots.
 

@@ -1,0 +1,11 @@
+# The soak's project (.specs/sidera-soak.md): the fleet is every instance of
+# the lab's project, the lab's machines and the soak-* containers, listed by
+# the LXD plugin with their host keys. soak.sh copies the lab's key.
+fleet: [plugin:lxd]
+sources:
+  lxd:
+    project: sidera-lab
+    user: deploy
+ssh:
+  identities: [.state/id_ed25519]
+forks: 50

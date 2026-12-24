@@ -6,3 +6,4 @@
 ^/repo/\.sidera/
 ^/repo/test/lab/\.state/
 ^/repo/coverage\.txt$
+^/repo/test/lab/soak/\.(state|soak)/

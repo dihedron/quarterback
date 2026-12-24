@@ -9,4 +9,4 @@ useDefault = true
 
 [allowlist]
 description = "git-ignored build output, run records and lab state"
-paths = ['''(^|/)dist/''', '''(^|/)build/''', '''(^|/)\.sidera/''', '''(^|/)coverage\.txt$''', '''^/repo/test/lab/\.state/''']
+paths = ['''(^|/)dist/''', '''(^|/)build/''', '''(^|/)\.sidera/''', '''(^|/)coverage\.txt$''', '''^/repo/test/lab/\.state/''', '''^/repo/test/lab/soak/\.(state|soak)/''']
