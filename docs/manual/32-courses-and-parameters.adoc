@@ -1,0 +1,109 @@
+[[course-values]]
+== Courses, parameters and the fleet
+
+=== The entry function
+
+A course is a module and a function in it: `site.star` runs `main(ctx)`, and `site.star:deploy` runs `deploy(ctx)`. The function takes one argument, the context of the run, and what it returns is the run's result: it is checked to be plain data or a record, and printed by `-o json` in the last event.
+
+`ctx` has:
+
+[cols="2,6"]
+|===
+| Field | Value
+
+| `ctx.params`
+| The parameters, as a frozen struct checked against `PARAMS`.
+
+| `ctx.fleet`
+| The fleet (below).
+
+| `ctx.mode`
+| `"apply"`, `"check"` in a simulation, or `"test"` in `course test`.
+
+| `ctx.run_id`
+| The ID of the run, as the logbook names it.
+
+| `ctx.now`
+| The time the run started, in RFC 3339, in UTC.
+|===
+
+=== Parameters
+
+`PARAMS`, at the top level of the entry module, declares what the course takes:
+
+[source,python]
+----
+PARAMS = params(
+    env = param.string(enum = ["staging", "prod"], default = "staging"),
+    replicas = param.int(default = 2, doc = "web servers per site"),
+    tags = param.list(of = "string", default = []),
+    token = param.secret(doc = "the API token"),
+)
+----
+
+[cols="2,5"]
+|===
+| Type | Takes
+
+| `param.string`
+| A string; `enum` lists the values it may have.
+
+| `param.int`, `param.float`, `param.bool`
+| A number, or `true` and `false`.
+
+| `param.duration`
+| A duration, such as `90s` or `1h30m`.
+
+| `param.path`
+| A path on the hosts.
+
+| `param.list`
+| A list; `of` gives the type of its elements. On the command line it is JSON.
+
+| `param.secret`
+| A secret reference, such as `env:API_TOKEN`; the course gets a secret.
+|===
+
+Each takes `default` and `doc`; a parameter with no default must be given. `sidera course preflight` prints the parameters a course declares.
+
+=== The fleet
+
+`ctx.fleet` is the fleet of the run, frozen:
+
+[cols="3,5"]
+|===
+| Call | Gives
+
+| `ctx.fleet.all()`
+| Every host, in the order of the fleet.
+
+| `ctx.fleet.group("web")`
+| The members of a group.
+
+| `ctx.fleet.select("group:web and not host:web-02")`
+| The hosts an expression selects (<<The fleet>>).
+
+| `ctx.fleet.host("web-01")`
+| One host.
+
+| `ctx.fleet.groups`
+| The names of the groups.
+
+| `ctx.fleet.limit`
+| The `--limit` of the run, or `""` without one.
+|===
+
+Every selection is narrowed by `--limit`. A selection is a `HostSet`: ordered, without duplicates, iterable, with `len()`. Sets combine with `|` (union), `&` (intersection) and `-` (difference), `s.filter(fn)` keeps the hosts for which `fn(h)` is true, and `s.names` lists their names.
+
+A `Host` has `name`, `address`, `port`, `user`, `become`, `groups`, `vars` (frozen), `jump`, `transport`, and `runtime`, which is `True` for a host the course made.
+
+=== Hosts made at run time
+
+A course that makes a machine makes its host too, with `host()`, which takes the arguments of the fleet's `host()` (<<The fleet>>); `+hostset([...])+` makes a set of them. Such a host is not added to `ctx.fleet`: the course combines sets itself, `web | hostset([new])`.
+
+[source,python]
+----
+new = host("web-03", address = ip, user = "deploy", groups = ["web"],
+           host_key = key)
+wait_for(new, condition = "ssh", timeout = "5m")
+----

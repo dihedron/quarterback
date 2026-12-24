@@ -23,8 +23,8 @@ import (
 const maxBody = 4 << 20
 
 type getIn struct {
-	URL     string                `sidera:"url,required"`
-	Headers map[string]string     `sidera:"headers"`
+	URL     string                `sidera:"url,required" doc:"the URL, http or https"`
+	Headers map[string]string     `sidera:"headers" doc:"headers to send"`
 	Secrets map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	OK      []int                 `sidera:"ok_codes" doc:"statuses that are a success (default: 200 to 299)"`
 	CA      string                `sidera:"ca,project_file" doc:"a file of the project with the PEM certificates to trust for https, instead of the system's"`
@@ -34,9 +34,9 @@ type getIn struct {
 }
 
 type requestIn struct {
-	URL     string                `sidera:"url,required"`
-	Method  string                `sidera:"method,enum=GET|HEAD|POST|PUT|PATCH|DELETE,default=POST"`
-	Headers map[string]string     `sidera:"headers"`
+	URL     string                `sidera:"url,required" doc:"the URL, http or https"`
+	Method  string                `sidera:"method,enum=GET|HEAD|POST|PUT|PATCH|DELETE,default=POST" doc:"the HTTP method"`
+	Headers map[string]string     `sidera:"headers" doc:"headers to send"`
 	Secrets map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization"`
 	Body    *string               `sidera:"body" doc:"as text"`
 	SBody   sdk.Secret            `sidera:"secret_body" doc:"the body, as a secret, such as a template.render of secrets: instead of body"`
@@ -48,7 +48,7 @@ type requestIn struct {
 }
 
 type responseOut struct {
-	Status  int               `sidera:"status"`
+	Status  int               `sidera:"status" doc:"the HTTP status of the answer"`
 	Headers map[string]string `sidera:"headers" doc:"names in lower case"`
 	Body    string            `sidera:"body" doc:"as text; bytes that are not UTF-8 are replaced"`
 }
@@ -211,15 +211,15 @@ func request(ctx context.Context, in requestIn) (responseOut, error) {
 }
 
 type downloadIn struct {
-	URL      string                `sidera:"url,required"`
+	URL      string                `sidera:"url,required" doc:"the URL, http or https"`
 	Dest     sdk.Path              `sidera:"dest,required" doc:"the file on the host; its directory must exist"`
 	SHA256   string                `sidera:"sha256" doc:"its checksum, required unless insecure"`
 	Insecure bool                  `sidera:"insecure" doc:"accept any content; a file that is there already is kept"`
 	Via      string                `sidera:"via,enum=controller|target,default=controller" doc:"who downloads it; target needs curl or wget there, and curl if insecure over HTTPS"`
 	Headers  map[string]sdk.Secret `sidera:"secret_headers" doc:"headers that are secrets, such as Authorization; controller only"`
 	Mode     string                `sidera:"mode" doc:"octal, such as \"0755\" (default: as it is; 0644 for a new file)"`
-	Owner    string                `sidera:"owner"`
-	Group    string                `sidera:"group"`
+	Owner    string                `sidera:"owner" doc:"its owner, by name or number"`
+	Group    string                `sidera:"group" doc:"its group, by name or number"`
 }
 
 var sumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)

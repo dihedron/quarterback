@@ -1,0 +1,89 @@
+== Operations
+
+An operation is a named, typed effect that a plugin provides as `namespace.name`: `pkg.package`, `file.content`, `lxd.instance`. Operations are the only way a course changes or looks at the world. sidera ships the plugin `std`, whose operations are in <<The std operations>>; `sidera operation list` names every operation of a project, and `sidera operation show NAME` its arguments and output.
+
+=== Loading and calling
+
+A module loads the namespaces it uses, so that its first lines say what it needs:
+
+[source,python]
+----
+load("@op//pkg", "pkg")
+load("@op//service", "service")
+
+def web(h):
+    r = pkg.package(h, name = "nginx", _become = True, _timeout = "5m")
+    if r.changed:
+        service.restart(h, name = "nginx", _become = True)
+----
+
+The host is the one positional argument of an operation that works on a host (kind `target`); every other argument is a keyword. An operation of kind `local` runs on the controller and takes no host. An operation of an API plugin takes the endpoint that its `connect` operation made, in place of a host: `+lx = lxd.connect(...)+`, then `+lxd.instance(lx, ...)+`.
+
+Options with a leading underscore are the engine's, the same for every operation:
+
+[cols="2,5"]
+|===
+| Option | Effect
+
+| `_become`
+| `True` runs the operation as root, a string as that user, through the host's `become` (<<SSH and leases>>).
+
+| `_timeout`
+| The operation's deadline, such as `"30s"`, instead of `--op-timeout`.
+
+| `_name`
+| A label for the call in the output and the events.
+
+| `_check`
+| Reserved: `True` is not available yet, and `False` is an error in a simulation.
+|===
+
+A call waits for its result. Work runs at once only when the course runs callers at once, with `parallel`, `serial` or `spawn` (<<Concurrency>>).
+
+=== What a call does
+
+. The arguments are checked against the operation's schema: an unknown name, a missing required argument or a value of the wrong type is an error before anything reaches the host.
+. **Check**: the plugin looks at the host and says whether a change is due, with a diff.
+. **Apply**: in `course apply`, and only if a change is due, the plugin makes it.
+. The output is checked against the schema, secrets are masked, and the events are written.
+
+An operation that is idempotent changes nothing when the host is already as the course asks: a second run of a course reports no change. One that is not, such as `cmd.run` or `service.restart`, always counts as a change, and does not run in a simulation.
+
+=== The result
+
+A call returns a `Result`:
+
+[cols="2,5"]
+|===
+| Field | Value
+
+| `ok`
+| `True`: a call that fails raises an error, unless it is under `attempt()`.
+
+| `changed`
+| Whether it changed something (in a simulation: would change).
+
+| `skipped`
+| Whether it did not run: not idempotent in a simulation, or with an Unknown argument.
+
+| `out`
+| The output, a record whose fields the operation declares, such as `r.out.version`.
+
+| `diff`
+| What changed, as text, when the operation gives one.
+
+| `error`
+| `None` for a call that succeeded.
+
+| `duration`
+| How long it took.
+
+| `host`, `op`
+| The host it ran on, and the operation's name.
+|===
+
+=== Types
+
+The arguments and outputs of operations are records with typed fields: `bool`, `int`, `float`, `string`, `bytes`, `list[T]`, `map[string,T]`, `+enum{...}+`, `+record{...}+`, `optional[T]`, `secret`, `path` (a path on the host) and `duration` (`"30s"`). An `int` is taken where a `float` is asked, and a string where a `duration` or a `path` is; nothing else is converted. A default comes from the schema only, never from the fleet or the environment. An answer of a plugin that does not match its own schema fails the call with the error kind `plugin_contract`.
+
+A course may check its own data with records: `Endpoint = record("Endpoint", host = "string", port = "int")` makes a constructor that refuses a field of the wrong type, `Endpoint(host = "db", port = 5432)`.

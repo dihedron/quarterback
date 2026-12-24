@@ -1,0 +1,88 @@
+== Modules and builtins
+
+=== Loading
+
+`load()` is Starlark's own, with four forms of label:
+
+[cols="3,4"]
+|===
+| Label | Loads
+
+| `load("//lib/web.star", "deploy")`
+| A file of the project, from its root.
+
+| `load("@std//dicts.star", "merge")`
+| A module of the library that comes with sidera (below).
+
+| `load("@op//pkg", "pkg")`
+| The namespace of operations `pkg`, from a plugin.
+
+| `load("@git//example.org/ops/modules:web.star@v1.2.0", "deploy")`
+| A file of a module from Git, pinned in `sidera.lock` (<<Modules from Git>>).
+|===
+
+Operations are not predeclared: a module loads every namespace it uses. The globals of a module are frozen once it has run, so a module cannot hold state that changes. Top-level `if` and `for` are allowed. Nothing outside the project root can be loaded, through links either.
+
+=== `@std//`: the library
+
+`@std//dicts.star` has two functions for dicts, which return a new one:
+
+* `merge(*dicts)`: the entries of all of them, later ones winning;
+* `pick(d, keys)`: only the entries of `d` whose key is among `keys`.
+
+[source,python]
+----
+load("@std//dicts.star", "merge", "pick")
+
+conf = merge({"port": 80, "tls": False}, {"tls": True})   # port 80, tls True
+pick(conf, ["port", "user"])                               # {"port": 80}
+----
+
+=== Data
+
+[cols="3,5"]
+|===
+| Builtin | Does
+
+| `struct(**fields)`
+| A value with fields, `s.name`, frozen once made.
+
+| `+record("Name", field = "type", ...)+`
+| A record type, whose values check the type of each field (<<Operations>>).
+
+| `json.encode(v)`, `json.encode_indent(v)`, `json.decode(s)`, `json.indent(s)`
+| JSON, from and to Starlark values; `json.encode_indent` writes it indented, and `json.indent` reformats JSON text.
+
+| `yaml.decode(s)`
+| YAML text into Starlark values, as `sidera.yaml` is read: no anchors, aliases or tags.
+
+| `template.render(text, **data)`
+| Go's `text/template`, with the data given and nothing else. With a secret among the data, the result is a secret, to give to an argument such as `secret_data`.
+
+| `secret("env:NAME")`
+| A secret, from its reference (<<Secrets>>).
+
+| `+host(...)+`, `+hostset([...])+`
+| A host made at run time, and a set of hosts (<<course-values>>).
+
+| `is_known(v)`
+| Whether `v` holds no Unknown (<<Unknown values>>).
+|===
+
+[source,python]
+----
+CONF = """listen {{.port}};
+server_name {{.name}};
+"""
+
+def site(h):
+    data = template.render(CONF, port = h.vars["http_port"], name = h.name)
+    file.content(h, path = "/etc/nginx/conf.d/site.conf", data = data,
+                 _become = True)
+----
+
+=== Messages and errors
+
+`log.info(msg, **fields)`, `+log.warn(...)+` and `+log.debug(...)+` write a message as an event, with its fields, which every rendering shows; `print()` is `log.info`. Nothing a course writes reaches the terminal except through events.
+
+`fail(msg)` stops the task with an error of kind `fail`. `assert_(cond, msg)` does so when `cond` is false. `+params(...)+` and `param.*` declare the parameters (<<course-values>>).

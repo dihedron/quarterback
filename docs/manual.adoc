@@ -17,7 +17,7 @@ It describes sidera version {revnumber}, built on {revdate}.
 
 sidera is an agentless automation engine: https://github.com/dihedron/sidera[]. Courses, programs written in Starlark, run operations on the hosts of a fleet, which sidera reaches over SSH with nothing installed on them but `sshd` and a POSIX shell, and every run is kept in a logbook. Copyright © 2025–2026 Andrea Funtò; the software is licensed under the MIT License. Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
 
-The manual grows with the product. This edition holds its first two parts. Setup says what a release holds, how to check and install it, and how to start a project. Operation says how to run courses on a fleet, and holds the reference of commands and settings.
+The manual grows with the product. This edition holds its first three parts. Setup says what a release holds, how to check and install it, and how to start a project. Operation says how to run courses on a fleet, and holds the reference of commands and settings. Language says how to write courses, and holds the reference of the operations that come with sidera.
 
 = Setup
 
@@ -56,3 +56,23 @@ include::manual/28-troubleshooting.adoc[]
 include::manual/29-reference.adoc[]
 
 include::manual/generated/commands.adoc[]
+
+= Language
+
+include::manual/31-the-dialect.adoc[]
+
+include::manual/32-courses-and-parameters.adoc[]
+
+include::manual/33-operations.adoc[]
+
+include::manual/34-concurrency.adoc[]
+
+include::manual/35-unknown.adoc[]
+
+include::manual/36-modules-and-builtins.adoc[]
+
+include::manual/37-testing.adoc[]
+
+include::manual/38-std-operations.adoc[]
+
+include::manual/generated/operations.adoc[]

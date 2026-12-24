@@ -16,15 +16,15 @@ import (
 // ---- user ----
 
 type userIn struct {
-	Name       string     `sidera:"name,required"`
-	State      string     `sidera:"state,enum=present|absent,default=present"`
-	UID        *int       `sidera:"uid"`
+	Name       string     `sidera:"name,required" doc:"the name of the user"`
+	State      string     `sidera:"state,enum=present|absent,default=present" doc:"present makes or changes it; absent removes it"`
+	UID        *int       `sidera:"uid" doc:"its number (default: the one the host chooses)"`
 	Group      string     `sidera:"group" doc:"primary group, by name or number (default: the one the host chooses)"`
 	Groups     *[]string  `sidera:"groups" doc:"supplementary groups, which must exist"`
 	Append     bool       `sidera:"append" doc:"keep the other supplementary groups of the user"`
-	Shell      string     `sidera:"shell"`
-	Home       sdk.Path   `sidera:"home"`
-	Comment    string     `sidera:"comment"`
+	Shell      string     `sidera:"shell" doc:"its login shell (default: the host's)"`
+	Home       sdk.Path   `sidera:"home" doc:"its home directory (default: the host's)"`
+	Comment    string     `sidera:"comment" doc:"the comment of its entry in /etc/passwd"`
 	Password   sdk.Secret `sidera:"password_hash" doc:"the password as /etc/shadow has it, never in clear"`
 	System     bool       `sidera:"system" doc:"make a system user"`
 	CreateHome bool       `sidera:"create_home,default=true" doc:"make the home directory of a new user"`
@@ -33,14 +33,14 @@ type userIn struct {
 
 type userOut struct {
 	UID  int    `sidera:"uid,known_after_apply" doc:"-1 for a user that does not exist"`
-	GID  int    `sidera:"gid,known_after_apply"`
-	Home string `sidera:"home,known_after_apply"`
+	GID  int    `sidera:"gid,known_after_apply" doc:"the number of its primary group"`
+	Home string `sidera:"home,known_after_apply" doc:"its home directory"`
 }
 
 type groupIn struct {
-	Name   string `sidera:"name,required"`
-	State  string `sidera:"state,enum=present|absent,default=present"`
-	GID    *int   `sidera:"gid"`
+	Name   string `sidera:"name,required" doc:"the name of the group"`
+	State  string `sidera:"state,enum=present|absent,default=present" doc:"present makes or changes it; absent removes it"`
+	GID    *int   `sidera:"gid" doc:"its number (default: the one the host chooses)"`
 	System bool   `sidera:"system" doc:"make a system group"`
 }
 
@@ -139,15 +139,15 @@ func userScript(in userIn) (s sdk.Script, err error) {
 // ---- pkg ----
 
 type packageIn struct {
-	Name    string `sidera:"name,required"`
-	State   string `sidera:"state,enum=present|absent|latest,default=present"`
+	Name    string `sidera:"name,required" doc:"the package, as the package manager names it"`
+	State   string `sidera:"state,enum=present|absent|latest,default=present" doc:"present installs it; latest also upgrades it to the newest version; absent removes it"`
 	Version string `sidera:"version" doc:"the version to have; \"1.2\" accepts any build of it, such as 1.2-3"`
 	Update  bool   `sidera:"update_cache" doc:"refresh the lists of packages before a change"`
 }
 
 type packageOut struct {
 	Version string `sidera:"version,known_after_apply" doc:"the version installed; empty if it is not"`
-	Manager string `sidera:"manager"`
+	Manager string `sidera:"manager" doc:"the package manager: apt, dnf, yum, apk, zypper or pacman"`
 }
 
 var packagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~@-]*$`)
@@ -173,24 +173,24 @@ func pkgOps() []sdk.Operation {
 // ---- service ----
 
 type serviceIn struct {
-	Name    string `sidera:"name,required"`
-	State   string `sidera:"state,enum=unchanged|started|stopped,default=unchanged"`
+	Name    string `sidera:"name,required" doc:"the service"`
+	State   string `sidera:"state,enum=unchanged|started|stopped,default=unchanged" doc:"started or stopped; unchanged leaves it as it is"`
 	Enabled *bool  `sidera:"enabled" doc:"start it at boot (default: as it is)"`
 	Reload  bool   `sidera:"daemon_reload" doc:"read the unit again if its file changed (systemd only)"`
 }
 
 type serviceOut struct {
 	Backend string `sidera:"backend" doc:"systemd, openrc, sysv or runit"`
-	Active  bool   `sidera:"active,known_after_apply"`
-	Enabled bool   `sidera:"enabled,known_after_apply"`
+	Active  bool   `sidera:"active,known_after_apply" doc:"whether it is running"`
+	Enabled bool   `sidera:"enabled,known_after_apply" doc:"whether it starts at boot"`
 }
 
 type serviceDoIn struct {
-	Name string `sidera:"name,required"`
+	Name string `sidera:"name,required" doc:"the service"`
 }
 
 type serviceDoOut struct {
-	Backend string `sidera:"backend"`
+	Backend string `sidera:"backend" doc:"systemd, openrc, sysv or runit"`
 }
 
 var servicePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*$`)
@@ -242,7 +242,7 @@ type none struct{}
 
 type pingOut struct {
 	User      string `sidera:"user" doc:"who the operations run as"`
-	LatencyMS int64  `sidera:"latency_ms"`
+	LatencyMS int64  `sidera:"latency_ms" doc:"the time of the round trip, in milliseconds"`
 }
 
 func connOps() []sdk.Operation {
@@ -259,7 +259,7 @@ func connOps() []sdk.Operation {
 }
 
 type hostnameIn struct {
-	Name string `sidera:"name,required"`
+	Name string `sidera:"name,required" doc:"the name to give the host"`
 }
 
 type rebootIn struct {
@@ -336,10 +336,10 @@ type gatherIn struct {
 }
 
 type factsOut struct {
-	OS       *osFacts          `sidera:"os"`
-	Hardware *hardwareFacts    `sidera:"hardware"`
-	Net      *netFacts         `sidera:"net"`
-	Mounts   []mountFacts      `sidera:"mounts"`
+	OS       *osFacts          `sidera:"os" doc:"the system: family, id, version, kernel, architecture and host name"`
+	Hardware *hardwareFacts    `sidera:"hardware" doc:"the number of CPUs and the memory"`
+	Net      *netFacts         `sidera:"net" doc:"the FQDN and the addresses"`
+	Mounts   []mountFacts      `sidera:"mounts" doc:"the mounted file systems: path, device, type, size and space available, in KiB"`
 	Packages map[string]string `sidera:"packages" doc:"versions, by name"`
 	Services map[string]string `sidera:"services" doc:"started or stopped, by name"`
 }
@@ -381,13 +381,13 @@ type mountFacts struct {
 }
 
 type getentIn struct {
-	DB  string `sidera:"db,required,enum=passwd|group|hosts|services|protocols"`
-	Key string `sidera:"key,required"`
+	DB  string `sidera:"db,required,enum=passwd|group|hosts|services|protocols" doc:"the database to look in"`
+	Key string `sidera:"key,required" doc:"the name or number to look up"`
 }
 
 type getentOut struct {
-	Found  bool     `sidera:"found"`
-	Fields []string `sidera:"fields"`
+	Found  bool     `sidera:"found" doc:"whether there is an entry"`
+	Fields []string `sidera:"fields" doc:"the fields of the entry, as getent prints them"`
 }
 
 var subsets = []string{"os", "hardware", "net", "mounts", "packages", "services"}

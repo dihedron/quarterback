@@ -1,0 +1,69 @@
+== Testing courses
+
+`sidera course test` runs the tests of a project in a second, with no host, no plugin call and no network: every operation answers what the test says. It tests what a course decides, such as which hosts a role selects, what a template renders, or what happens when a step fails.
+
+=== Test files
+
+A test file is a module whose name ends in `_test.star`. A test is one of its top-level functions whose name starts with `test_`, and that takes `ctx`. A test passes when it returns.
+
+[source,python]
+----
+# web_test.star
+load("//web.star", "deploy")
+
+def test_installs_then_restarts(ctx):
+    web = [host("web1"), host("web2")]
+    mock.op("pkg.package", returns = {"version": "1.26.1"}, changed = True)
+    mock.op("service.restart")
+    deploy(ctx, web)
+    assert.eq(len(mock.calls("pkg.package")), 2)
+    assert.eq(mock.calls("service.restart")[0].host, "web1")
+
+def test_stops_on_a_failed_install(ctx):
+    mock.op("pkg.package", fails = "precondition", message = "no repository")
+    assert.fails(lambda: deploy(ctx, [host("web1")]), "no repository")
+    assert.eq(mock.calls("service.restart"), [])
+----
+
+Test files get two more names, `mock` and `assert`; a course does not, so it cannot mock itself.
+
+=== `mock`
+
+`mock.op(name, returns = {}, changed = False, diff = "", fails = None, message = "", answer = None)` makes every later call of the operation answer so, until the test ends: `returns` is its output, checked against the operation's schema; `fails` an error kind, with `message`. `answer`, a function, gets each call and returns a dict with any of these, for answers that depend on the host or the arguments.
+
+`mock.calls(name)` lists the calls of the operation so far: each has `host`, `endpoint`, `args` (with the defaults) and `options` (`_become`, `_name`, `_timeout`).
+
+A call with no mock fails the test, naming the operation and the line, except `local.read`, which reads the project's file as in a run.
+
+=== `assert`
+
+[cols="3,4"]
+|===
+| Builtin | Fails the test when
+
+| `assert.eq(got, want, msg = "")`
+| `got != want`; the message shows both.
+
+| `assert.ne(got, other, msg = "")`
+| `got == other`.
+
+| `assert.true(cond, msg = "")`
+| `cond` is false.
+
+| `assert.contains(container, item, msg = "")`
+| `item` is not in `container`.
+
+| `assert.fails(fn, match = "")`
+| `fn()` does not fail, or fails with an error that does not contain `match`.
+|===
+
+=== What a test sees
+
+`ctx.mode` is `"test"`; `ctx.run_id` is `"test"` and `ctx.now` is fixed at 2000-01-01T00:00:00Z. `ctx.params` holds the parameters of `-p` and their defaults, when the test file declares `PARAMS`. `ctx.fleet` is the fleet of `-f`, or empty: tests make hosts with `host()`. `secret(ref)` gives a secret that is never resolved. `wait_for` returns at once. Each test starts with no mock and no call recorded.
+
+[source,bash]
+----
+sidera course test                        # every *_test.star of the project
+sidera course test lib --run 'web_test'   # those under lib, matching FILE:TEST
+sidera course test -v                     # every operation call, and print output
+----

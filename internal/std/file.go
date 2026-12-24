@@ -164,7 +164,7 @@ func checksum(b []byte) string {
 }
 
 type fileOut struct {
-	Path   string `sidera:"path"`
+	Path   string `sidera:"path" doc:"the file"`
 	SHA256 string `sidera:"sha256" doc:"of the content"`
 }
 
@@ -220,8 +220,8 @@ type contentIn struct {
 	Data     *string    `sidera:"data" doc:"its content, as text"`
 	Secret   sdk.Secret `sidera:"secret_data" doc:"its content, as a secret: it is not shown in the diff"`
 	Mode     string     `sidera:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner    string     `sidera:"owner"`
-	Group    string     `sidera:"group"`
+	Owner    string     `sidera:"owner" doc:"its owner, by name or number"`
+	Group    string     `sidera:"group" doc:"its group, by name or number"`
 	IfSHA256 string     `sidera:"if_sha256" doc:"replace it only if its content has this checksum"`
 }
 
@@ -229,23 +229,23 @@ type copyIn struct {
 	Src   string   `sidera:"src,required,project_file" doc:"a file of the project"`
 	Dest  sdk.Path `sidera:"dest,required" doc:"the file on the host; its directory must exist"`
 	Mode  string   `sidera:"mode" doc:"octal, such as \"0600\" (default: as it is; 0644 for a new file)"`
-	Owner string   `sidera:"owner"`
-	Group string   `sidera:"group"`
+	Owner string   `sidera:"owner" doc:"its owner, by name or number"`
+	Group string   `sidera:"group" doc:"its group, by name or number"`
 }
 
 type directoryIn struct {
-	Path    sdk.Path `sidera:"path,required"`
+	Path    sdk.Path `sidera:"path,required" doc:"the directory"`
 	Mode    string   `sidera:"mode" doc:"octal (default: as it is; 0755 for a new directory)"`
-	Owner   string   `sidera:"owner"`
-	Group   string   `sidera:"group"`
+	Owner   string   `sidera:"owner" doc:"its owner, by name or number"`
+	Group   string   `sidera:"group" doc:"its group, by name or number"`
 	Parents bool     `sidera:"parents" doc:"make the directories above it too"`
 }
 
 type attrsIn struct {
-	Path  sdk.Path `sidera:"path,required"`
+	Path  sdk.Path `sidera:"path,required" doc:"the path"`
 	Mode  string   `sidera:"mode" doc:"octal, such as \"0600\""`
-	Owner string   `sidera:"owner"`
-	Group string   `sidera:"group"`
+	Owner string   `sidera:"owner" doc:"its owner, by name or number"`
+	Group string   `sidera:"group" doc:"its group, by name or number"`
 }
 
 type linkIn struct {
@@ -255,54 +255,54 @@ type linkIn struct {
 }
 
 type absentIn struct {
-	Path    sdk.Path `sidera:"path,required"`
+	Path    sdk.Path `sidera:"path,required" doc:"the path to remove; nothing happens if there is none"`
 	Recurse bool     `sidera:"recurse" doc:"remove a directory with everything in it"`
 }
 
 type pathOut struct {
-	Path string `sidera:"path"`
+	Path string `sidera:"path" doc:"the path on the host"`
 }
 
 type statIn struct {
-	Path     sdk.Path `sidera:"path,required"`
+	Path     sdk.Path `sidera:"path,required" doc:"the path"`
 	Checksum bool     `sidera:"checksum" doc:"compute the SHA-256 of a file"`
 }
 
 type statOut struct {
-	Exists bool   `sidera:"exists"`
+	Exists bool   `sidera:"exists" doc:"whether there is anything at the path"`
 	Type   string `sidera:"type" doc:"file, directory, link, other or absent"`
 	Mode   string `sidera:"mode" doc:"octal, four digits"`
-	Owner  string `sidera:"owner"`
-	Group  string `sidera:"group"`
-	UID    int    `sidera:"uid"`
-	GID    int    `sidera:"gid"`
-	Size   int64  `sidera:"size"`
+	Owner  string `sidera:"owner" doc:"the name of its owner"`
+	Group  string `sidera:"group" doc:"the name of its group"`
+	UID    int    `sidera:"uid" doc:"the number of its owner"`
+	GID    int    `sidera:"gid" doc:"the number of its group"`
+	Size   int64  `sidera:"size" doc:"in bytes"`
 	MTime  string `sidera:"mtime" doc:"RFC 3339, in UTC; empty if the host cannot tell"`
 	Target string `sidera:"target" doc:"of a symbolic link"`
-	SHA256 string `sidera:"sha256"`
+	SHA256 string `sidera:"sha256" doc:"of a file, with checksum = True"`
 }
 
 type readIn struct {
-	Path    sdk.Path `sidera:"path,required"`
+	Path    sdk.Path `sidera:"path,required" doc:"the file"`
 	MaxSize int      `sidera:"max_size,default=1048576" doc:"fail if it is larger, in bytes"`
 }
 
 type readOut struct {
-	Data []byte `sidera:"data"`
+	Data []byte `sidera:"data" doc:"the content, as bytes"`
 	Text string `sidera:"text" doc:"the content as text; bytes that are not UTF-8 are replaced"`
-	Size int    `sidera:"size"`
+	Size int    `sidera:"size" doc:"in bytes"`
 }
 
 type fetchIn struct {
-	Path    sdk.Path `sidera:"path,required"`
+	Path    sdk.Path `sidera:"path,required" doc:"the file on the host"`
 	Dest    string   `sidera:"dest" doc:"where to write it on the controller (default: under the record of the run)"`
 	MaxSize int      `sidera:"max_size,default=67108864" doc:"fail if it is larger, in bytes"`
 }
 
 type findIn struct {
-	Root    sdk.Path `sidera:"root,required"`
+	Root    sdk.Path `sidera:"root,required" doc:"the directory to search"`
 	Glob    string   `sidera:"glob" doc:"pattern the names match, such as \"*.log\""`
-	Type    string   `sidera:"type,enum=any|file|directory|link,default=file"`
+	Type    string   `sidera:"type,enum=any|file|directory|link,default=file" doc:"the kind of path to list"`
 	Days    int      `sidera:"older_than_days" doc:"last changed at least so many days ago"`
 	MinSize int      `sidera:"min_size" doc:"at least so many bytes"`
 }

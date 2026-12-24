@@ -1,0 +1,25 @@
+== The dialect
+
+Courses are written in https://github.com/bazelbuild/starlark/blob/master/spec.md[Starlark], the language of Bazel's build files: a small Python with no classes, no exceptions and no I/O. sidera runs standard Starlark, with no new syntax. What it adds are builtins: functions such as `parallel` and `spawn` that take a function as their body, so that a fan-out reads like a block. Every Starlark formatter, linter and editor plugin works on courses as it is.
+
+=== A course always ends
+
+A course cannot loop forever, by construction:
+
+* there is no `while`, anywhere;
+* a function cannot call itself, directly or not;
+* `for` goes over finite values only: lists, dicts, tuples, `range`;
+* every thread of Starlark has a step budget (`--max-steps`, 10 million by default), against a computation that is finite but huge, such as `range(10**12)`;
+* every operation has a deadline, and so does the run (<<Courses>>).
+
+What looks like it needs a loop, such as waiting until a new machine answers, is a builtin with its bound written at the call site: `retry` and `wait_for` (<<Concurrency>>).
+
+=== A course is deterministic
+
+A course sees no clock, no randomness, no environment variable and no file of the controller, except through `ctx` and through operations. Given the same fleet, parameters and answers of the operations, it takes the same path every time: this is what makes a simulation meaningful, and two runs comparable in the logbook.
+
+`ctx.now` is the time the run started, fixed for the run. A file of the project is read with `local.read`; a secret with `secret()`.
+
+=== Errors
+
+An error stops the task that raised it, and names the file and line of the course: `+lib/web.star:12: ...+`. An operation that fails raises too, unless the call is wrapped in `attempt()`, which returns the error as a value. There is no `try`: a course decides what a failure means where it can handle it, with `attempt`, `max_fail` and the outcomes of a fan-out.
