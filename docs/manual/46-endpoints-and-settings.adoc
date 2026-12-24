@@ -1,0 +1,78 @@
+== Endpoints and settings
+
+=== Endpoints
+
+API operations act on a remote API from the plugin's own process, so they need a connection, and credentials, of the plugin's. A namespace with API operations has a `Connect`: an `sdk.Endpoint[S, In]`, where `S` is the type of a session and `In` the struct of the connection's arguments.
+
+[source,go]
+----
+type connectIn struct {
+    URL   string     `sidera:"url,required" doc:"https://HOST:PORT of the API"`
+    Token sdk.Secret `sidera:"token,required" doc:"its access token"`
+}
+
+var ns = sdk.Namespace{
+    Name: "cloud",
+    Connect: sdk.Endpoint[*session, connectIn]{
+        Doc:        "A cloud's API, with a token",
+        Connect:    connect,    // func(context.Context, connectIn) (*session, error)
+        Disconnect: disconnect, // func(context.Context, *session) error; optional
+    },
+    Operations: []sdk.Operation{
+        sdk.APIOp[*session, serverIn, serverOut]{Name: "server", ...},
+    },
+}
+----
+
+A course makes an endpoint with the namespace's `connect` operation and passes it to the API operations in place of a host:
+
+[source,python]
+----
+load("@op//cloud", "cloud")
+
+def main(ctx):
+    api = cloud.connect(
+        url = "https://cloud.example.org:8443",
+        token = secret("env:CLOUD_TOKEN"),
+    )
+    cloud.server(api, name = "web1", flavor = "small")
+----
+
+`+cloud.connect(...)+` does not connect: it names an endpoint. The engine calls the plugin's `Connect` on the first operation that uses it, once per endpoint and run, and serialises those calls, so that parallel tasks that reach a new endpoint at once open it once. The session it returns is passed to every API operation on that endpoint, from any task: it must be safe for concurrent use. `Disconnect` is called when the run ends.
+
+`Connect` receives the endpoint's secrets, resolved; the operations receive only the session. A `Connect` that fails fails every operation waiting on the endpoint with the kind `endpoint_unreachable`, naming the endpoint; the next operation tries again.
+
+`Endpoint` satisfies the interface `sdk.Connector`, the type of `Namespace.Connect`.
+
+=== Settings
+
+A plugin's settings are what applies to every run of a project, such as a proxy, a CA bundle or a timeout. A plugin declares them with `Plugin.Config`, an `sdk.Settings[In]`: a function that receives them, in the struct `In`, once, before any operation.
+
+[source,go]
+----
+type settings struct {
+    Proxy   string        `sidera:"proxy" doc:"the HTTP proxy of its API calls"`
+    Timeout time.Duration `sidera:"timeout,default=30s" doc:"of each API call"`
+}
+
+var cfg settings
+
+var plugin = &sdk.Plugin{
+    Name: "cloud", Version: "1.0.0",
+    Config: sdk.Settings[settings](func(_ context.Context, in settings) error {
+        cfg = in
+        return nil
+    }),
+    ...
+}
+----
+
+The project writes them under `plugins.NAME` in `sidera.yaml`, where `sidera config show` checks them against the plugin's schema; a setting of type `sdk.Secret` is written as a reference, such as `token: env:CLOUD_TOKEN`, and resolved by the engine:
+
+[source,yaml]
+----
+plugins:
+  cloud: {proxy: "http://proxy.example.org:3128", timeout: 1m}
+----
+
+A plugin starts with an empty environment, so it never sees `HTTPS_PROXY` or the like: what it needs from the operator's setup comes through its settings. A settings function that returns an error stops the plugin from starting, and sidera shows the error. `Settings` satisfies the interface `sdk.Configurer`, the type of `Plugin.Config`.

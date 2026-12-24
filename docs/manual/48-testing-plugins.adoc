@@ -1,0 +1,51 @@
+== Testing plugins
+
+=== The conformance harness
+
+`github.com/dihedron/sidera/pkg/sdk/sdktest` checks what makes an idempotent operation safe to run twice. `sdktest.Idempotent(t, PLUGIN, TARGET, CALL)` runs `CALL`, a call as a course writes it, with `h` as the host, three times, each in a course of its own, with the real engine and the plugin served in the test's process:
+
+. a simulation, which must predict a change;
+. a run, which must report a change, proving that the simulation's `Check` did not make it;
+. a second run, which must report none.
+
+So start from a state that needs the change. When a step goes wrong, the test fails with what went wrong: `the simulation predicts no change`, `Check made the change`, or `not idempotent: the second run reports a change`.
+
+[source,go]
+----
+func TestPackage(t *testing.T) {
+    debian := sdktest.Shell{Argv: []string{"docker", "exec", "-i", "debian"}}
+    sdktest.Idempotent(t, plugin(), debian, `pkg.package(h, name = "tree")`)
+}
+----
+
+`CALL` is any expression: an API operation makes its endpoint in it, as in `+cloud.server(cloud.connect(url = "..."), name = "t1")+`.
+
+=== Targets
+
+`sdktest.Target` is what the harness runs scriptlets on, and `sdktest.Shell` is the one it offers: a command that runs its arguments on the target, given in `Argv`.
+
+[cols="2,3"]
+|===
+| `Argv` | Target
+
+| empty
+| this machine, as the user running the test
+
+| `{"docker", "exec", "-i", NAME}`
+| a container, which a test can start for each distribution the plugin supports
+
+| `{"lxc", "exec", NAME, "--"}`
+| an LXD container or virtual machine
+|===
+
+Scriptlets run there as they run over SSH, with the preamble and `srlib`, so a test on Debian, AlmaLinux and Alpine containers catches a scriptlet that only one shell accepts. `_become` is ignored: choose the user in `Argv`, such as `docker exec -i -u root NAME`. `Shell` has the methods `Exec`, `Put`, `Get` and `Features` of a target, which the harness calls; a test does not need them.
+
+A test that needs `sh` skips where there is none, as the example's does on Windows; one that needs containers skips without Docker or LXD, so that `+go test ./...+` passes on any machine and the containers run in CI.
+
+=== In process
+
+`sdk.InProcess(PLUGIN, EXECUTOR, EVENTS)` serves a plugin over memory instead of a child process, with the same messages: it returns a gRPC connection to the plugin, and a function that stops it. A unit test can then call the plugin's `Provider` with `pluginv1.NewProviderClient`, and answer its `Executor` and `Events` calls with fakes, to test how an operation reacts to a missing tool or a failing command without a target. The engine uses it for the plugin it embeds.
+
+=== Fuzzing
+
+A plugin parses what it does not control: the output of commands on hosts, the answers of APIs. Give every such parser a Go fuzz target, so that no output, however strange, makes it panic or loop.

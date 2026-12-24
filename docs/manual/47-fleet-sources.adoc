@@ -1,0 +1,75 @@
+== Listing the fleet
+
+A plugin that knows machines, such as a hypervisor's or a cloud's, can be a source of the fleet: a project names it as `plugin:NAME` in its `fleet` setting or with `-f`, and its settings go under `sources.NAME` in `sidera.yaml` (<<Fleet sources>> in Part II).
+
+=== The function
+
+A plugin is a fleet source when it sets `Plugin.Fleet` to an `sdk.FleetList[In]`: a function that receives the source's settings, in the struct `In`, and returns an `*sdk.Fleet`. `FleetList` satisfies the interface `sdk.FleetLister`, the type of `Plugin.Fleet`.
+
+[source,go]
+----
+type sourceIn struct {
+    Project string `sidera:"project,default=default" doc:"whose machines are hosts"`
+    User    string `sidera:"user" doc:"the login user of every host"`
+}
+
+func list(ctx context.Context, in sourceIn) (*sdk.Fleet, error) {
+    cloud := sdk.FleetGroup{Name: "cloud", Vars: map[string]any{"zone": "a"}}
+    f := &sdk.Fleet{Groups: []sdk.FleetGroup{cloud}}
+    for _, m := range machines(ctx, in.Project) {
+        h := sdk.FleetHost{Name: m.Name, User: in.User, Groups: []string{"cloud"}}
+        if m.IP == "" {
+            h.Unreachable = "no address yet: " + m.Status
+        } else {
+            h.Address, h.HostKeys = m.IP, m.SSHKeys
+        }
+        f.Hosts = append(f.Hosts, h)
+    }
+    return f, nil
+}
+----
+
+The engine calls it once per command that loads the fleet, before the course starts: what it answers does not change during the run.
+
+=== What a source gives
+
+`sdk.Fleet` holds `Groups` and `Hosts`. An `sdk.FleetGroup` has a `Name` and `Vars`. An `sdk.FleetHost` has:
+
+[cols="1,4"]
+|===
+| Field | Meaning
+
+| `Name`
+| the host's name in the fleet; it must not be declared by another source
+
+| `Address`, `Port`
+| where SSH reaches it; port 0 means 22
+
+| `User`
+| the login user
+
+| `Become`
+| `sudo` or `doas`
+
+| `Groups`
+| the groups it belongs to
+
+| `Vars`
+| its variables
+
+| `HostKeys`
+| the only SSH keys it may present: public keys in the format of `authorized_keys`, one per line
+
+| `Unreachable`
+| why the source has no address for it; empty when it has one
+|===
+
+`Vars` hold plain data only: nil, bool, int64, float64, string, `[]any` and `map[string]any` of those; anything else fails the listing.
+
+=== Host keys
+
+`HostKeys` lets a source vouch for a host's keys: sidera then accepts those keys and no other, and neither reads nor writes `known_hosts` for that host. A source must read them through a channel other than the network SSH uses, such as the hypervisor's API that reads them from the instance's disk or console; keys that it learned by connecting to the host's SSH port would vouch for nothing.
+
+=== Unreachable hosts
+
+A source may know a host that it cannot give an address for yet, such as an instance still starting. Set `Unreachable` to the reason and leave `Address` empty: the host is in the fleet, so a course that selects it sees it, but sidera never connects to it, and each operation on it fails with the kind `unreachable` and that reason while the other hosts run. Leaving the host out instead would make a course quietly skip it.

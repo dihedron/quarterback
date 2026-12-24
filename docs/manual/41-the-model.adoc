@@ -1,0 +1,88 @@
+== The model
+
+A plugin adds operations to sidera, a source of the fleet, or both. It is a program of its own, written against the Go SDK in `github.com/dihedron/sidera/pkg/sdk`, released on its own and pinned by hash in each project that uses it. This part is for whoever writes one: it starts with how the engine and a plugin share the work, then builds a plugin, then takes each piece of the SDK in turn.
+
+=== A separate process
+
+The engine starts each plugin it needs as a child process, with HashiCorp's go-plugin in gRPC mode, and stops it at the end of the command. The two recognise each other by a handshake: the cookie `SIDERA_PLUGIN`, which only keeps people from starting a plugin by hand, and the protocol version, `1`. A plugin built for another version is refused, and sidera names both.
+
+The plugin starts:
+
+* in the project's directory, where the paths of its `project_file` arguments start;
+* with an empty environment: no `HOME`, no `PATH`, none of the operator's variables, which may hold secrets;
+* on a gRPC connection with mutual TLS, made with certificates for that one process;
+* only if its binary has the SHA-256 that `sidera.lock` pins for the platform, checked again at the moment it starts.
+
+A plugin that crashes fails the call it was serving with the kind `plugin`; later calls to it in the same run fail too, because it is not started again. A panic in an operation does not crash it: the SDK turns it into an error of that one call.
+
+=== The services
+
+[cols="1,1,3"]
+|===
+| Service | Served by | Calls
+
+| `Provider`
+| the plugin
+| `GetManifest` (what it offers), `Configure` (its settings, once), `Check` and `Apply` (one operation), `Connect` and `Disconnect` (endpoints of API operations), `Shutdown`
+
+| `FleetSource`
+| the plugin, if it lists hosts
+| `List`: hosts and groups, given the settings of the source
+
+| `Executor`
+| the engine
+| `Exec` (a scriptlet), `Put` and `Get` (a file), `Features` (which tools a host has)
+
+| `Events`
+| the engine
+| `Emit`: a progress, log or warning event in the run's stream
+|===
+
+The SDK serves `Provider` and `FleetSource` and calls `Executor` and `Events` for you: a plugin in Go never touches gRPC. The protocol is `pkg/plugin/v1/plugin.proto`, so a plugin can be written in another language; it then has to do what the SDK does, which the rest of this part describes.
+
+=== Three kinds of operation
+
+[cols="1,4"]
+|===
+| Kind | What it acts on
+
+| `target`
+| a host of the fleet, through the engine: the course passes the host first
+
+| `api`
+| a remote API, such as LXD's or a cloud's, from the plugin's own process: the course passes an endpoint that the namespace's `connect` operation made
+
+| `local`
+| the controller, or nothing at all: the course passes neither host nor endpoint
+|===
+
+=== The engine owns SSH
+
+A plugin never opens a connection to a host and never sees a credential for one: no key, no password, no `sudo` password. When the engine calls `Check` or `Apply` of a target operation, the call carries a host handle, a random token valid for one host, one plugin and that one call. The plugin runs everything on the host with it, through `Executor`; when the call ends, the engine revokes the handle and stops what still runs under it.
+
+The user a scriptlet runs as is not the plugin's choice: the course sets it with `_become`, or the operation's manifest says it needs root. So a plugin cannot escalate on its own, and every scriptlet it runs is an `exec` event of the run, in the logbook.
+
+=== Who holds what
+
+[cols="1,2,2"]
+|===
+| | Target operations | API operations
+
+| Opens the connection
+| the engine, one per host, shared by every operation on it
+| the plugin, one session per endpoint, shared by every operation on it
+
+| Holds the credentials
+| the engine only
+| the engine resolves them; the plugin gets them in `Connect`
+
+| The plugin receives
+| a host handle valid for one call
+| the endpoint's resolved secrets, once per run
+
+| A faulty plugin can
+| run what it asks the engine to run, all of it in the event stream
+| do whatever its endpoints' credentials allow
+|===
+
+An API plugin is therefore trusted with the credentials of its endpoints. Pinning by hash, secrets resolved only for the arguments an operation declares as secrets, and short-lived tokens limit that trust; they do not remove it. And any plugin is a program running as the operator: it can read the operator's files. Nothing sandboxes it, which is why installing one is explicit and its pin shows in review.
