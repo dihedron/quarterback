@@ -38,7 +38,7 @@ func Rel(base string, p plugin.ModulePin) string { return path.Join(base, p.Repo
 type Store struct {
 	Root    string // the project root
 	Lock    *plugin.Lock
-	Fetcher *Fetcher
+	Fetcher Fetcher
 	Offline bool
 
 	checked map[string]string // rel dir -> hash, checked in this run

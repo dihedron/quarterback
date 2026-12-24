@@ -38,7 +38,8 @@ func TestRelock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.Fetcher.URLs, s.Fetcher.AllowFile = map[string]string{testRepo: r.url()}, true
+		g := s.Fetcher.(*Git)
+		g.URLs, g.AllowFile = map[string]string{testRepo: r.url()}, true
 		var out, warn bytes.Buffer
 		o.Out, o.Warn = &out, &warn
 		o.Provides = func(ns string) bool { return ns == "std" }

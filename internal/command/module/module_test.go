@@ -67,7 +67,8 @@ func TestModules(t *testing.T) {
 	})
 	t.Chdir(root)
 	hook = func(s *module.Store) {
-		s.Fetcher.URLs, s.Fetcher.AllowFile = map[string]string{repo: "file:///" + strings.TrimPrefix(filepath.ToSlash(lib), "/")}, true
+		g := s.Fetcher.(*module.Git)
+		g.URLs, g.AllowFile = map[string]string{repo: "file:///" + strings.TrimPrefix(filepath.ToSlash(lib), "/")}, true
 	}
 	t.Cleanup(func() { hook = func(*module.Store) {} })
 	var out bytes.Buffer

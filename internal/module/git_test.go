@@ -63,8 +63,8 @@ func fileURL(dir string) string { return "file:///" + strings.TrimPrefix(filepat
 
 const testRepo = "example.com/o/lib"
 
-func (r *repo) fetcher() *Fetcher {
-	return &Fetcher{URLs: map[string]string{testRepo: r.url()}, AllowFile: true}
+func (r *repo) fetcher() *Git {
+	return &Git{URLs: map[string]string{testRepo: r.url()}, AllowFile: true}
 }
 
 func TestResolve(t *testing.T) {
@@ -91,14 +91,14 @@ func TestResolve(t *testing.T) {
 			t.Errorf("%s: %v", ref, err)
 		}
 	}
-	if _, _, err := (&Fetcher{URLs: f.URLs}).Resolve(ctx, testRepo, "v1"); err == nil || !strings.Contains(err.Error(), "invalid repository URL") {
+	if _, _, err := (&Git{URLs: f.URLs}).Resolve(ctx, testRepo, "v1"); err == nil || !strings.Contains(err.Error(), "invalid repository URL") {
 		t.Errorf("file:// without AllowFile: %v", err)
 	}
 	// Git's own protocol rule refuses file:// too.
-	if err := (&Fetcher{}).run(ctx, "", nil, "ls-remote", r.url()); err == nil || !strings.Contains(err.Error(), "not allowed") {
+	if err := (&Git{}).run(ctx, "", nil, "ls-remote", r.url()); err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Errorf("protocol rule: %v", err)
 	}
-	if _, _, err := (&Fetcher{Git: "/nonexistent/git"}).Resolve(ctx, testRepo, "v1"); err == nil {
+	if _, _, err := (&Git{Binary: "/nonexistent/git"}).Resolve(ctx, testRepo, "v1"); err == nil {
 		t.Error("ran a missing git")
 	}
 }
