@@ -80,8 +80,8 @@ func text(s string) *pluginv1.Value {
 	return &pluginv1.Value{Kind: &pluginv1.Value_String_{String_: s}}
 }
 
-// schema declares the engine's own settings.
-func schema() *pluginv1.Schema {
+// Schema declares the engine's own settings.
+func Schema() *pluginv1.Schema {
 	str, duration := kind(pluginv1.Kind_KIND_STRING), kind(pluginv1.Kind_KIND_DURATION)
 	list := &pluginv1.Type{Kind: pluginv1.Kind_KIND_LIST, Elem: str}
 	ssh := &pluginv1.Schema{Fields: []*pluginv1.Field{
@@ -128,7 +128,7 @@ func Load(root string) (*Config, error) {
 		}
 		// "pluggins" is not found by the schema, which lacks these two
 		known := []string{plugins, sources}
-		for _, f := range schema().GetFields() {
+		for _, f := range Schema().GetFields() {
 			known = append(known, f.GetName())
 		}
 		for i := 0; i+1 < len(own.Content); i += 2 {
@@ -137,14 +137,14 @@ func Load(root string) (*Config, error) {
 			}
 		}
 	}
-	m, _, err := lang.Settings(schema(), own, c.file, "")
+	m, _, err := lang.Settings(Schema(), own, c.file, "")
 	if err != nil {
 		return nil, err
 	}
 	if err := c.fill(m); err != nil {
 		return nil, err
 	}
-	c.settings = c.describe(schema(), m, own, "", nil, "")
+	c.settings = c.describe(Schema(), m, own, "", nil, "")
 	return c, nil
 }
 

@@ -1,0 +1,57 @@
+== Output and the logbook
+
+A run is one ordered stream of events: the run's start and end, the fleet, each task and each operation, the scripts run on the hosts, and the messages of the course. What sidera prints, and what it keeps in the logbook, are both renderings of that stream; nothing is printed that is not an event.
+
+=== Rendering
+
+`-o` (`--output`) chooses the rendering:
+
+[cols="1,5"]
+|===
+| Value | Output
+
+| `human`
+| The default on a terminal: a line per host and operation, short when it is ok, with its diff when it changed something, with its error and the script's standard error when it failed; a table of the hosts at the end. `NO_COLOR` turns colour off.
+
+| `plain`
+| The default elsewhere, as in CI: one line per event, with no cursor movement.
+
+| `json`
+| JSON Lines on standard output, one event per line, for other programs. The value the course's function returns is in the last event, `run.end`, so a run can feed the next step of a pipeline.
+|===
+
+Every event carries `ts`, `seq`, `run_id` and `task_id`. The task ID follows the structure of the course, such as `+main/parallel@site.star:12/web-01+`, so a line of output leads back to the call that made it, and two runs of one course give comparable IDs. Text that comes from hosts is shown, never sent to the terminal as control characters.
+
+=== The logbook
+
+Every `apply` and `simulate` writes an entry in the logbook, `.sidera/runs/RUN_ID/` (`--dir` names another directory):
+
+[cols="1,4"]
+|===
+| File | Holds
+
+| `events.jsonl`
+| Every event of the run, with secrets masked.
+
+| `summary.json`
+| The course, the mode, the start and end, the status and exit code, and the totals per host.
+
+| `fleet.json`
+| The fleet as the run saw it.
+
+| `params.json`
+| The course's parameters, secret ones as references.
+
+| `plugins.json`
+| The plugins the run started, with their versions and hashes.
+|===
+
+[source,bash]
+----
+sidera logbook list                  # the runs, newest first
+sidera logbook show RUN_ID           # a run's events, as it printed them
+sidera logbook show RUN_ID -o json   # the same, as JSON Lines
+sidera logbook diff RUN_A RUN_B      # the operations whose outcome differs
+----
+
+`logbook diff` compares two runs host by host and operation by operation, such as yesterday's run and today's; with `--exit-code` it exits 1 when they differ. sidera removes no entry: delete old ones from `.sidera/runs` when you no longer need them.

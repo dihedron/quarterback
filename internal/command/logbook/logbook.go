@@ -28,7 +28,7 @@ type Logbook struct {
 
 // Dir is the option every verb shares.
 type Dir struct {
-	Dir string `long:"dir" description:"Directory of the run records" default:".sidera/runs"`
+	Dir string `long:"dir" value-name:"DIR" description:"Directory of the run records" default:".sidera/runs"`
 }
 
 // List lists the records.
@@ -72,7 +72,7 @@ type Show struct {
 	Dir
 	Output string `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 	Args   struct {
-		RunID string `positional-arg-name:"RUN_ID" required:"yes"`
+		RunID string `positional-arg-name:"RUN_ID" description:"The run, as logbook list names it" required:"yes"`
 	} `positional-args:"yes" required:"yes"`
 }
 
@@ -99,8 +99,8 @@ type Diff struct {
 	Dir
 	ExitCode bool `long:"exit-code" description:"Exit with status 1 when the runs differ"`
 	Args     struct {
-		A string `positional-arg-name:"RUN_A" required:"yes"`
-		B string `positional-arg-name:"RUN_B" required:"yes"`
+		A string `positional-arg-name:"RUN_A" description:"The first run" required:"yes"`
+		B string `positional-arg-name:"RUN_B" description:"The run to compare with it" required:"yes"`
 	} `positional-args:"yes" required:"yes"`
 }
 
