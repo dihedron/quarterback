@@ -99,7 +99,8 @@ func demo() *sdk.Plugin {
 		Fleet: sdk.FleetList[none](func(context.Context, none) (*sdk.Fleet, error) {
 			return &sdk.Fleet{
 				Groups: []sdk.FleetGroup{{Name: "found", Vars: map[string]any{"env": "prod", "ports": []any{80, 443}}}},
-				Hosts:  []sdk.FleetHost{{Name: "vm-1", Address: "10.0.0.1", Port: 2222, User: "u", Groups: []string{"found"}, Vars: map[string]any{"x": map[string]any{"y": true}, "z": nil}}},
+				Hosts: []sdk.FleetHost{{Name: "vm-1", Address: "10.0.0.1", Port: 2222, User: "u", Groups: []string{"found"}, Vars: map[string]any{"x": map[string]any{"y": true}, "z": nil}},
+					{Name: "vm-2", Unreachable: "no address yet"}},
 			}, nil
 		}),
 		Namespaces: []sdk.Namespace{

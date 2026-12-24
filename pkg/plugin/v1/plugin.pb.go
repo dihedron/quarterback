@@ -1697,7 +1697,12 @@ type Host struct {
 	Vars    *Map                   `protobuf:"bytes,7,opt,name=vars,proto3" json:"vars,omitempty"`
 	// host_keys are public keys in the format of authorized_keys, one per
 	// line, read through a channel other than SSH's (spec §5); empty: none.
-	HostKeys      string `protobuf:"bytes,8,opt,name=host_keys,json=hostKeys,proto3" json:"host_keys,omitempty"`
+	HostKeys string `protobuf:"bytes,8,opt,name=host_keys,json=hostKeys,proto3" json:"host_keys,omitempty"`
+	// unreachable, when set, says why the source cannot give the host an
+	// address, such as an instance still starting; the host is in the fleet
+	// but never dialled, and each operation on it fails as unreachable.
+	// address is empty then.
+	Unreachable   string `protobuf:"bytes,9,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1784,6 +1789,13 @@ func (x *Host) GetVars() *Map {
 func (x *Host) GetHostKeys() string {
 	if x != nil {
 		return x.HostKeys
+	}
+	return ""
+}
+
+func (x *Host) GetUnreachable() string {
+	if x != nil {
+		return x.Unreachable
 	}
 	return ""
 }
@@ -2635,7 +2647,7 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x05hosts\x18\x02 \x03(\v2\x16.sidera.plugin.v1.HostR\x05hosts\"F\n" +
 	"\x05Group\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
-	"\x04vars\x18\x02 \x01(\v2\x15.sidera.plugin.v1.MapR\x04vars\"\xd4\x01\n" +
+	"\x04vars\x18\x02 \x01(\v2\x15.sidera.plugin.v1.MapR\x04vars\"\xf6\x01\n" +
 	"\x04Host\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
@@ -2644,7 +2656,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x06become\x18\x05 \x01(\tR\x06become\x12\x16\n" +
 	"\x06groups\x18\x06 \x03(\tR\x06groups\x12)\n" +
 	"\x04vars\x18\a \x01(\v2\x15.sidera.plugin.v1.MapR\x04vars\x12\x1b\n" +
-	"\thost_keys\x18\b \x01(\tR\bhostKeys\"\xa6\x02\n" +
+	"\thost_keys\x18\b \x01(\tR\bhostKeys\x12 \n" +
+	"\vunreachable\x18\t \x01(\tR\vunreachable\"\xa6\x02\n" +
 	"\vExecRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

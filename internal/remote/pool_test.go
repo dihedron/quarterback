@@ -166,6 +166,20 @@ func TestPool(t *testing.T) {
 	}
 }
 
+// A host its fleet source could not reach fails as unreachable, naming
+// the reason, and nothing is dialled.
+func TestUnreachableHost(t *testing.T) {
+	b := newBed(t)
+	p, _ := b.pool(t, nil)
+	h := &fleet.Host{Name: "x", Unreachable: "no address yet"}
+	if _, err := run(p, h, "true"); kindOf(err) != KindUnreachable || !strings.Contains(err.Error(), "no address yet") {
+		t.Errorf("%v", err)
+	}
+	if conns, _ := b.count(); conns != 0 {
+		t.Errorf("%d connections", conns)
+	}
+}
+
 func TestLease(t *testing.T) {
 	b := newBed(t)
 	h := b.host()

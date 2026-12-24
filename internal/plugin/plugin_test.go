@@ -379,6 +379,9 @@ func TestFleetSource(t *testing.T) {
 	if h == nil || h.Address != "10.0.0.1" || h.Port != 2222 || h.Vars["env"] != "prod" {
 		t.Fatalf("host %+v", h)
 	}
+	if h := inv.Host("vm-2"); h == nil || h.Address != "" || h.Unreachable != "plugin demo: no address yet" {
+		t.Fatalf("unreachable host %+v", h)
+	}
 	for n, want := range map[string]string{"nope": "no plugin", "std": "not a fleet source"} {
 		if err := set.List(t.Context(), fleet.NewBuilder(), n); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", n, err)

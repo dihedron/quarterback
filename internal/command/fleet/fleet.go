@@ -156,6 +156,9 @@ func writeHost(b *strings.Builder, h inv.HostView) {
 	if len(h.Groups) > 0 {
 		fmt.Fprintf(b, " groups %s", strings.Join(h.Groups, ","))
 	}
+	if h.Unreachable != "" {
+		fmt.Fprintf(b, " unreachable: %s", h.Unreachable)
+	}
 	b.WriteByte('\n')
 	keys := make([]string, 0, len(h.Vars))
 	width := 0

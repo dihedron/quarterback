@@ -47,6 +47,9 @@ type Spec struct {
 	// HostKeysFrom says who supplied HostKeys, such as "plugin lxd";
 	// empty for host_key of host().
 	HostKeysFrom string
+	// Unreachable, when set, is why a fleet source has no address for the
+	// host: it is never dialled, and Address stays empty.
+	Unreachable string
 	// JumpHost, for NewHost only, is the host to connect through, instead
 	// of Jump: a host made at run time, which has no name in the fleet.
 	JumpHost *Host
@@ -71,6 +74,8 @@ type Host struct {
 	HostKeys []ssh.PublicKey
 	// HostKeysFrom as in Spec.
 	HostKeysFrom string
+	// Unreachable as in Spec.
+	Unreachable string
 	// Runtime is true for a host made by the program (spec §5), not loaded
 	// from the fleet.
 	Runtime bool
@@ -183,9 +188,9 @@ func (b *Builder) Build() (*Fleet, error) {
 	for _, s := range b.hosts {
 		h := &Host{
 			Name: s.Name, Address: s.Address, Port: s.Port, User: s.User, Become: s.Become,
-			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, HostKeys: slices.Clone(s.HostKeys), HostKeysFrom: s.HostKeysFrom, origins: map[string]string{}, ord: ord,
+			Groups: slices.Clone(s.Groups), Vars: map[string]any{}, HostKeys: slices.Clone(s.HostKeys), HostKeysFrom: s.HostKeysFrom, Unreachable: s.Unreachable, origins: map[string]string{}, ord: ord,
 		}
-		if h.Address == "" {
+		if h.Address == "" && h.Unreachable == "" {
 			h.Address = h.Name
 		}
 		if h.Port == 0 {
@@ -489,9 +494,11 @@ type HostView struct {
 	// SHA256 fingerprints of host_key
 	HostKeys []string `json:"host_keys,omitempty"`
 	// who supplied them, such as "plugin lxd"; empty for host()
-	HostKeysFrom string         `json:"host_keys_from,omitempty"`
-	Groups       []string       `json:"groups"`
-	Vars         map[string]Var `json:"vars"`
+	HostKeysFrom string `json:"host_keys_from,omitempty"`
+	// why its fleet source has no address for it; it is never dialled
+	Unreachable string         `json:"unreachable,omitempty"`
+	Groups      []string       `json:"groups"`
+	Vars        map[string]Var `json:"vars"`
 }
 
 // Describe returns the hosts within the limit, in fleet order, with
@@ -510,7 +517,7 @@ func (inv *Fleet) Describe() []HostView {
 		if h.BecomePassword != (secret.Ref{}) {
 			v.BecomePassword = h.BecomePassword.String()
 		}
-		v.HostKeysFrom = h.HostKeysFrom
+		v.HostKeysFrom, v.Unreachable = h.HostKeysFrom, h.Unreachable
 		for _, k := range h.HostKeys {
 			v.HostKeys = append(v.HostKeys, ssh.FingerprintSHA256(k))
 		}

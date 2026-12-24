@@ -329,12 +329,17 @@ type FleetGroup struct {
 // the only keys the host may present (spec §5): public keys in the format
 // of authorized_keys, one per line, which the source read through a
 // channel other than the network SSH uses, such as a hypervisor's API.
+// Unreachable, when set, says why the source has no address for the host,
+// such as an instance still starting: the host is in the fleet, but sidera
+// never dials it, and each operation on it fails as unreachable. Address
+// is empty then.
 type FleetHost struct {
 	Name, Address, User, Become string
 	Port                        int32
 	Groups                      []string
 	Vars                        map[string]any
 	HostKeys                    string
+	Unreachable                 string
 }
 
 // Error is a failure with a kind the program can tell apart, such as
