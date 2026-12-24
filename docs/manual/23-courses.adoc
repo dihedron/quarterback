@@ -1,0 +1,82 @@
+== Courses
+
+A course is a program: a module of Starlark, and the function in it that a run starts from. `site.star` starts from `main(ctx)`; `site.star:deploy` starts from `deploy(ctx)`. Part III describes the language; this chapter how to run a course.
+
+=== Parameters
+
+A course declares what it takes in `PARAMS`, and reads the values in `ctx.params`:
+
+[source,python]
+----
+# site.star
+load("@op//pkg", "pkg")
+
+PARAMS = params(
+    env = param.string(enum = ["staging", "prod"], default = "staging"),
+    version = param.string(default = "1.26"),
+)
+
+def main(ctx):
+    web = ctx.fleet.select("group:web and var:env == " + repr(ctx.params.env))
+    parallel(web, lambda h: pkg.package(h, name = "nginx", _become = True))
+----
+
+`-p NAME=VALUE` sets one, and may be repeated: `-p env=prod`. Each value is checked against its declaration before the course starts; a name the course does not declare is an error. Lists and maps are written as JSON (`-p 'tags=["a","b"]'`), and a secret parameter as a reference (`-p token=env:API_TOKEN`).
+
+=== Four ways to run a course
+
+[cols="2,5"]
+|===
+| Command | What it does
+
+| `sidera course preflight site.star`
+| Loads the course and its modules, and checks it without reaching a host: the operation names, the arguments whose values are written in the course, that every `spawn` is joined, and that the files named by `src` exist. Run it as you write.
+
+| `sidera course simulate site.star`
+| Runs the course in check mode: each operation asks its host what it would change, and changes nothing. A value only a change would make, such as the address of a machine not made yet, is Unknown in a simulation.
+
+| `sidera course apply site.star`
+| Runs the course: the operations change what differs from what the course asks for, and nothing else. A second run changes nothing.
+
+| `sidera course test`
+| Runs the `test_` functions of the project's `*_test.star` files against mocked operations, with no host. `--run REGEX` picks tests by `FILE:TEST`.
+|===
+
+`simulate` and `apply` take the same options: the course's parameters, the fleet (`-f`), `--limit`, the limits below, and the rendering of the output (<<Output and the logbook>>). With `--detailed-exitcode` they exit 2 when the run changed something, or would have; without it, a run that succeeded exits 0 whatever it changed (<<Troubleshooting>>).
+
+=== When hosts fail
+
+A host that fails does not stop the others. `parallel(hosts, body)` runs `body` on each host at once and waits for all of them; then, if more hosts failed than its `max_fail` allows (0 by default), it fails, and so does the course, unless the course handles it. `max_fail` may be a number or a percentage (`"10%"`); `fail_fast = True` stops starting new hosts at the first failure beyond it. `+serial(hosts, body, batch = ...)+` goes through the hosts in batches, and stops before the next batch when the failures pass `max_fail`: a rolling update stops at the first bad batch.
+
+The end of a run lists, for each host, how many operations were ok, changed, failed or skipped, and whether the host was unreachable. A failed host is never left out silently: a later step that must touch only the hosts that succeeded says so, with `res.ok()` of the earlier fan-out.
+
+=== Timeouts and budgets
+
+A run cannot hang and a course cannot loop forever. Each limit has a setting in `sidera.yaml` and an option that overrides it for one run:
+
+[cols="2,2,2,4"]
+|===
+| Option | Setting | Default | Limit
+
+| `--timeout`
+| `timeout`
+| `4h`
+| The whole run. Past it, running operations are stopped and the run is aborted (exit 4).
+
+| `--op-timeout`
+| `op_timeout`
+| `10m`
+| One operation, unless the course gives it its own `_timeout`. Past it, the operation fails with `timeout`, and what it did on the host is not known.
+
+| `--forks`
+| `forks`
+| `50`
+| Operations running at once across the run, whatever the course starts. One host runs one operation at a time.
+
+| `--max-steps`
+| —
+| `10000000`
+| Steps of Starlark in each thread of the course; past it the run is aborted (exit 4).
+|===
+
+Durations are written as `90s`, `5m`, `1h30m`. An interrupt (Ctrl-C) stops the run as its deadline would: the operations running finish their current step on the host or are stopped, and the run exits 4.

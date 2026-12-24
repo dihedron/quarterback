@@ -1,0 +1,55 @@
+== SSH and leases
+
+sidera reaches every host over SSH, with its own client: it needs no OpenSSH on the controller, and it reads no `~/.ssh/config`. On the host it runs short POSIX `sh` scripts fed on standard input, and leaves nothing behind.
+
+=== What a host needs
+
+* `sshd`, and a POSIX `sh` at `/bin/sh` (dash, BusyBox ash, bash or ksh) with the usual tools: `cat`, `printf`, `mkdir`, `mv`, `rm`, `chmod`, `chown`, `ls`, `sed`, `awk`, `od`, `dd`, `cut`, `id`, `date`.
+* `sudo` or `doas`, for the operations that run as another user.
+* What a given operation needs besides, such as a package manager or `systemctl`. sidera tests for it first; when a host lacks it, the operation fails with the error kind `missing_tool`, naming what it looked for.
+
+sidera is tested against Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux.
+
+=== Logging in
+
+sidera logs in as the `user` of the host in the fleet, else `ssh.user` of `sidera.yaml`, else the user who runs it. It offers, in order:
+
+. the key files of `ssh.identities`, with the OpenSSH certificate next to each one (`FILE-cert.pub`), if there is one; without that setting, `~/.ssh/id_ed25519`, `~/.ssh/id_ecdsa` and `~/.ssh/id_rsa`;
+. the keys of the ssh-agent of `SSH_AUTH_SOCK`. A key with a passphrase goes through the agent: sidera never asks for one.
+
+A password, if the host takes no key, is `+password = secret(...)+` in the fleet, never an option of the command line. `ssh.connect_timeout` (default `15s`) bounds each connection.
+
+=== Host keys
+
+sidera checks the key of every host before it logs in. It reads the `known_hosts` files of `ssh.known_hosts`, else `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts`, and accepts a host certificate signed by a `@cert-authority` line. A key that differs from the one recorded is never accepted.
+
+A host not yet in `known_hosts` fails with the error kind `unreachable`, unless the run is given `--accept-new-hostkeys`: then sidera records its key in the first `known_hosts` file and warns. Use it only on a network you trust between you and the host, since that first key is taken on trust.
+
+A host whose keys the fleet gives, with `host_key` or from a fleet source, is checked against those keys only: `known_hosts` is neither read nor written for it, and `--accept-new-hostkeys` does not apply. A course that makes a machine can read its keys through the hypervisor and give them to `host()`, so that no key is ever taken on trust:
+
+[source,python]
+----
+key = lxd.file_get(lx, instance = "web-03",
+                   path = "/etc/ssh/ssh_host_ed25519_key.pub").out.content
+new = host("web-03", address = ip, user = "deploy", host_key = key)
+----
+
+=== Jump hosts
+
+`jump = "bastion"` on a host or a group makes sidera reach it through the host `bastion` of the fleet, which may have a jump host of its own; the jump host of a group's member is reached directly. sidera runs nothing on a jump host and takes no lease there. Each jump host is checked by its own keys, as any host is.
+
+=== Becoming another user
+
+An operation called with `_become = True` runs as root, and with `_become = "postgres"` as that user, through the host's `become`, `sudo` or `doas`. The setup to aim for is a dedicated user with passwordless rules narrowed to what it needs: sidera then runs `sudo -n`. When `sudo` needs a password, give it with `+become_password = secret(...)+` on the host or its group; sidera sends it on standard input, never on a command line, and writes it nowhere. `doas` has no such mode, and needs a `nopass` rule.
+
+When `sudo` refuses, the operation fails with the error kind `become_failed`.
+
+=== Connections
+
+sidera opens one connection to each host, and runs up to eight sessions over it at once, under the `MaxSessions 10` of a stock `sshd`. A connection lost between two operations is opened again. One lost during an operation fails it with `unreachable`, because what it did is not known.
+
+=== The host lease
+
+Before its first operation on a host, a run takes a lease there, so that two runs never change one host at once, from one controller or from two. The lease is the directory `/tmp/.sidera-lease` on the host: it names the run and expires 10 minutes after the run last renewed it, which it does while it works. When the run ends, it removes its leases.
+
+A run that finds a lease held by another run fails that host with the error kind `host_leased`, naming the holder; the host counts against `max_fail` as any failure does. A lease that expired, because its run crashed, is taken over with a warning. `--no-lease` skips the lease, for hosts you know no other run reaches.

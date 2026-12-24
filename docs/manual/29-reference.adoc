@@ -1,0 +1,83 @@
+== Reference
+
+=== Settings
+
+Every setting of `sidera.yaml`, with its type and its default. A duration is written as `90s`, `5m` or `1h30m`; a path is relative to the project root, and `~` is the home directory.
+
+[cols="4,3,5,7"]
+|===
+| Setting | Type | Default | Meaning
+
+| `fleet`
+| list of strings
+| `[fleet.star]`, if it exists
+| The fleet sources, merged in order: fleet files, and `plugin:NAME` for plugins. `-f` overrides it.
+
+| `forks`
+| integer
+| `50`
+| Operations running at once across a run. `--forks` overrides it.
+
+| `timeout`
+| duration
+| `4h`
+| Deadline of a run. `--timeout` overrides it.
+
+| `op_timeout`
+| duration
+| `10m`
+| Deadline of an operation that sets no `_timeout`. `--op-timeout` overrides it.
+
+| `ssh`
+| record
+|
+| The SSH transport.
+
+| `ssh.user`
+| string
+| the user who runs sidera
+| Login user of the hosts that name none.
+
+| `ssh.identities`
+| list of paths
+| `~/.ssh/id_ed25519` +
+`~/.ssh/id_ecdsa` +
+`~/.ssh/id_rsa`
+| Key files to log in with, each with its certificate `FILE-cert.pub` if there is one; then the agent.
+
+| `ssh.known_hosts`
+| list of paths
+| `~/.ssh/known_hosts` +
+`/etc/ssh/ssh_known_hosts`
+| Files of known host keys. `--accept-new-hostkeys` records new keys in the first.
+
+| `ssh.connect_timeout`
+| duration
+| `15s`
+| Deadline of each connection and login.
+
+| `modules`
+| record
+|
+| Modules from Git.
+
+| `modules.urls`
+| map of strings
+|
+| `HOST/OWNER/REPO` to the URL to fetch it from: `https://`, or the SSH form; no password.
+
+| `modules.timeout`
+| duration
+| `2m`
+| Deadline of each resolve or fetch of a repository.
+
+| `plugins`
+| map
+|
+| The settings of each plugin, under its name, as the plugin declares them.
+
+| `sources`
+| map
+|
+| The settings of each plugin used as a fleet source, under its name.
+|===

@@ -81,7 +81,7 @@ func identifier(s string) bool {
 type Sources struct {
 	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidera.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
 	Limit    string   `long:"limit" description:"Selection that narrows every selection the course makes" value-name:"EXPR"`
-	MaxSteps uint64   `long:"max-steps" description:"Step budget of each Starlark thread" default:"10000000"`
+	MaxSteps uint64   `long:"max-steps" value-name:"N" description:"Step budget of each Starlark thread" default:"10000000"`
 }
 
 // build loads the fleet of a project.
@@ -121,12 +121,12 @@ type Apply struct {
 	Sources
 	Modules
 	Params    []string `short:"p" long:"param" description:"Parameter of the course; repeatable" value-name:"NAME=VALUE"`
-	Forks     *int     `long:"forks" description:"Operations running at once, across the run (default: sidera.yaml, or 50)"`
-	Timeout   string   `long:"timeout" description:"Deadline of the run (default: sidera.yaml, or 4h)"`
-	OpTimeout string   `long:"op-timeout" description:"Deadline of an operation that sets none (default: sidera.yaml, or 10m)"`
+	Forks     *int     `long:"forks" value-name:"N" description:"Operations running at once, across the run (default: sidera.yaml, or 50)"`
+	Timeout   string   `long:"timeout" value-name:"DURATION" description:"Deadline of the run (default: sidera.yaml, or 4h)"`
+	OpTimeout string   `long:"op-timeout" value-name:"DURATION" description:"Deadline of an operation that sets none (default: sidera.yaml, or 10m)"`
 	AcceptNew bool     `long:"accept-new-hostkeys" description:"Accept and record the SSH key of a host that has none in known_hosts yet"`
 	NoLease   bool     `long:"no-lease" description:"Do not take the lease that keeps other runs off the hosts"`
-	Dir       string   `long:"dir" description:"Directory of the logbook" default:".sidera/runs"`
+	Dir       string   `long:"dir" value-name:"DIR" description:"Directory of the logbook" default:".sidera/runs"`
 	Output    string   `long:"output" short:"o" description:"Rendering: human, plain or json (default: human on a terminal, plain elsewhere)" choice:"human" choice:"plain" choice:"json"`
 	Detailed  bool     `long:"detailed-exitcode" description:"Exit 2 when the run succeeded and changed something (simulate: would change or run something)"`
 
@@ -409,7 +409,7 @@ func parseParams(kvs []string) (map[string]string, error) {
 type Preflight struct {
 	Target
 	Modules
-	MaxSteps uint64 `long:"max-steps" description:"Step budget of each module's top level" default:"10000000"`
+	MaxSteps uint64 `long:"max-steps" value-name:"N" description:"Step budget of each module's top level" default:"10000000"`
 }
 
 // Execute loads the course and prints what it found.
@@ -489,7 +489,7 @@ type Test struct {
 	Run     string   `long:"run" description:"Run the tests whose FILE:TEST matches" value-name:"REGEX"`
 	Params  []string `short:"p" long:"param" description:"Parameter of the tests; repeatable" value-name:"NAME=VALUE"`
 	Verbose bool     `short:"v" long:"verbose" description:"Show each operation call and print output, of every test"`
-	Timeout string   `long:"timeout" description:"Deadline of each test" default:"1m"`
+	Timeout string   `long:"timeout" value-name:"DURATION" description:"Deadline of each test" default:"1m"`
 }
 
 // Execute runs the tests; it exits 1 when one fails.

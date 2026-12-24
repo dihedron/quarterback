@@ -35,7 +35,7 @@ type Fleet struct {
 type Show struct {
 	Fleet    []string `short:"f" long:"fleet" description:"Fleet file, or plugin:NAME for a fleet plugin; repeatable, merged in order (default: those of sidera.yaml, or fleet.star in the project root)" value-name:"SOURCE"`
 	Limit    string   `long:"limit" description:"Selection to narrow the hosts to" value-name:"EXPR"`
-	MaxSteps uint64   `long:"max-steps" description:"Step budget of each fleet file" default:"10000000"`
+	MaxSteps uint64   `long:"max-steps" value-name:"N" description:"Step budget of each fleet file" default:"10000000"`
 	Output   string   `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
 	Args     struct {
 		Host string `positional-arg-name:"HOST" description:"Show this host only"`

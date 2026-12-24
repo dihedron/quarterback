@@ -1,0 +1,111 @@
+== The fleet
+
+The fleet is the hosts and groups a course may reach. sidera builds it once, before the course starts, and it does not change during the run: a course sees it as `ctx.fleet` and selects from it. Nothing runs on "all hosts" unless the course says so.
+
+=== Fleet files
+
+A fleet file is Starlark with three builtins only, `host()`, `group()` and `secret()`: it loads nothing and runs no operation.
+
+[source,python]
+----
+# fleet.star
+defaults = dict(user = "deploy", become = "sudo")
+
+group("web", vars = {"env": "prod", "http_port": 80})
+group("db", vars = {"env": "prod"})
+group("dmz", jump = "bastion", become_password = secret("env:SUDO_PASSWORD"))
+
+host("bastion", address = "203.0.113.7", user = "ops")
+host("web-01", address = "203.0.113.11", groups = ["web", "dmz"], **defaults)
+host("web-02", address = "203.0.113.12", groups = ["web", "dmz"], **defaults)
+host("db-01", address = "203.0.113.21", groups = ["db"],
+     vars = {"pg_role": "primary"}, **defaults)
+----
+
+`host(name)` takes the name of the host, and these arguments:
+
+[cols="2,5"]
+|===
+| Argument | Meaning
+
+| `address`
+| Name or IP address to connect to; default: the host's name.
+
+| `port`
+| SSH port; default 22.
+
+| `user`
+| User to log in as; default: `ssh.user` of `sidera.yaml`, else the user who runs sidera.
+
+| `become`
+| `sudo` or `doas`, for the operations called with `_become`.
+
+| `groups`
+| Names of the groups the host belongs to.
+
+| `vars`
+| The host's own variables.
+
+| `host_key`
+| The host's public keys, one per line as in a `.pub` file; then only these are accepted (<<SSH and leases>>).
+
+| `jump`, `password`, `become_password`
+| How to reach it: the name of a jump host, and secrets for logging in and for `sudo` (<<SSH and leases>>).
+|===
+
+`group(name)` declares a group. It takes `vars`, `jump`, `password` and `become_password`, which apply to every host in it.
+
+=== Variables
+
+A host's variables are merged once, when the fleet is built, by one rule: the variables of each of its groups, then its own, which may override any of them. When two groups of a host set the same variable to different values, the build fails and names both groups, unless the host sets that variable itself. `jump`, `password` and `become_password` merge the same way.
+
+There is no other source of variables: no precedence ladder, no variables from the command line. What changes from run to run is a parameter of the course (`-p`), not a variable of the fleet.
+
+=== Fleet sources
+
+The fleet comes from the sources that `-f` names on the command line, else from the `fleet` setting, else from `fleet.star` in the project root. Several sources are merged in order: a host or group may be declared by one source only.
+
+A source is a fleet file, or `plugin:NAME` for a plugin that lists hosts, such as `plugin:lxd`; its settings are under `sources.NAME` in `sidera.yaml`. A plugin is asked once per run, and its answer does not change during the run. It may give each host's SSH keys, read through a channel other than SSH, such as a hypervisor's API.
+
+A source may also know a host it cannot give an address for yet, such as an instance still starting. That host is in the fleet, marked unreachable with the source's reason. sidera never connects to it: each operation on it fails with the error kind `unreachable`, and the other hosts run.
+
+=== Selecting hosts
+
+A course selects hosts with `ctx.fleet.group("web")`, or with an expression: `ctx.fleet.select("group:web and not host:web-02")`.
+
+[cols="3,4"]
+|===
+| Expression | Selects
+
+| `group:web`
+| The members of the group `web`.
+
+| `host:web-0*`
+| The hosts whose name matches the glob.
+
+| `var:env == "prod"`, `var:env != "prod"`
+| The hosts whose variable has, or has not, that value; a host without the variable has no value, so `!=` selects it.
+
+| `var:pg_role in ["primary", "replica"]`
+| The hosts whose variable has one of the values.
+
+| `var:pg_role exists`
+| The hosts that have the variable.
+
+| `a and b`, `a or b`, `not a`, `( a )`
+| Combinations; `and` binds tighter than `or`.
+|===
+
+Strings take single or double quotes; numbers compare as numbers, so `80` equals `80.0`. Selecting no host is not an error, but the run warns about it.
+
+`--limit EXPR` narrows every selection the course makes to the hosts that also match `EXPR`, and the run says so in its first lines, so that a limited run is never taken for a full one:
+
+[source,bash]
+----
+sidera course apply site.star --limit 'host:web-01'
+sidera course apply site.star --limit 'group:web and var:env == "prod"'
+----
+
+=== `sidera fleet show`
+
+`sidera fleet show` prints the fleet as sidera builds it: each host with its address, user and groups, its merged variables with the source each came from, the fingerprints of its keys, and the reason of an unreachable host. `sidera fleet show web-01` prints one host; `--limit` and `-f` work as in a run, and `-o json` prints JSON. Run it after changing the fleet, before a course reaches the hosts.

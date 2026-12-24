@@ -1,0 +1,45 @@
+== Modules from Git
+
+A course loads the modules of its own project with `//` labels, `load("//lib/web.star", "web")`, and modules other people publish with `@git//` labels:
+
+[source,python]
+----
+load("@git//example.org/ops/modules:nginx/site.star@v1.2.0", "site")
+----
+
+The label names the repository (`HOST/OWNER/REPO`, fetched from `+https://HOST/OWNER/REPO.git+`), the `.star` file in it, and a ref: a tag such as `v1.2.0`, which is the norm, a branch, or a commit of 40 hex digits. Inside such a module, `//` labels and the files it names in `src` are those of its own repository, at its own commit: a module cannot read the project that loads it, except what the project passes it as arguments.
+
+=== Pinning
+
+A run loads only modules that `sidera.lock` pins, by commit and by the hash of their files, and refuses any whose files do not match:
+
+[source,bash]
+----
+sidera module lock                    # pin each @git// label not pinned yet
+sidera module lock --update           # resolve every ref again, and re-pin
+sidera module lock --update REPO      # the same, for one repository
+sidera module lock --prune            # drop the pins no label uses
+sidera module list                    # the pins, and whether their files match
+----
+
+A plain `module lock` changes no pin that exists. A tag moved upstream therefore changes nothing for a locked project, and `--update` shows the change of each pin. `module lock` warns about a ref that is a branch, since what it names moves, and names any `@op//` namespace a module needs that no plugin of the project provides.
+
+Fetching needs `git` on the controller. sidera runs it with HTTPS and SSH only, without hooks, submodules or a checkout, so no code of the repository runs on the controller; credentials stay with Git and the SSH agent. The fetched files go into `.sidera/modules/`, read-only.
+
+=== Mirrors and private repositories
+
+`modules.urls` in `sidera.yaml` maps a repository to another URL, such as a mirror or an SSH address; `modules.timeout` (default `2m`) bounds each fetch:
+
+[source,yaml]
+----
+modules:
+  urls:
+    example.org/ops/modules: git@git.example.org:ops/modules.git
+  timeout: 5m
+----
+
+A URL must be `https://` or of the SSH form, and must not hold a password. The lockfile holds names, not URLs, so a mirror changes nothing in it.
+
+=== Offline runs
+
+`sidera module vendor` copies every pinned module into `vendor/modules/`, checked against its hash, for a project to commit; `--prune` removes the copies no longer pinned. A vendored copy is used whenever it is there. With `--offline`, the course commands fetch nothing: they use the vendored copies and the cache, and fail on a module that is in neither.

@@ -1,0 +1,59 @@
+== Projects
+
+A project is the directory sidera runs in. Everything a run reads comes from it, from the command line, or from the hosts; nothing comes from a global configuration or from variables set elsewhere.
+
+=== The files of a project
+
+[source]
+----
+site/
+  sidera.yaml        # settings: fleet sources, limits, SSH, modules, plugins
+  sidera.lock        # pins: plugins by version and hash, modules by commit
+  fleet.star         # the fleet, when sidera.yaml names no other source
+  site.star          # a course
+  lib/web.star       # modules the courses load with load("//lib/web.star", ...)
+  files/nginx.conf   # files the operations send, named relative to the root
+  vendor/modules/    # modules from Git, copied for offline runs (optional)
+  .sidera/           # sidera's own state: never edit it, never commit it
+----
+
+`sidera.yaml`, `sidera.lock`, the courses, their modules and their files belong in version control. `.sidera/` does not: it holds the logbook (`.sidera/runs/`) and the cache of modules from Git (`.sidera/modules/`), which sidera writes itself.
+
+Relative paths, in `sidera.yaml` and in the arguments of operations such as `src`, start from the project root. An operation cannot read a file outside it.
+
+=== `sidera.yaml`
+
+The file is optional: without it every setting has its default (<<Reference>>). sidera reads it strictly, so that what you wrote is what runs:
+
+* A name sidera does not know is an error, with the file, the line and the nearest name it knows: a misspelt `forsk` fails instead of being ignored.
+* A value has the type its setting declares, and nothing is guessed: a string keeps `no`, `on` or `08` as written, and a boolean is `true` or `false` only.
+* Anchors, aliases and tags are errors; the file is one YAML document, in UTF-8, of at most 1 MiB.
+* A setting that holds a secret takes a reference such as `env:OS_TOKEN`, never the secret itself (<<Secrets>>).
+
+[source,yaml]
+----
+fleet: [fleet.star, "plugin:lxd"]   # sources, merged in order
+forks: 20
+timeout: 2h
+op_timeout: 5m
+ssh:
+  user: deploy
+  identities: [~/.ssh/deploy]
+  known_hosts: [known_hosts]
+  connect_timeout: 10s
+modules:
+  urls:
+    example.org/ops/modules: https://git.example.org/ops/modules.git
+sources:                            # the settings of plugins as fleet sources
+  lxd: {project: lab, user: deploy}
+----
+
+`plugins:` holds the settings of each plugin under its name, and `sources:` those of each plugin used as a fleet source; each plugin declares its own, and `sidera config show` checks them against what it declares.
+
+An option on the command line wins over its setting for that run: `--forks`, `--timeout`, `--op-timeout`, `-f`.
+
+`sidera config show` prints every setting in force, with the file and line it came from, or `default`; a secret shows as its reference. It starts the project's plugins to learn their settings, but does not configure them, so it reads no secret. `-o json` prints the same as JSON.
+
+=== `sidera.lock`
+
+The lockfile pins what a run uses besides sidera itself: each plugin by version and the SHA-256 of its binary on every platform, and each module from Git by commit and the hash of its files. sidera writes it (`plugin install`, `plugin lock`, `module lock`) and refuses to run a plugin or load a module that does not match it. Commit it with the project, so that everyone who runs the project runs the same code.
