@@ -167,6 +167,10 @@ func demo() *sdk.Plugin {
 					ctx.Progress("half", "done", "50%")
 					return textOut{Text: string(in.Secret)}, nil
 				}},
+				sdk.LocalOp[none, textOut]{Name: "cwd", Apply: func(sdk.Ctx, none, sdk.Plan[textOut]) (textOut, error) {
+					dir, err := os.Getwd()
+					return textOut{Text: dir}, err
+				}},
 				sdk.LocalOp[sayIn, none]{Name: "fails", Apply: func(_ sdk.Ctx, in sayIn, _ sdk.Plan[none]) (none, error) {
 					return none{}, fmt.Errorf("wrapped: %w", sdk.Errorf("denied", "no to %s", string(in.Secret)))
 				}},

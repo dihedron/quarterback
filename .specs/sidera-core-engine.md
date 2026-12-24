@@ -514,7 +514,7 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 - Handshake: `go-plugin` magic cookie `SIDERA_PLUGIN`, protocol version `1`. A protocol mismatch refuses the plugin with a message naming both versions.
 - Location: `$XDG_DATA_HOME/sidera/plugins/<name>/<version>/<os>_<arch>/`.
 - `sidera.lock` (JSON, written by the commands; an empty file pins nothing) pins every plugin by name, version and SHA-256 of the binary, one hash per platform. The engine refuses to start an unpinned or mismatched plugin. `sidera plugin install NAME@VERSION FILE` installs a binary, runs it once to check that its manifest has that name and version, and pins it; `sidera plugin lock` pins installed plugins for this controller’s platform.
-- A plugin starts with an empty environment, and the gRPC connection uses mutual TLS with certificates made for that one process.
+- A plugin starts in the project's directory, where the paths of its `project_file` arguments start, with an empty environment, and the gRPC connection uses mutual TLS with certificates made for that one process.
 - A namespace may be provided by exactly one plugin; a collision fails at startup.
 
 ### gRPC services
