@@ -1,3 +1,6 @@
+// Package metadata holds the build information that the linker injects into
+// the binary (name, version, commit, build and packaging details) and prints
+// it for the version command.
 package metadata
 
 import (

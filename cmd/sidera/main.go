@@ -1,3 +1,5 @@
+// Command sidera is the controller: it reads the command line, sets up its
+// own log from the environment and runs the command asked for.
 package main
 
 import (

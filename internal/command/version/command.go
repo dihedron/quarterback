@@ -1,3 +1,5 @@
+// Package version is the command that prints sidera's version, in one line
+// or in full, and with -u asks GitHub whether a newer release exists.
 package version
 
 import (

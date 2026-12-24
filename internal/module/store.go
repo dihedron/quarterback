@@ -1,3 +1,7 @@
+// Package module keeps the modules a project loads from Git
+// (.specs/sidera-git-modules.md): it resolves a label to a commit, pins the
+// commit and the hash of its files in sidera.lock, fetches and vendors them,
+// and serves a run only the bytes the lockfile pins.
 package module
 
 import (
