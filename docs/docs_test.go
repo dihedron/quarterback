@@ -30,7 +30,8 @@ func manual(t *testing.T) string {
 		}
 		text += "\n" + string(b)
 	}
-	return text
+	// a Windows checkout may turn the line ends into CRLF
+	return strings.ReplaceAll(text, "\r\n", "\n")
 }
 
 // Part I names every platform a release is built for, every package format
