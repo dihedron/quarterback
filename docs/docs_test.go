@@ -280,7 +280,7 @@ func sources(t *testing.T, dir string, exts ...string) string {
 			return err
 		}
 		src, err := os.ReadFile(path)
-		b.Write(src)
+		b.WriteString(strings.ReplaceAll(string(src), "\r\n", "\n"))
 		b.WriteString("\n")
 		return err
 	})
