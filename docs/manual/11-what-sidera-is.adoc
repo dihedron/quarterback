@@ -1,0 +1,49 @@
+== What sidera is
+
+sidera runs *courses* on a *fleet*. A course is a program in Starlark, a small dialect of Python, whose `main(ctx)` calls operations: install a package, write a file from a template, start a service, run a command. Each operation is idempotent: it checks the host first, and changes it only when it differs from what the course asks. The fleet is the hosts and groups the course may touch, described in `fleet.star` or found by a plugin, such as the LXD plugin. Every run is recorded in the *logbook*, so that you can see later what it did and compare two runs.
+
+sidera is agentless. It reaches each host over SSH, as the user you name, and runs short POSIX shell scripts there. Nothing is installed on a host, and nothing is left behind: a host needs `sshd`, a POSIX `sh` and, to act as another user, `sudo` or `doas`.
+
+sidera is one static program, with no runtime to install. Operations beyond the built-in ones come from plugins, separate programs that sidera starts and checks against the hashes pinned in the project's `sidera.lock`.
+
+=== What a release holds
+
+Each release on https://github.com/dihedron/sidera/releases[GitHub] holds:
+
+[cols="5,4",options="header"]
+|===
+| File | What it is
+
+| `sidera_VERSION_Linux_x86_64.tar.gz` +
+`sidera_VERSION_Linux_arm64.tar.gz`
+| The program for Linux, with the licence, the README and the shell completions
+
+| `sidera_VERSION_Darwin_x86_64.tar.gz` +
+`sidera_VERSION_Darwin_arm64.tar.gz`
+| The same for macOS (darwin)
+
+| `sidera_VERSION_Windows_x86_64.zip` +
+`sidera_VERSION_Windows_arm64.zip`
+| The same for Windows
+
+| `sidera_VERSION_linux_amd64.deb` +
+`sidera_VERSION_linux_amd64.rpm` +
+`sidera_VERSION_linux_amd64.apk` +
+and the same for `arm64`
+| Packages for Debian and Ubuntu (deb), for RHEL, AlmaLinux, Rocky Linux, Fedora and openSUSE (rpm), and for Alpine (apk), with the completions for bash, zsh and fish
+
+| `*.spdx.json`
+| The software bill of materials of each archive and package (CycloneDX JSON, made by syft)
+
+| `sidera_VERSION_source.tar.gz`
+| The source code
+
+| `sidera-manual-VERSION.pdf`
+| This manual
+
+| `checksums.txt` +
+`checksums.txt.asc`
+| The SHA-256 of every file above, and its signature
+|===
+
+The builds are for linux, darwin and windows, on amd64 and arm64. They are built without cgo, so they depend on no system library. For amd64 there are three of each: the plain one runs on any x86-64 processor, and those marked `v2` (`x86_64v2`, `amd64v2`) and `v3` are built for the newer levels of the instruction set (about 2009 and 2015 onwards). Take the plain one when in doubt.

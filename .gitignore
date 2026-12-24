@@ -22,6 +22,8 @@ go.work.sum
 
 # generated documents and tools
 build/
+# the manual's logo, read from the theme pack by docs/build.sh
+/docs/common/artwork/logo.png
 
 # run records written by sidera in a project directory (spec §11)
 .sidera/

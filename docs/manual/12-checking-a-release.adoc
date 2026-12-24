@@ -1,0 +1,21 @@
+== Checking a release
+
+`checksums.txt` lists the SHA-256 of every file of a release, and `checksums.txt.asc` is its signature, made with sidera's packaging key. The public half of that key is in the repository, at `packaging/signing-key.asc`. Checking the signature, then the checksum, proves that the file you downloaded is the one the release workflow built.
+
+Download the file you want, `checksums.txt` and `checksums.txt.asc` into one directory, then import the key into a keyring of its own, so that your own keyring is not touched:
+
+[source,bash]
+----
+export GNUPGHOME="$(mktemp -d)"
+curl -fsSLO \
+  https://raw.githubusercontent.com/dihedron/sidera/main/packaging/signing-key.asc
+gpg --import signing-key.asc
+gpg --verify checksums.txt.asc checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+----
+
+`gpg` says `Good signature from "sidereal packaging"`, with the project's address after the name: the key was made under the project's former name, sidereal. The warning that the key is not certified with a trusted signature only means that you have not signed it yourself. `sha256sum` says `OK` for each file you downloaded. On macOS, use `shasum -a 256 --check --ignore-missing checksums.txt`.
+
+Any other answer means the file is not the released one: do not install it.
+
+The `.deb` and `.rpm` packages are also signed themselves, with the same key: `rpm --import signing-key.asc` lets `rpm` and `dnf` check them as they install. The `.apk` packages are covered by the checksums only.

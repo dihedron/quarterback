@@ -34,7 +34,12 @@ snapshot: signing-check lint go-snapshot ## build a snapshot version for the sup
 .PHONY: release
 release: signing-check lint ## build a release version (requires a valid tag and the packaging key) and publish it
 	@test -n "$(GPG_FINGERPRINT)" || { echo "a release must be signed: set GPG_FINGERPRINT and GPG_KEY_FILE" >&2; exit 1; }
+	@DOCS_VERSION="$$(git describe --tags --exact-match)" docs/build.sh
 	@$(MAKE) --no-print-directory go-release
+
+.PHONY: docs
+docs: ## build the sidera Manual as a PDF into build/docs
+	@docs/build.sh
 
 # signing-check: the packaging key signs the checksums file through gpg
 # (GPG_FINGERPRINT) and the packages through nfpm (GPG_KEY_FILE, its armored

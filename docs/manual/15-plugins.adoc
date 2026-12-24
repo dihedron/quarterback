@@ -1,0 +1,46 @@
+== Plugins
+
+The built-in operations (`cmd`, `file`, `pkg`, `service`, `user`, `template`, `http`, `facts`, `local` and others; `sidera operation list` names them all) come with sidera. Others come from plugins: programs of their own, released on their own and signed with keys of their own. A plugin never holds credentials or opens connections: sidera runs its scripts on the hosts for it. The first plugin is https://github.com/dihedron/sidera-lxd-plugin[sidera-lxd-plugin], which manages LXD and can also be a source of the fleet.
+
+=== Installing a plugin
+
+Download the plugin's archive for your platform from its releases, with its `checksums.txt` and `checksums.txt.asc`, and check them as in <<Checking a release>>, but with the plugin's own `packaging/signing-key.asc`. Then, in the project:
+
+[source,bash]
+----
+tar xzf sidera-lxd-plugin_VERSION_Linux_x86_64.tar.gz sidera-lxd
+sidera plugin install lxd@VERSION ./sidera-lxd
+----
+
+`plugin install` runs the binary once to read what it provides, copies it to `~/.local/share/sidera/plugins/lxd/VERSION/` (`$XDG_DATA_HOME/sidera/plugins` when that is set), and pins its SHA-256 for this platform in `sidera.lock`. A course then loads its operations as it loads the built-in ones:
+
+[source,python]
+----
+load("@op//lxd", "lxd")
+----
+
+=== Pinning and checking
+
+[source,bash]
+----
+sidera plugin list            # the locked plugins, and whether each can start
+sidera plugin lock            # pins installed plugins for this platform
+sidera plugin lock lxd@VERSION
+sidera operation list         # every operation, the plugins' too
+sidera operation show lxd.instance
+----
+
+sidera starts a plugin only if its binary has the hash that `sidera.lock` pins for the platform it runs on. A project used on several platforms (Linux and macOS, amd64 and arm64) needs a pin for each: install the plugin on each and run `sidera plugin lock`, or install each platform's binary there. A plugin whose binary has changed does not start, and sidera says which and why.
+
+=== A plugin as a fleet source
+
+A plugin that lists hosts can be the fleet, or part of it, in `sidera.yaml`:
+
+[source,yaml]
+----
+fleet: [fleet.star, "plugin:lxd"]
+sources:
+  lxd: {project: lab, user: deploy}
+----
+
+`sidera fleet show -f plugin:lxd` shows what it finds. Such a source may also give each host's SSH keys, read through a channel other than SSH (for LXD, its API), and then only those keys are accepted.
