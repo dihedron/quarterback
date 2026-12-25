@@ -1,6 +1,6 @@
 # Secret sources: plugins that resolve secrets (`vault:`, `sops:`)
 
-- **Status:** Approved (2026-12-25)
+- **Status:** Implemented in 0.10.0 (part 1: §2 to §4); parts 2 and 3 to come
 - **Backlog:** B-7
 - **Spec sections:** core engine §4 (Secrets), §9 (plugin protocol); `sidera-preflight.md`
 

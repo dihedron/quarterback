@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,6 +41,17 @@ type source struct {
 	HostKey string `sidera:"host_key"`
 }
 
+// words serves the secret backend "say": the value of x is w0rd-x.
+type words struct{}
+
+func (words) Backends() []string { return []string{"say"} }
+
+func (words) Resolve(_ context.Context, _, location string) ([]byte, string, error) {
+	return []byte("w0rd-" + location), "", nil
+}
+
+func (words) Release(context.Context, []string) error { return nil }
+
 // The test binary is the plugin too (see internal/plugin).
 func TestMain(m *testing.M) {
 	if os.Getenv(sdk.Handshake.MagicCookieKey) == "" {
@@ -58,6 +70,7 @@ func TestMain(m *testing.M) {
 			return nil
 		}),
 		Name: "say", Version: "0.1.0",
+		Secrets: words{},
 		Fleet: sdk.FleetList[source](func(_ context.Context, s source) (*sdk.Fleet, error) {
 			return &sdk.Fleet{Hosts: []sdk.FleetHost{{Name: s.Host, Address: "127.0.0.1", Port: 1, HostKeys: s.HostKey}}}, nil
 		}),
@@ -83,6 +96,9 @@ PARAMS = params(text = param.string(default = "hello"))
 def main(ctx):
     r = say.say(text = ctx.params.text, token = secret("env:SR_TEST_TOKEN"))
     return {"hosts": [h.name for h in ctx.fleet.all()], "text": r.out.text}
+
+def word(ctx):
+    return say.say(text = "w", token = secret("say:w")).out.text
 
 def reach(ctx):
     cmd.run(ctx.fleet.host("listed"), argv = ["true"])
@@ -133,7 +149,10 @@ func TestCommands(t *testing.T) {
 	fails(install("say", exe), exitcode.Usage, "want NAME@VERSION")
 	fails(install("say@9.9.9", exe), exitcode.Failed, "says it is say 0.1.0")
 	ok(install("say@0.1.0", exe), "installed say 0.1.0")
-	ok(&List{}, "say", "0.1.0", "ok")
+	ok(&List{}, "say", "0.1.0", "ok", "env, file")
+	if !regexp.MustCompile(`say\s+0\.1\.0\s+ok\s+say\n`).MatchString(b.String()) {
+		t.Errorf("no backend say in\n%s", b.String())
+	}
 	ok(&Lock{}, "nothing to pin")
 	if err := os.Remove(plugin.Lockfile); err != nil {
 		t.Fatal(err)
@@ -185,6 +204,11 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("%v, %v", m, err)
 	} else if p, err := os.ReadFile("runs/" + m[0].Name() + "/plugins.json"); err != nil || !strings.Contains(string(p), `"sha256"`) {
 		t.Errorf("plugins.json: %s, %v", p, err)
+	}
+	// a plugin's secret, masked like the others
+	ok(run("site.star:word"), `"no *** w ***"`)
+	if strings.Contains(b.String(), "w0rd-w") {
+		t.Errorf("the secret is in the output:\n%s", b.String())
 	}
 	// the error goes to the terminal, not through the event bus
 	fails(run("site.star", "text=fail"), exitcode.Failed, "bad token ***")

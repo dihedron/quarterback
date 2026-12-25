@@ -170,3 +170,29 @@ func FuzzManifest(f *testing.F) {
 		}
 	})
 }
+
+// A backend of secrets is served by one plugin, and is never a built-in one.
+func TestRegistrySecretBackends(t *testing.T) {
+	m := func(name string, backends ...string) Provider {
+		return fake{&pluginv1.Manifest{Name: name, SecretBackends: backends}}
+	}
+	r, err := NewRegistry(m("std"), m("vault-plugin", "vault"), m("sops-plugin", "sops", "age"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.SecretBackends(); len(got) != 3 || got["vault"] != "vault-plugin" || got["age"] != "sops-plugin" {
+		t.Fatalf("backends %v", got)
+	}
+	for _, c := range []struct {
+		ps   []Provider
+		want string
+	}{
+		{[]Provider{m("a", "vault"), m("b", "vault")}, "secret backend vault is provided by two plugins, a and b"},
+		{[]Provider{m("a", "env")}, `plugin a: secret backend "env" is built in`},
+		{[]Provider{m("a", "Vault")}, `plugin a: invalid secret backend "Vault"`},
+		{[]Provider{m("a", "x", "x")}, "secret backend x is provided by two plugins, a and a"},
+	} {
+		_, err := NewRegistry(c.ps...)
+		wantErr(t, err, c.want)
+	}
+}

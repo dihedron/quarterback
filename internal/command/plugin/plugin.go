@@ -3,10 +3,12 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -116,10 +118,38 @@ func (c *List) Execute([]string) error {
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
+	backends, err := secretBackends(o, ss)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
 	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "PLUGIN\tVERSION\tSTATE\nstd\t-\tbuilt in") // Flush reports errors
+	_, _ = fmt.Fprintln(w, "PLUGIN\tVERSION\tSTATE\tSECRETS\nstd\t-\tbuilt in\tenv, file") // Flush reports errors
 	for _, s := range ss {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name, s.Version, s.State)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.Name, s.Version, s.State, cmp.Or(strings.Join(backends[s.Name], ", "), "-"))
 	}
 	return w.Flush()
+}
+
+// secretBackends gives the secret backends of each plugin, from their
+// manifests; it starts the plugins only when all of them can start.
+func secretBackends(o plugin.Options, ss []plugin.Status) (map[string][]string, error) {
+	for _, s := range ss {
+		if s.State != "ok" {
+			return map[string][]string{}, nil
+		}
+	}
+	o.Manifests = true
+	set, err := plugin.Open(context.Background(), o)
+	if err != nil {
+		return nil, err
+	}
+	defer set.Close()
+	out := map[string][]string{}
+	for b, p := range set.SecretBackends() {
+		out[p] = append(out[p], b)
+	}
+	for _, bs := range out {
+		slices.Sort(bs)
+	}
+	return out, nil
 }

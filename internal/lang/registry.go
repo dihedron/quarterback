@@ -13,6 +13,7 @@ import (
 	"go.starlark.net/starlarkstruct"
 
 	"github.com/dihedron/sidera/internal/fleet"
+	"github.com/dihedron/sidera/internal/secret"
 	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
@@ -92,14 +93,24 @@ func spell(t *Type) string {
 // Registry maps namespace.name to the operations of the running plugins.
 type Registry struct {
 	namespaces map[string]map[string]*Operation
+	backends   map[string]string // secret backend -> plugin
 }
 
 // NewRegistry reads and checks the manifests of the plugins. A namespace
 // comes from one plugin only.
 func NewRegistry(providers ...Provider) (*Registry, error) {
-	r := &Registry{namespaces: map[string]map[string]*Operation{}}
+	r := &Registry{namespaces: map[string]map[string]*Operation{}, backends: map[string]string{}}
 	for _, p := range providers {
 		m := p.Manifest()
+		for _, b := range m.GetSecretBackends() {
+			if err := secret.CheckBackend(b); err != nil {
+				return nil, fmt.Errorf("plugin %s: %w", m.GetName(), err)
+			}
+			if other, ok := r.backends[b]; ok {
+				return nil, fmt.Errorf("secret backend %s is provided by two plugins, %s and %s", b, other, m.GetName())
+			}
+			r.backends[b] = m.GetName()
+		}
 		ops, err := operationsOf(m)
 		if err != nil {
 			return nil, fmt.Errorf("plugin %s: %w", m.GetName(), err)
@@ -118,6 +129,9 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 	}
 	return r, nil
 }
+
+// SecretBackends maps each backend of secrets the plugins serve to its plugin.
+func (r *Registry) SecretBackends() map[string]string { return maps.Clone(r.backends) }
 
 // operationsOf reads a manifest, which is untrusted.
 func operationsOf(m *pluginv1.Manifest) (map[string]map[string]*Operation, error) {

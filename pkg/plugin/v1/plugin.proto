@@ -1,6 +1,7 @@
 // The plugin protocol of spec §9, version 1. The engine starts a plugin with
 // HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
-// list hosts, FleetSource. Plugins call back Executor and Events, which
+// list hosts, FleetSource, and, for plugins that resolve secrets,
+// SecretSource. Plugins call back Executor and Events, which
 // the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
 //
 // Regenerate with "make proto".
@@ -33,6 +34,17 @@ service Provider {
 // schema.
 service FleetSource {
   rpc List(ListRequest) returns (ListResponse);
+}
+
+// SecretSource is implemented by plugins whose manifest lists
+// secret_backends (.specs/sidera-secret-sources.md). The engine alone calls
+// it: an operation plugin receives resolved values, never references.
+service SecretSource {
+  // Resolve returns the value a reference names. An error never holds it.
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+  // Release lets go of the leases of a run, once, at its end; a lease
+  // released before is accepted.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
 }
 
 // Executor is implemented by the engine, which owns every SSH connection.
@@ -136,7 +148,30 @@ message Manifest {
   repeated Operation operations = 4;
   Schema config = 5;    // settings, plugins.<name> in sidera.yaml
   Schema fleet = 6; // set if the plugin implements FleetSource
+  // the backends of secret references the plugin resolves, such as "vault";
+  // set if the plugin implements SecretSource
+  repeated string secret_backends = 7;
 }
+
+// ---- Secret sources ----
+
+message ResolveRequest {
+  string backend = 1;  // one of the manifest's secret_backends
+  string location = 2; // the reference after "backend:"
+  string run_id = 3;
+}
+
+message ResolveResponse {
+  bytes value = 1;
+  string lease = 2;      // an opaque handle to release; empty: nothing to release
+  int64 ttl_seconds = 3; // how long the value is good for, 0 if not known
+}
+
+message ReleaseRequest {
+  repeated string leases = 1;
+}
+
+message ReleaseResponse {}
 
 enum OperationKind {
   OPERATION_KIND_UNSPECIFIED = 0;

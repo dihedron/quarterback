@@ -70,7 +70,7 @@ An operation that fails says why with an error kind, in the output, in its `op.e
 | An argument has a value the operation cannot take, such as a malformed path. Fix the course: `sidera course preflight` finds many of these first.
 
 | `secret`
-| A secret could not be resolved: the environment variable is not set, the file is missing, or the backend is not served (<<Secrets>>).
+| A secret could not be resolved: the environment variable is not set, the file is missing, no plugin in `sidera.lock` serves the backend, or the plugin that serves it failed, with a kind of its own such as `permission` or `not_found` (<<Secrets>>).
 
 | `plugin`
 | The plugin failed, not the operation: it crashed or did not answer. The error names it; its own logs may say more.

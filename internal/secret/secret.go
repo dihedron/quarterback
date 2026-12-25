@@ -17,16 +17,35 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
-// Backends lists the backends a reference may name: env and file are built
-// in, vault (Vault and OpenBao) and sops are plugins.
-var Backends = []string{"env", "file", "vault", "sops"}
+// MaxSize caps a secret, whatever its backend.
+const MaxSize = 64 << 10
 
-// MaxFileSize caps a secret read from a file.
-const MaxFileSize = 64 << 10
+// maxLocation caps the part of a reference after the backend.
+const maxLocation = 1024
 
-var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var (
+	envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// backendName is a backend: env and file are built in, any other is
+	// served by a plugin (.specs/sidera-secret-sources.md).
+	backendName = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+)
+
+// Builtin tells whether the engine resolves backend itself.
+func Builtin(backend string) bool { return backend == "env" || backend == "file" }
+
+// CheckBackend checks the name of a backend a plugin serves.
+func CheckBackend(name string) error {
+	if !backendName.MatchString(name) {
+		return fmt.Errorf("invalid secret backend %q: want %s", name, backendName)
+	}
+	if Builtin(name) {
+		return fmt.Errorf("secret backend %q is built in", name)
+	}
+	return nil
+}
 
 // Ref is a secret reference.
 type Ref struct {
@@ -38,7 +57,7 @@ type Ref struct {
 func Parse(s string) (Ref, error) {
 	backend, location, ok := strings.Cut(s, ":")
 	if !ok || location == "" {
-		return Ref{}, fmt.Errorf("secret reference %q: want backend:location, with backend one of %s", s, strings.Join(Backends, ", "))
+		return Ref{}, fmt.Errorf("secret reference %q: want backend:location, such as env:NAME or file:path", s)
 	}
 	r := Ref{Backend: backend, Location: location}
 	switch backend {
@@ -50,9 +69,16 @@ func Parse(s string) (Ref, error) {
 		if strings.ContainsRune(location, 0) {
 			return Ref{}, fmt.Errorf("secret reference %q: invalid path", s)
 		}
-	case "vault", "sops":
 	default:
-		return Ref{}, fmt.Errorf("secret reference %q: unknown backend %q (%s)", s, backend, strings.Join(Backends, ", "))
+		if !backendName.MatchString(backend) {
+			return Ref{}, fmt.Errorf("secret reference: invalid backend %q: want %s", backend, backendName)
+		}
+		if len(location) > maxLocation {
+			return Ref{}, fmt.Errorf("secret reference %s:...: location longer than %d bytes", backend, maxLocation)
+		}
+		if strings.ContainsAny(location, "\x00\n") {
+			return Ref{}, fmt.Errorf("secret reference %s:...: invalid location", backend)
+		}
 	}
 	return r, nil
 }
@@ -101,15 +127,116 @@ func (res Resolver) Resolve(_ context.Context, r Ref) ([]byte, error) {
 			return nil, fmt.Errorf("secret %s: %w", r, err)
 		}
 		defer func() { _ = f.Close() }()
-		b, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+		b, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
 		if err != nil {
 			return nil, fmt.Errorf("secret %s: %w", r, err)
 		}
-		if len(b) > MaxFileSize {
-			return nil, fmt.Errorf("secret %s: larger than %d bytes", r, MaxFileSize)
+		if len(b) > MaxSize {
+			return nil, fmt.Errorf("secret %s: larger than %d bytes", r, MaxSize)
 		}
 		return bytes.TrimSuffix(b, []byte("\n")), nil
 	default:
 		return nil, fmt.Errorf("secret %s: %w", r, ErrPlugin)
 	}
+}
+
+// Source resolves a reference to a backend served by a plugin, and gives the
+// lease to release at the end of the run ("" for none).
+type Source func(context.Context, Ref) (value []byte, lease string, err error)
+
+// Run resolves the secrets of one run: the built-in backends itself, the
+// others through Source, each reference at most once, the value cached in
+// memory for the run and registered with Protect before anyone gets it.
+type Run struct {
+	Builtin Resolver
+	Source  Source       // nil until the plugins are open
+	Protect func(string) // the redactor; may be nil in tests
+
+	mu     sync.Mutex
+	values map[Ref]*resolution
+	leases map[string][]string
+}
+
+// resolution is one reference's value, once done is closed.
+type resolution struct {
+	done  chan struct{}
+	value []byte
+	err   error
+}
+
+// Resolve returns the value r names.
+func (run *Run) Resolve(ctx context.Context, r Ref) ([]byte, error) {
+	run.mu.Lock()
+	if run.values == nil {
+		run.values = map[Ref]*resolution{}
+	}
+	res, ok := run.values[r]
+	if !ok {
+		res = &resolution{done: make(chan struct{})}
+		run.values[r] = res
+		run.mu.Unlock()
+		run.resolve(ctx, r, res)
+	} else {
+		run.mu.Unlock()
+	}
+	select {
+	case <-res.done:
+		return res.value, res.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("secret %s: %w", r, ctx.Err())
+	}
+}
+
+func (run *Run) resolve(ctx context.Context, r Ref, res *resolution) {
+	defer close(res.done)
+	var lease string
+	switch {
+	case Builtin(r.Backend):
+		res.value, res.err = run.Builtin.Resolve(ctx, r)
+	case run.Source == nil:
+		res.err = fmt.Errorf("secret %s: %w", r, ErrPlugin)
+	default:
+		res.value, lease, res.err = run.Source(ctx, r)
+		if res.err != nil {
+			res.err = fmt.Errorf("secret %s: %w", r, res.err)
+		}
+	}
+	if res.err == nil && len(res.value) > MaxSize {
+		res.value, res.err = nil, fmt.Errorf("secret %s: larger than %d bytes", r, MaxSize)
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if res.err != nil {
+		delete(run.values, r) // a failure is not kept: a later call tries again
+		return
+	}
+	if run.Protect != nil {
+		run.Protect(string(res.value))
+	}
+	if lease != "" {
+		if run.leases == nil {
+			run.leases = map[string][]string{}
+		}
+		run.leases[r.Backend] = append(run.leases[r.Backend], lease)
+	}
+}
+
+// Settings resolves a secret of a plugin's settings: built-in backends only,
+// so that no secret source depends on another, or on itself.
+func (run *Run) Settings(ctx context.Context, r Ref) ([]byte, error) {
+	if !Builtin(r.Backend) {
+		return nil, fmt.Errorf("secret %s: a plugin's settings take env: and file: secrets only", r)
+	}
+	return run.Resolve(ctx, r)
+}
+
+// Leases are the leases the run's resolutions gave, by backend.
+func (run *Run) Leases() map[string][]string {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	out := make(map[string][]string, len(run.leases))
+	for b, l := range run.leases {
+		out[b] = append([]string(nil), l...)
+	}
+	return out
 }

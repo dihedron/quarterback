@@ -39,9 +39,29 @@ type Plugin struct {
 	// Config receives the plugin's settings, if it has any.
 	Config Configurer
 	// Fleet lists hosts, if the plugin is a fleet source.
-	Fleet      FleetLister
+	Fleet FleetLister
+	// Secrets resolves secret references, if the plugin is a secret source.
+	Secrets    SecretSource
 	Namespaces []Namespace
 }
+
+// SecretSource resolves the references of its backends, such as
+// vault:kv/db#password (.specs/sidera-secret-sources.md). The engine alone
+// calls it. An error must never hold a value; use Errorf with the kinds
+// not_found, permission, unavailable and invalid_argument.
+type SecretSource interface {
+	// Backends are the names it serves: lowercase letters and digits, from
+	// a letter, at most 16, and never env or file.
+	Backends() []string
+	// Resolve returns the value location names, at most MaxSecret bytes,
+	// and a lease to release at the end of the run ("" for none).
+	Resolve(ctx context.Context, backend, location string) (value []byte, lease string, err error)
+	// Release lets go of a run's leases; one released before is no error.
+	Release(ctx context.Context, leases []string) error
+}
+
+// MaxSecret caps a value a secret source returns.
+const MaxSecret = 64 << 10
 
 // Namespace groups operations: load("@op//name", "name").
 type Namespace struct {

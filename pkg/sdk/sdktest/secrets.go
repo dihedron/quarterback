@@ -1,0 +1,104 @@
+package sdktest
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/dihedron/sidera/internal/event"
+	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/redact"
+	"github.com/dihedron/sidera/internal/secret"
+	"github.com/dihedron/sidera/pkg/sdk"
+)
+
+// SecretCase is one reference for SecretSource: its value, or the text an
+// error must hold.
+type SecretCase struct {
+	Ref     string // such as "vault:kv/db#password"
+	Want    string // the value
+	WantErr string // set instead of Want for a reference that fails
+}
+
+// SecretSource checks a secret source (.specs/sidera-secret-sources.md §4)
+// through the engine: each case gives its value or its error; no value of
+// any case shows in an error or an event of the plugin; and the leases the
+// cases gave can be released twice.
+func SecretSource(t testing.TB, p *sdk.Plugin, cases []SecretCase) {
+	t.Helper()
+	ev := &events{}
+	bus := event.NewBus("20261225T000000Z-sdktest", redact.New(), nil, ev)
+	set, err := plugin.Embed(t.Context(), p, plugin.Options{Events: bus, RunID: "20261225T000000Z-sdktest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	var values []string
+	for _, c := range cases {
+		if c.Want != "" {
+			values = append(values, c.Want)
+		}
+	}
+	leaks := func(where, text string) {
+		for _, v := range values {
+			if strings.Contains(text, v) {
+				t.Errorf("%s holds a value: %s", where, text)
+			}
+		}
+	}
+	leases := map[string][]string{}
+	for _, c := range cases {
+		r, err := secret.Parse(c.Ref)
+		if err != nil {
+			t.Errorf("%s: %v", c.Ref, err)
+			continue
+		}
+		v, lease, err := set.ResolveSecret(t.Context(), r)
+		switch {
+		case c.WantErr != "":
+			if err == nil || !strings.Contains(err.Error(), c.WantErr) {
+				t.Errorf("%s: err = %v, want %q", c.Ref, err, c.WantErr)
+			}
+		case err != nil:
+			t.Errorf("%s: %v", c.Ref, err)
+		case !bytes.Equal(v, []byte(c.Want)):
+			t.Errorf("%s: got %d bytes, not the %d of the value", c.Ref, len(v), len(c.Want))
+		}
+		if err != nil {
+			leaks(c.Ref+": the error", err.Error())
+		}
+		if lease != "" {
+			leases[r.Backend] = append(leases[r.Backend], lease)
+		}
+	}
+	set.ReleaseSecrets(leases)
+	set.ReleaseSecrets(leases) // a lease released before is no error
+	text := ev.text()
+	if strings.Contains(text, "not released") {
+		t.Errorf("release: %s", text)
+	}
+	leaks("an event of the plugin", text)
+}
+
+type events struct {
+	mu  sync.Mutex
+	got []event.Event
+}
+
+func (e *events) Write(x event.Event) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.got = append(e.got, x)
+	return nil
+}
+
+func (e *events) Close() error { return nil }
+
+func (e *events) text() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	b, _ := json.Marshal(e.got)
+	return string(b)
+}
