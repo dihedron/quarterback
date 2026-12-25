@@ -1,6 +1,7 @@
 // The plugin protocol of spec §9, version 1. The engine starts a plugin with
 // HashiCorp go-plugin (gRPC mode) and calls Provider and, for plugins that
-// list hosts, FleetSource. Plugins call back Executor and Events, which
+// list hosts, FleetSource, and, for plugins that resolve secrets,
+// SecretSource. Plugins call back Executor and Events, which
 // the engine serves on the go-plugin broker under ConfigureRequest.callback_id.
 //
 // Regenerate with "make proto".
@@ -477,6 +478,160 @@ var FleetSource_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "List",
 			Handler:    _FleetSource_List_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "pkg/plugin/v1/plugin.proto",
+}
+
+const (
+	SecretSource_Resolve_FullMethodName = "/sidera.plugin.v1.SecretSource/Resolve"
+	SecretSource_Release_FullMethodName = "/sidera.plugin.v1.SecretSource/Release"
+)
+
+// SecretSourceClient is the client API for SecretSource service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// SecretSource is implemented by plugins whose manifest lists
+// secret_backends (.specs/sidera-secret-sources.md). The engine alone calls
+// it: an operation plugin receives resolved values, never references.
+type SecretSourceClient interface {
+	// Resolve returns the value a reference names. An error never holds it.
+	Resolve(ctx context.Context, in *ResolveRequest, opts ...grpc.CallOption) (*ResolveResponse, error)
+	// Release lets go of the leases of a run, once, at its end; a lease
+	// released before is accepted.
+	Release(ctx context.Context, in *ReleaseRequest, opts ...grpc.CallOption) (*ReleaseResponse, error)
+}
+
+type secretSourceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSecretSourceClient(cc grpc.ClientConnInterface) SecretSourceClient {
+	return &secretSourceClient{cc}
+}
+
+func (c *secretSourceClient) Resolve(ctx context.Context, in *ResolveRequest, opts ...grpc.CallOption) (*ResolveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveResponse)
+	err := c.cc.Invoke(ctx, SecretSource_Resolve_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *secretSourceClient) Release(ctx context.Context, in *ReleaseRequest, opts ...grpc.CallOption) (*ReleaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseResponse)
+	err := c.cc.Invoke(ctx, SecretSource_Release_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SecretSourceServer is the server API for SecretSource service.
+// All implementations must embed UnimplementedSecretSourceServer
+// for forward compatibility.
+//
+// SecretSource is implemented by plugins whose manifest lists
+// secret_backends (.specs/sidera-secret-sources.md). The engine alone calls
+// it: an operation plugin receives resolved values, never references.
+type SecretSourceServer interface {
+	// Resolve returns the value a reference names. An error never holds it.
+	Resolve(context.Context, *ResolveRequest) (*ResolveResponse, error)
+	// Release lets go of the leases of a run, once, at its end; a lease
+	// released before is accepted.
+	Release(context.Context, *ReleaseRequest) (*ReleaseResponse, error)
+	mustEmbedUnimplementedSecretSourceServer()
+}
+
+// UnimplementedSecretSourceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSecretSourceServer struct{}
+
+func (UnimplementedSecretSourceServer) Resolve(context.Context, *ResolveRequest) (*ResolveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Resolve not implemented")
+}
+func (UnimplementedSecretSourceServer) Release(context.Context, *ReleaseRequest) (*ReleaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Release not implemented")
+}
+func (UnimplementedSecretSourceServer) mustEmbedUnimplementedSecretSourceServer() {}
+func (UnimplementedSecretSourceServer) testEmbeddedByValue()                      {}
+
+// UnsafeSecretSourceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SecretSourceServer will
+// result in compilation errors.
+type UnsafeSecretSourceServer interface {
+	mustEmbedUnimplementedSecretSourceServer()
+}
+
+func RegisterSecretSourceServer(s grpc.ServiceRegistrar, srv SecretSourceServer) {
+	// If the following call panics, it indicates UnimplementedSecretSourceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&SecretSource_ServiceDesc, srv)
+}
+
+func _SecretSource_Resolve_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SecretSourceServer).Resolve(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SecretSource_Resolve_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SecretSourceServer).Resolve(ctx, req.(*ResolveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SecretSource_Release_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SecretSourceServer).Release(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SecretSource_Release_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SecretSourceServer).Release(ctx, req.(*ReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// SecretSource_ServiceDesc is the grpc.ServiceDesc for SecretSource service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var SecretSource_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "sidera.plugin.v1.SecretSource",
+	HandlerType: (*SecretSourceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Resolve",
+			Handler:    _SecretSource_Resolve_Handler,
+		},
+		{
+			MethodName: "Release",
+			Handler:    _SecretSource_Release_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

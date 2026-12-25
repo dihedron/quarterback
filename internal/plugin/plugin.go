@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/dihedron/sidera/internal/config"
+	"github.com/dihedron/sidera/internal/event"
 	"github.com/dihedron/sidera/internal/fleet"
 	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/secret"
@@ -508,4 +510,63 @@ func (p *Plugin) Connect(ctx context.Context, req *pluginv1.ConnectRequest) erro
 func (p *Plugin) Disconnect(ctx context.Context, id string) error {
 	_, err := p.client.Disconnect(ctx, &pluginv1.DisconnectRequest{EndpointId: id})
 	return rpc(err)
+}
+
+// releaseTimeout bounds the release of a run's leases.
+const releaseTimeout = 30 * time.Second
+
+// sourceOf is the plugin that serves a backend of secrets, or nil.
+func (s *Set) sourceOf(backend string) *Plugin {
+	name, ok := s.SecretBackends()[backend]
+	if !ok {
+		return nil
+	}
+	for _, p := range s.plugins {
+		if p.manifest.GetName() == name {
+			return p
+		}
+	}
+	return nil
+}
+
+// ResolveSecret asks the plugin that serves r's backend for its value
+// (.specs/sidera-secret-sources.md §3). It is the Source of a secret.Run.
+func (s *Set) ResolveSecret(ctx context.Context, r secret.Ref) ([]byte, string, error) {
+	p := s.sourceOf(r.Backend)
+	if p == nil {
+		return nil, "", fmt.Errorf("no plugin in %s resolves %q; install one that does, such as sidera-%s-plugin", Lockfile, r.Backend, r.Backend)
+	}
+	res, err := pluginv1.NewSecretSourceClient(p.conn).Resolve(ctx, &pluginv1.ResolveRequest{Backend: r.Backend, Location: r.Location, RunId: s.o.RunID})
+	if err != nil {
+		settle(ctx, err)
+		if ctx.Err() != nil {
+			return nil, "", fmt.Errorf("plugin %s: %w", p.manifest.GetName(), ctx.Err())
+		}
+		var e *sdk.Error
+		if errors.As(sdk.FromStatus(err), &e) && e.Kind != "" {
+			return nil, "", fmt.Errorf("plugin %s: %s: %s", p.manifest.GetName(), e.Kind, e.Message)
+		}
+		return nil, "", fmt.Errorf("plugin %s: %w", p.manifest.GetName(), rpc(err))
+	}
+	return res.GetValue(), res.GetLease(), nil
+}
+
+// ReleaseSecrets lets the plugins go of a run's leases, by backend, with a
+// context of its own: it runs when the run has ended, however it ended. A
+// failure is a warning naming the backend and the count, never a lease.
+func (s *Set) ReleaseSecrets(leases map[string][]string) {
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
+	defer cancel()
+	for _, b := range slices.Sorted(maps.Keys(leases)) {
+		l := leases[b]
+		var err error
+		if p := s.sourceOf(b); p == nil {
+			err = errors.New("no plugin serves it")
+		} else if _, rerr := pluginv1.NewSecretSourceClient(p.conn).Release(ctx, &pluginv1.ReleaseRequest{Leases: l}); rerr != nil {
+			err = sdk.FromStatus(rerr)
+		}
+		if err != nil && s.o.Events != nil {
+			_ = s.o.Events.Emit("", event.Warn, map[string]any{"msg": fmt.Sprintf("secret backend %s: %d leases not released: %v", b, len(l), err), "backend": b})
+		}
+	}
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
+	"slices"
 	"sync"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -111,6 +113,7 @@ func pipe(register func(*grpc.Server)) (*grpc.ClientConn, func(), error) {
 type provider struct {
 	pluginv1.UnimplementedProviderServer
 	pluginv1.UnimplementedFleetSourceServer
+	pluginv1.UnimplementedSecretSourceServer
 	p          *Plugin
 	manifest   *pluginv1.Manifest
 	ops        map[string]*operation
@@ -135,6 +138,11 @@ func newProvider(p *Plugin) (*provider, error) {
 	if p.Config != nil {
 		if pr.manifest.Config, err = p.Config.schema(); err != nil {
 			return nil, fmt.Errorf("config: %w", err)
+		}
+	}
+	if p.Secrets != nil {
+		if pr.manifest.SecretBackends, err = backends(p.Secrets); err != nil {
+			return nil, err
 		}
 	}
 	if p.Fleet != nil {
@@ -170,6 +178,66 @@ func (pr *provider) register(s *grpc.Server) {
 	if pr.p.Fleet != nil {
 		pluginv1.RegisterFleetSourceServer(s, pr)
 	}
+	if pr.p.Secrets != nil {
+		pluginv1.RegisterSecretSourceServer(s, pr)
+	}
+}
+
+// backendName is the name of a backend of secrets.
+var backendName = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+
+// backends checks the names a secret source serves.
+func backends(s SecretSource) ([]string, error) {
+	names := s.Backends()
+	if len(names) == 0 {
+		return nil, errors.New("secrets: a secret source serves at least one backend")
+	}
+	for i, b := range names {
+		switch {
+		case !backendName.MatchString(b):
+			return nil, fmt.Errorf("secrets: invalid backend %q: want %s", b, backendName)
+		case b == "env" || b == "file":
+			return nil, fmt.Errorf("secrets: backend %q is built in", b)
+		case slices.Contains(names[:i], b):
+			return nil, fmt.Errorf("secrets: backend %q named twice", b)
+		}
+	}
+	return slices.Clone(names), nil
+}
+
+// failure is err as a status whose details keep the kind of an Error.
+func failure(err error) error {
+	e := wire(err)
+	s, derr := status.New(codes.Unknown, e.GetMessage()).WithDetails(e)
+	if derr != nil {
+		return status.Error(codes.Unknown, e.GetMessage())
+	}
+	return s.Err()
+}
+
+// Resolve serves SecretSource.Resolve.
+func (pr *provider) Resolve(ctx context.Context, r *pluginv1.ResolveRequest) (_ *pluginv1.ResolveResponse, err error) {
+	defer guard(&err)
+	if !slices.Contains(pr.manifest.GetSecretBackends(), r.GetBackend()) {
+		return nil, failure(Errorf("invalid_argument", "plugin %s does not serve the backend %q", pr.p.Name, r.GetBackend()))
+	}
+	v, lease, err := pr.p.Secrets.Resolve(ctx, r.GetBackend(), r.GetLocation())
+	if err != nil {
+		return nil, failure(err)
+	}
+	if len(v) > MaxSecret {
+		return nil, failure(Errorf("invalid_argument", "the value is larger than %d bytes", MaxSecret))
+	}
+	return &pluginv1.ResolveResponse{Value: v, Lease: lease}, nil
+}
+
+// Release serves SecretSource.Release.
+func (pr *provider) Release(ctx context.Context, r *pluginv1.ReleaseRequest) (_ *pluginv1.ReleaseResponse, err error) {
+	defer guard(&err)
+	if err := pr.p.Secrets.Release(ctx, r.GetLeases()); err != nil {
+		return nil, failure(err)
+	}
+	return &pluginv1.ReleaseResponse{}, nil
 }
 
 // guard turns a panic in plugin code into an error: one broken operation

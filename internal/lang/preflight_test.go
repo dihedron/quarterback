@@ -198,3 +198,26 @@ func TestPreflightPatterns(t *testing.T) {
 		}
 	}
 }
+
+// A literal reference is parsed by preflight, and its backend must be built
+// in or served by a plugin; the finding never quotes the location.
+func TestPreflightSecrets(t *testing.T) {
+	reg := preflightRegistry(t)
+	for body, want := range map[string]string{
+		"def f():\n    return secret(\"env:PW\")\n":          "",
+		"def f():\n    return secret(\"file:a/b\")\n":        "",
+		"def f(r):\n    return secret(r)\n":                  "",
+		"def f(secret):\n    return secret(\"vault:x\")\n":   "",
+		"def f():\n    return secret(\"vault:kv/db#pw\")\n":  `m.star:7:19: secret: no plugin in sidera.lock resolves "vault"`,
+		"def f():\n    return secret(\"env:1X\")\n":          "m.star:7:19: secret: invalid reference: secret reference \"env:1X\": invalid environment variable name",
+		"def f():\n    return secret(\"Vault:hush-hush\")\n": `m.star:7:19: secret: invalid reference: secret reference: invalid backend "Vault"`,
+	} {
+		got := strings.Join(preflightCheck(t, reg, body), "\n")
+		if want == "" && got != "" || want != "" && !strings.HasPrefix(got, want) {
+			t.Errorf("%s:\ngot  %s\nwant %s", body, got, want)
+		}
+		if strings.Contains(got, "kv/db") || strings.Contains(got, "hush") {
+			t.Errorf("%s: the finding quotes the location: %s", body, got)
+		}
+	}
+}

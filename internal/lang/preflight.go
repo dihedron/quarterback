@@ -14,6 +14,7 @@ import (
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 
+	"github.com/dihedron/sidera/internal/secret"
 	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 )
 
@@ -57,6 +58,7 @@ func (c checker) checkModule(rel string, src []byte) []error {
 		}
 	}
 	fs = append(fs, patterns(f)...)
+	fs = append(fs, c.secrets(f)...)
 	a := &futures{tracked: map[*syntax.Ident]*future{}, outer: map[*syntax.Ident]*future{}}
 	a.body(f.Stmts)
 	a.end()
@@ -440,6 +442,36 @@ func patterns(f *syntax.File) []finding {
 		}
 		if _, err := compilePattern(nil, lit.Value.(string)); err != nil {
 			fs = append(fs, finding{dot.Name.NamePos, "re." + dot.Name.Name + ": " + err.Error()})
+		}
+		return true
+	})
+	return fs
+}
+
+// secrets checks the literal references of secret(): they parse, and their
+// backend is built in or served by a plugin (.specs/sidera-secret-sources.md
+// §3.1). A finding names the backend, never the location.
+func (c checker) secrets(f *syntax.File) []finding {
+	if c.reg == nil {
+		return nil
+	}
+	served := c.reg.SecretBackends()
+	var fs []finding
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok || !isBuiltin(call.Fn, "secret") || len(call.Args) != 1 {
+			return true
+		}
+		lit, ok := call.Args[0].(*syntax.Literal)
+		if !ok || lit.Token != syntax.STRING {
+			return true
+		}
+		r, err := secret.Parse(lit.Value.(string))
+		switch {
+		case err != nil:
+			fs = append(fs, finding{lit.TokenPos, "secret: invalid reference: " + err.Error()})
+		case !secret.Builtin(r.Backend) && served[r.Backend] == "":
+			fs = append(fs, finding{lit.TokenPos, fmt.Sprintf("secret: no plugin in sidera.lock resolves %q", r.Backend)})
 		}
 		return true
 	})

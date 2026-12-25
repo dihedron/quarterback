@@ -73,3 +73,28 @@ The engine calls it once per command that loads the fleet, before the course sta
 === Unreachable hosts
 
 A source may know a host that it cannot give an address for yet, such as an instance still starting. Set `Unreachable` to the reason and leave `Address` empty: the host is in the fleet, so a course that selects it sees it, but sidera never connects to it, and each operation on it fails with the kind `unreachable` and that reason while the other hosts run. Leaving the host out instead would make a course quietly skip it.
+
+== Serving secrets
+
+A plugin that can read a secret store, such as Vault's, can serve a backend of secret references: a course then writes `secret("vault:kv/db#password")`, and sidera asks the plugin for the value when an argument typed secret needs it (<<Secrets>> in Part II).
+
+=== The interface
+
+A plugin serves secrets when it sets `Plugin.Secrets` to an `sdk.SecretSource`:
+
+[source,go]
+----
+type SecretSource interface {
+    Backends() []string
+    Resolve(ctx context.Context, backend, location string) (value []byte, lease string, err error)
+    Release(ctx context.Context, leases []string) error
+}
+----
+
+* `Backends` names the backends the plugin serves: lower case letters and digits, starting with a letter, at most 16, and neither `env` nor `file`. The plugin does not start otherwise, nor when another pinned plugin serves one of them.
+* `Resolve` returns the value of `location`, the part of the reference after `backend:`, and a lease when the store gives one, else an empty string. A value is at most `sdk.MaxSecret` bytes (64 KiB). Errors are `sdk.Error` values with a kind: `not_found`, `permission`, `unavailable`, or `invalid_argument` for a location that the plugin cannot read. The text of an error must not hold the value.
+* `Release` lets go of the leases of a run, once at its end, with a context of 30 seconds. It must accept a lease it released before.
+
+sidera calls `Resolve` once per reference and run, and registers the value with its redactor before it uses it. The SDK refuses a backend that `Backends` does not name, with `invalid_argument`, before `Resolve` sees it.
+
+The plugin's own credentials, such as a token, come in its settings (<<Endpoints and settings>>), from `env:` or `file:` secrets only.

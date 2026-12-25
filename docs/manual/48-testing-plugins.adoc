@@ -20,6 +20,20 @@ func TestPackage(t *testing.T) {
 
 `CALL` is any expression: an API operation makes its endpoint in it, as in `+cloud.server(cloud.connect(url = "..."), name = "t1")+`.
 
+=== Secret sources
+
+`sdktest.SecretSource(t, PLUGIN, CASES)` checks a secret source through the engine. Each `sdktest.SecretCase` has a `Ref`, such as `vault:kv/test#password`, and either the value it must give, `Want`, or a text its error must hold, `WantErr`. The check fails when a case gives something else, when an error or an event of the plugin holds one of the values, or when releasing the leases the cases gave, twice, fails.
+
+[source,go]
+----
+func TestSource(t *testing.T) {
+    sdktest.SecretSource(t, plugin(), []sdktest.SecretCase{
+        {Ref: "vault:kv/test#password", Want: "test-value"},
+        {Ref: "vault:kv/test#nope", WantErr: "not_found"},
+    })
+}
+----
+
 === Targets
 
 `sdktest.Target` is what the harness runs scriptlets on, and `sdktest.Shell` is the one it offers: a command that runs its arguments on the target, given in `Argv`.

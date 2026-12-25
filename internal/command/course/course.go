@@ -249,15 +249,10 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
-	// every secret the engine reads is masked before anything uses it
-	resolver := secret.Resolver{Root: root}
-	reveal := func(ctx context.Context, r secret.Ref) ([]byte, error) {
-		v, err := resolver.Resolve(ctx, r)
-		if err == nil {
-			red.Add(string(v))
-		}
-		return v, err
-	}
+	// every secret the engine reads is masked before anything uses it, and
+	// read once per run (.specs/sidera-secret-sources.md §3)
+	secrets := &secret.Run{Builtin: secret.Resolver{Root: root}, Protect: red.Add}
+	reveal := secrets.Resolve
 	hosts, err := remote.New(remote.Options{
 		RunID: runID, User: cfg.SSH.User, Identities: cfg.SSH.Identities, KnownHosts: cfg.SSH.KnownHosts,
 		ConnectTimeout: cfg.SSH.ConnectTimeout, AcceptNew: c.AcceptNew, NoLease: c.NoLease, NoRecord: c.mode == "check",
@@ -267,11 +262,19 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 		return exitcode.Usage, nil, err
 	}
 	defer hosts.Close()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunDir: filepath.Join(c.Dir, runID), RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: reveal})
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunDir: filepath.Join(c.Dir, runID), RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: secrets.Settings})
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
 	defer plugins.Close()
+	secrets.Source = func(ctx context.Context, r secret.Ref) ([]byte, string, error) {
+		start := time.Now()
+		v, lease, err := plugins.ResolveSecret(ctx, r)
+		_ = bus.Emit("", event.Log, map[string]any{"level": "debug", "msg": "secret.resolve", "backend": r.Backend, "ref": r.String(), "ms": time.Since(start).Milliseconds()})
+		return v, lease, err
+	}
+	// before the plugins stop, however the run ends
+	defer func() { plugins.ReleaseSecrets(secrets.Leases()) }()
 	inv, sources, err := c.build(ctx, cfg, plugins)
 	if err != nil {
 		return exitcode.Usage, nil, err

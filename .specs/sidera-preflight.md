@@ -39,6 +39,7 @@ For an operation call, with the operation's descriptor from the plugin's manifes
 | A literal option is valid (`_timeout` parses, `_become` is a user name, `_become` only on operations on hosts) | as `options.split` reports at run time |
 | A literal `src` of `cmd.*`, `file.*` and `local.*` names a file of the project | as now |
 | The commands of the scripts of `cmd.*` and the packages of `pkg.package` are in the base set or the module's `TOOLS` (`sidera-module-tools.md` §4.1) | `script cis/x.sh: line 3: runs curl, which the module does not declare in TOOLS` |
+| A literal reference of `secret()` parses, and its backend is built in or served by a pinned plugin (`sidera-secret-sources.md` §3.1); the finding names the backend, never the location | `secret: no plugin in sidera.lock resolves "vault"` |
 | A literal pattern of `re.*` compiles (`sidera-course-text.md` §2.3) | `re.search: pattern does not compile: error parsing regexp: missing closing ): ...` |
 
 A **literal** is a string, number, `True`, `False` or `None`, or a list, tuple or dict made of literals. Anything else (a name, a call, an f-string's `%`, an attribute) is not checked; the call's other arguments still are.

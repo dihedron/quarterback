@@ -108,15 +108,11 @@ func list(b *inv.Builder, root string, cfg *config.Config, name string) error {
 	return redactErr(red, plugins.List(ctx, b, name))
 }
 
+// secretResolver reads the secrets of plugins' settings: built-in backends
+// only, each masked before it is used.
 func secretResolver(root string, red *redact.Redactor) func(context.Context, secret.Ref) ([]byte, error) {
-	resolver := secret.Resolver{Root: root}
-	return func(ctx context.Context, r secret.Ref) ([]byte, error) {
-		v, err := resolver.Resolve(ctx, r)
-		if err == nil {
-			red.Add(string(v))
-		}
-		return v, err
-	}
+	run := &secret.Run{Builtin: secret.Resolver{Root: root}, Protect: red.Add}
+	return run.Settings
 }
 
 func redactErr(red *redact.Redactor, err error) error {

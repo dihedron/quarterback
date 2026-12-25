@@ -192,7 +192,7 @@ When a value crosses into a concurrent task (the body passed to `parallel` or `s
 
 A `Secret` is resolved by the engine at the moment it is sent to a plugin field typed `secret`, never earlier. The resolved bytes are registered with the redactor, which masks them in every event, log line, diff and error message. Plugins receive secrets in a dedicated gRPC field and must not echo them; scriptlets receive them on stdin or via a file descriptor, never in argv or the environment.
 
-A secret reference names its backend: `env:` and `file:` are built in; `vault:` (Vault and OpenBao, KV and dynamic secrets) and `sops:` (SOPS-encrypted files in the project) are first-party plugins implementing a `SecretSource` gRPC service. Whatever the backend, the engine performs the resolution and registers the value with the redactor; operation plugins only ever receive resolved values in fields typed `secret`.
+A secret reference names its backend: `env:` and `file:` are built in; `vault:` (Vault and OpenBao, KV and dynamic secrets) and `sops:` (SOPS-encrypted files in the project) are first-party plugins implementing a `SecretSource` gRPC service; any pinned plugin may serve a backend it declares in its manifest, one plugin per backend. Whatever the backend, the engine performs the resolution and registers the value with the redactor; operation plugins only ever receive resolved values in fields typed `secret`. Each reference is resolved once per run and kept in memory for the run; the leases of a run are released at its end, and a plugin's settings take `env:` and `file:` secrets only (`sidera-secret-sources.md`).
 
 `template.render` takes secrets among its data. Then its result is a secret too: the text is rendered only when an operation needs the value, with the secrets resolved, and the result is registered with the redactor before it is used. It goes where a secret goes, such as `secret_data` of `file.content`:
 
@@ -526,12 +526,13 @@ Plugins are separate executables launched by the engine with HashiCorp `go-plugi
 | --- | --- | --- |
 | `Provider` | Plugin | `GetManifest`, `Configure`, `Check`, `Apply`, Connect, Disconnect, `Shutdown` |
 | `FleetSource` | Plugin (optional) | `List(config) → hosts, groups`; a host may carry its keys (section 5) |
+| `SecretSource` | Plugin (optional) | `Resolve(backend, location) → value, lease`, `Release(leases)` at the end of a run (`sidera-secret-sources.md` §2) |
 | `Executor` | Engine, exposed to the plugin through the `go-plugin` `GRPCBroker` | `Exec`, `Put`, `Get`, `Features` |
 | `Events` | Engine, via broker | `Emit(progress / log / warning)` |
 
 ### Manifest
 
-`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings. `sidera operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
+`GetManifest` returns, for each operation: namespace and name, kind (`target`, `api`, `local`), input and output schemas (section 4 types, encoded as a `Schema` protobuf message), flags (`idempotent`, `fused_check`, `host_concurrent`, `requires_become`), default timeout, and documentation strings; and the secret backends the plugin serves, if any. `sidera operation show pkg.package` renders it; the LSP integration uses it for completion and type hints.
 
 ### Values on the wire
 
