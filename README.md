@@ -10,7 +10,13 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.7.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.7.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.7.1:
+
+- **The sidera Manual**, attached to the release as a PDF: setup, operation, the language, plugin development, architecture and design, with appendices on the environment, the exit statuses and the words of sidera. Its sources are in `docs/`, and `make docs` builds it.
+- **A `bash` scriptlet on a host without bash** fails with `missing_tool` and runs nothing (spec §10). Before, the plugin got exit code 127, or, as root through `doas`, an error saying that becoming root had failed.
+- **Plugins start in the project's directory**, where the paths of their `project_file` arguments start.
 
 New in 0.7.0:
 
@@ -120,7 +126,7 @@ Known limits:
 - `host_key` can be set in `fleet.star` and at run time, not in YAML or INI fleets.
 - A module from Git that calls `local.write` writes into the project that loads it, as any module does.
 - In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
-- The guides are not written yet (plan M10): the specs in `.specs/` and this README are the documentation.
+- Courses have no regular expressions (B-32), no formatted or coloured output (B-33) and no `yaml.encode` (B-34) yet.
 - Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
