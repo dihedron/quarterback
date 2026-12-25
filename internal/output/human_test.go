@@ -218,3 +218,32 @@ simulation ok in 0.0s
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }
+
+// A course's style paints its message, only when colour is on.
+func TestHumanStyles(t *testing.T) {
+	ev := func(typ event.Type, attrs map[string]any) event.Event {
+		return event.Event{TS: t0, RunID: "r", TaskID: "main", Type: typ, Attrs: attrs}
+	}
+	for _, color := range []bool{true, false} {
+		var b strings.Builder
+		h := newHuman(&b)
+		h.color = color
+		for _, e := range []event.Event{
+			ev(event.Log, map[string]any{"level": "info", "msg": "all good", "style": "ok"}),
+			ev(event.Warn, map[string]any{"msg": "a\nb", "style": "error"}),
+			ev(event.Log, map[string]any{"level": "info", "msg": "\x1b]0;evil\a", "style": "em"}),
+			ev(event.Log, map[string]any{"level": "info", "msg": "plain", "style": "no-such"}),
+		} {
+			if err := h.Write(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "- all good\n! a\n  b\n- \\x1b]0;evil\\a\n- plain\n"
+		if color {
+			want = "\x1b[2m-\x1b[0m \x1b[32mall good\x1b[0m\n\x1b[33m!\x1b[0m \x1b[31ma\n  b\x1b[0m\n\x1b[2m-\x1b[0m \x1b[1m\\x1b]0;evil\\a\x1b[0m\n\x1b[2m-\x1b[0m plain\n"
+		}
+		if got := b.String(); got != want {
+			t.Errorf("color %v: %q, want %q", color, got, want)
+		}
+	}
+}

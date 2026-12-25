@@ -56,6 +56,7 @@ type runtime struct {
 	mode  string
 	token string
 	// under mu
+	patterns     *patternCache          // re's compiled patterns, under mu
 	origins      []string               // of the Unknowns, by ID - 1
 	trappedAt    string                 // the first Unknown a truth test met
 	unknownHosts map[*fleet.Host]string // hosts made from an Unknown
@@ -112,8 +113,16 @@ func (r *runtime) render(ctx context.Context, st *secretTemplate) ([]byte, error
 	if failed != nil {
 		return nil, failed
 	}
-	out, err := execute(st.t, data.(map[string]any))
-	if err != nil {
+	var (
+		out string
+		err error
+	)
+	if st.t == nil {
+		out, err = encodeYAML(data.(map[string]any)["v"], st.yamlIndent)
+		if err != nil {
+			return nil, fmt.Errorf("yaml.encode: %w", err)
+		}
+	} else if out, err = execute(st.t, data.(map[string]any)); err != nil {
 		return nil, fmt.Errorf("template.render: %w", err)
 	}
 	r.hide([]byte(out))

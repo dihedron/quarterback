@@ -56,6 +56,7 @@ func (c checker) checkModule(rel string, src []byte) []error {
 			}
 		}
 	}
+	fs = append(fs, patterns(f)...)
 	a := &futures{tracked: map[*syntax.Ident]*future{}, outer: map[*syntax.Ident]*future{}}
 	a.body(f.Stmts)
 	a.end()
@@ -408,6 +409,41 @@ type futures struct {
 	tracked map[*syntax.Ident]*future // this function's future names
 	outer   map[*syntax.Ident]*future // those of the enclosing functions
 	found   []finding
+}
+
+// patterns compiles the literal patterns of the calls of the predeclared re,
+// so that a bad one is found before a run (.specs/sidera-course-text.md §2.3).
+func patterns(f *syntax.File) []finding {
+	var fs []finding
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok {
+			return true
+		}
+		dot, ok := call.Fn.(*syntax.DotExpr)
+		if !ok || !isBuiltin(dot.X, "re") || dot.Name.Name == "escape" {
+			return true
+		}
+		var arg syntax.Expr
+		for i, a := range call.Args {
+			if kw, ok := a.(*syntax.BinaryExpr); ok && kw.Op == syntax.EQ {
+				if id, ok := kw.X.(*syntax.Ident); ok && id.Name == "pattern" {
+					arg = kw.Y
+				}
+			} else if i == 0 {
+				arg = a
+			}
+		}
+		lit, ok := arg.(*syntax.Literal)
+		if !ok || lit.Token != syntax.STRING {
+			return true
+		}
+		if _, err := compilePattern(nil, lit.Value.(string)); err != nil {
+			fs = append(fs, finding{dot.Name.NamePos, "re." + dot.Name.Name + ": " + err.Error()})
+		}
+		return true
+	})
+	return fs
 }
 
 func isBuiltin(e syntax.Expr, name string) bool {

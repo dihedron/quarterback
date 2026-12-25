@@ -30,8 +30,10 @@ type Secret struct {
 // secretTemplate is a template whose data holds secrets: it is rendered when
 // an operation needs the value (spec §4, Secrets).
 type secretTemplate struct {
-	t    *template.Template
-	data map[string]any // plain data, and *Secret where secrets go
+	t    *template.Template // nil for yaml.encode
+	data map[string]any     // plain data, and *Secret where secrets go
+	// yamlIndent is set for yaml.encode: the value is data["v"]
+	yamlIndent int
 }
 
 var _ starlark.Comparable = (*Secret)(nil)

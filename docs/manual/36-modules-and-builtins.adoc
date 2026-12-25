@@ -99,6 +99,12 @@ pick(conf, ["port", "user"])                               # {"port": 80}
 | `yaml.decode(s)`
 | YAML text into Starlark values, as `sidera.yaml` is read: no anchors, aliases or tags.
 
+| `yaml.encode(v, indent = 2)`
+| A Starlark value as YAML text: keys sorted, no anchors or tags, and every string quoted that a reader could take for something else (`"yes"`, `"08"`, `"1:20"`). The same value always gives the same text, and `yaml.decode` reads it back. With a secret in the value, the result is a secret, as `template.render` gives.
+
+| `format.table(rows, header = None, align = None)`
+| Rows as aligned columns, two spaces apart, as one string; with `header`, a rule of `-` under it. `align` is `"left"` or `"right"` for each column; wide characters count as two columns. Cells are `str()` of the values, `None` an empty one; a secret, a newline or a tab in a cell is an error.
+
 | `template.render(text, **data)`
 | Go's `text/template`, with the data given and nothing else. With a secret among the data, the result is a secret, to give to an argument such as `secret_data`.
 
@@ -124,8 +130,75 @@ def site(h):
                  _become = True)
 ----
 
+[source,python]
+----
+def patroni(h, scope, members):
+    conf = yaml.encode({
+        "scope": scope,
+        "name": h.name,
+        "etcd3": {"hosts": ["%s:2379" % m.address for m in members]},
+        "postgresql": {"authentication": {"superuser": {"username": "postgres", "password": secret("env:PG_PASSWORD")}}},
+    })
+    # a secret is in the value: conf is a secret too
+    file.content(h, path = "/etc/patroni/%s.yml" % scope, secret_data = conf, mode = "0600", _become = True)
+----
+
+[[regular-expressions]]
+=== Regular expressions: `re`
+
+`re` matches text with Go's RE2, whose time grows with the text and never more: no pattern, even one built from what a host printed, makes a course run forever. Each call counts against the step budget, one step for every 64 bytes of text it reads.
+
+[cols="3,5"]
+|===
+| Call | Gives
+
+| `re.match(pattern, text)`
+| The match at the start of `text`, or `None`. A pattern anchors at the end with `$`.
+
+| `re.search(pattern, text)`
+| The first match anywhere in `text`, or `None`.
+
+| `re.find_all(pattern, text, n = -1)`
+| The matches, at most `n` of them (`-1`: all), left to right.
+
+| `re.split(pattern, text, n = -1)`
+| The pieces of `text` between the matches, at most `n`.
+
+| `re.sub(pattern, repl, text, n = -1)`
+| `text` with the matches replaced by `repl`, in which `$1`, `${1}` and `${name}` are the groups and `$$` is `$`.
+
+| `re.escape(text)`
+| `text` with every character that means something in a pattern escaped.
+|===
+
+A match has `text`, `start` and `end` (byte offsets), `groups`, the numbered groups from 1, with `None` for one that took no part, and `named`, a dict of the named groups (`(?P<name>...)`) that did. Flags go in the pattern: `(?i)` ignores case, `(?m)` makes `^` and `$` match at each line, `(?s)` lets `.` match a newline. A pattern is at most 4096 bytes, a text at most 16 MiB; RE2 has no backreferences and no lookaround.
+
+[source,python]
+----
+def listening(h):
+    """The TCP ports h listens on, from ss."""
+    out = cmd.query(h, script = "ss -Hltn").out.stdout
+    return sorted([int(m.groups[0]) for m in re.find_all(r":(\d+)\s", out)])
+----
+
+A secret is refused as a pattern, a text or a replacement: a match on it would give the secret away a little at a time. An Unknown gives an Unknown (<<Unknown values>>). `course preflight` compiles a pattern written as a literal, so a bad one is found before a run.
+
 === Messages and errors
 
 `log.info(msg, **fields)`, `+log.warn(...)+` and `+log.debug(...)+` write a message as an event, with its fields, which every rendering shows; `print()` is `log.info`. Nothing a course writes reaches the terminal except through events.
+
+`style = "ok"`, `"warn"`, `"error"` or `"em"` marks a message: the `human` output shows it in green, yellow, red or bold when it shows colours (not with `NO_COLOR`, nor when the output is not a terminal), and `plain` and `json` carry `style` as a field. A style changes how a message looks, not what it is: `log.info(..., style = "error")` fails nothing. A message of several lines, a table for one, keeps its lines.
+
+[source,python]
+----
+def report(versions):
+    rows = [[name, v] for name, v in sorted(versions.items())]
+    log.info("versions\n" + format.table(rows, header = ["host", "version"]))
+    old = [r[0] for r in rows if r[1] != rows[0][1]]
+    if old:
+        log.warn("%d hosts differ" % len(old), style = "error")
+    else:
+        log.info("all hosts on %s" % rows[0][1], style = "ok")
+----
 
 `fail(msg)` stops the task with an error of kind `fail`. `assert_(cond, msg)` does so when `cond` is false. `+params(...)+` and `param.*` declare the parameters (<<course-values>>).

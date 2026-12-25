@@ -145,10 +145,11 @@ def main(ctx):
 
 ### Builtins (summary)
 
-- **Data:** `struct`, `record` (typed struct with schema), `json.encode/decode`, `yaml.decode` (read-only), `template.render` (text/template with explicit data, no ambient variables).
+- **Data:** `struct`, `record` (typed struct with schema), `json.encode/decode`, `yaml.decode` and `yaml.encode` (keys sorted, no anchors or tags), `template.render` (text/template with explicit data, no ambient variables), `format.table` (aligned columns).
+- **Text:** `re.match/search/find_all/split/sub/escape` on RE2, linear in the text and charged to the step budget by its size (`sidera-course-text.md`).
 - **Control:** `parallel`, `serial`, `spawn`, `join`, `attempt`, `retry`, `wait_for` (section 7).
 - **Errors:** `fail(msg)` (aborts the current task), `assert_(cond, msg)`. Every error names the file and line it comes from (`lib/web.star:12: ...`).
-- **Logging:** `log.info/warn/debug(msg, **fields)` — emitted as events, never to stdout directly; `print()` is `log.info`.
+- **Logging:** `log.info/warn/debug(msg, style = ..., **fields)` — emitted as events, never to stdout directly; `style` (`ok`, `warn`, `error`, `em`) is a name the renderer maps to colours; `print()` is `log.info`.
 - **Secrets:** `secret("vault:kv/db#password")` returns an opaque `Secret` (section 4).
 
 ## 4. Types and values
