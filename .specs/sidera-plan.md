@@ -92,7 +92,7 @@ Acceptance: a check run of the worked example of spec §13 reports every downstr
 
 ## M10 — Lab, documents and release 0.1.0
 
-- Lab on LXD: done for six Linux distributions (`sidera-lab.md`); to do: FreeBSD, and driving it by a course (B-17); soak run built (`test/lab/soak`, `sidera-soak.md`), its first full night to run.
+- Lab on LXD: done for six Linux distributions (`sidera-lab.md`); driven by courses through the LXD plugin (`test/lab/*.star`); to do: FreeBSD; soak run built (`test/lab/soak`, `sidera-soak.md`), its first full night to run.
 - Setup Guide, Operator's Guide, Architecture and Design Guide, Plugin Developer's Guide, Language Reference (rule 12).
 - README Status section and release 0.1.0 (rule 18).
 
