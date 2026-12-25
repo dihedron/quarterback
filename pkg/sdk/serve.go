@@ -362,6 +362,9 @@ func (pr *provider) Shutdown(ctx context.Context, _ *pluginv1.ShutdownRequest) (
 		_, err := pr.Disconnect(ctx, &pluginv1.DisconnectRequest{EndpointId: id})
 		errs = append(errs, err)
 	}
+	if c, ok := pr.p.Secrets.(interface{ Close(context.Context) error }); ok {
+		errs = append(errs, c.Close(ctx))
+	}
 	return &pluginv1.ShutdownResponse{}, errors.Join(errs...)
 }
 

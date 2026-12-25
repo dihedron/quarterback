@@ -95,6 +95,8 @@ type SecretSource interface {
 * `Resolve` returns the value of `location`, the part of the reference after `backend:`, and a lease when the store gives one, else an empty string. A value is at most `sdk.MaxSecret` bytes (64 KiB). Errors are `sdk.Error` values with a kind: `not_found`, `permission`, `unavailable`, or `invalid_argument` for a location that the plugin cannot read. The text of an error must not hold the value.
 * `Release` lets go of the leases of a run, once at its end, with a context of 30 seconds. It must accept a lease it released before.
 
+A source that also has a method `Close(ctx context.Context) error` has it called when the plugin shuts down, after the run: the place to revoke a token that the plugin got by logging in.
+
 sidera calls `Resolve` once per reference and run, and registers the value with its redactor before it uses it. The SDK refuses a backend that `Backends` does not name, with `invalid_argument`, before `Resolve` sees it.
 
 The plugin's own credentials, such as a token, come in its settings (<<Endpoints and settings>>), from `env:` or `file:` secrets only.

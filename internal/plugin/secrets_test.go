@@ -19,6 +19,14 @@ import (
 type toySource struct {
 	mu       sync.Mutex
 	released []string
+	closed   bool
+}
+
+func (s *toySource) Close(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	return nil
 }
 
 func (*toySource) Backends() []string { return []string{"toy"} }
@@ -76,6 +84,10 @@ func TestSecretSource(t *testing.T) {
 	set.ReleaseSecrets(map[string][]string{"toy": {"l-a", "l-b"}, "gone": {"l-c"}})
 	if strings.Join(src.released, ",") != "l-a,l-b" {
 		t.Fatalf("released %v", src.released)
+	}
+	set.Close()
+	if !src.closed {
+		t.Error("Close was not called at shutdown")
 	}
 	if w := out.text(); !strings.Contains(w, `secret backend gone: 1 leases not released: no plugin serves it`) {
 		t.Fatalf("events %s", w)
