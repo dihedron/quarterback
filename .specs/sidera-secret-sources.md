@@ -107,16 +107,17 @@ The engine's events name the reference and the backend, never the value:
 
 ## 4. The SDK and the conformance harness
 
-- **The SDK.** `pkg/sdk` gains an interface, and `sdk.Serve` takes it through an option, `sdk.WithSecrets(backends []string, src SecretSource)`:
+- **The SDK.** `sdk.Plugin` gains a field, `Secrets SecretSource`, next to `Fleet`:
 
   ```go
   type SecretSource interface {
+      Backends() []string
       Resolve(ctx context.Context, backend, location string) (value []byte, lease string, err error)
       Release(ctx context.Context, leases []string) error
   }
   ```
 
-  The SDK fills the manifest's `secret_backends`, checks the names, and maps `sdk.Error` kinds to the protocol's errors.
+  The SDK fills the manifest's `secret_backends` from `Backends()`, checks the names, registers the service, and maps `sdk.Error` kinds to the protocol's errors.
 - **The harness.** `pkg/sdk/sdktest` gains `SecretSource(t, plugin, cases)`. It checks that:
   - each case resolves to its expected value;
   - a value never appears in an error, a log or an event of the plugin;
