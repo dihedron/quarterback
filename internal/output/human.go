@@ -341,12 +341,16 @@ func (h *human) message(style, mark, level string, e event.Event) string {
 	var rest []string
 	for _, k := range slices.Sorted(maps.Keys(e.Attrs)) {
 		v := e.Attrs[k]
-		if slices.Contains([]string{"msg", "level", "site", "module", "plugin", "op"}, k) || k == "host" && v == "-" {
+		if slices.Contains([]string{"msg", "level", "site", "module", "plugin", "op", "style"}, k) || k == "host" && v == "-" {
 			continue
 		}
 		rest = append(rest, word(k)+"="+render(v))
 	}
-	out := h.paint(style, safe(mark)) + " " + strings.ReplaceAll(safe(msg), "\n", "\n  ")
+	text := strings.ReplaceAll(safe(msg), "\n", "\n  ")
+	if s, ok := styles[fmt.Sprint(e.Attrs["style"])]; ok {
+		text = h.paint(s, text)
+	}
+	out := h.paint(style, safe(mark)) + " " + text
 	if len(rest) > 0 {
 		out += "  " + h.paint(dim, strings.Join(rest, " "))
 	}
@@ -418,6 +422,9 @@ func number(v any) (int64, bool) {
 	n, err := strconv.ParseFloat(fmt.Sprint(v), 64)
 	return int64(n), err == nil
 }
+
+// styles maps the styles a course names on a message to colours.
+var styles = map[string]string{"ok": green, "warn": yellow, "error": red, "em": bold}
 
 // The styles, as terminal sequences.
 const (

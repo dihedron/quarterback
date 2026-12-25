@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -45,7 +46,9 @@ func programBuiltins() starlark.StringDict {
 		"struct":   starlark.NewBuiltin("struct", starlarkstruct.Make),
 		"record":   starlark.NewBuiltin("record", builtinRecord),
 		"json":     json.Module,
-		"yaml":     &starlarkstruct.Module{Name: "yaml", Members: starlark.StringDict{"decode": starlark.NewBuiltin("yaml.decode", yamlDecode)}},
+		"yaml":     &starlarkstruct.Module{Name: "yaml", Members: starlark.StringDict{"decode": starlark.NewBuiltin("yaml.decode", yamlDecode), "encode": starlark.NewBuiltin("yaml.encode", yamlEncode)}},
+		"re":       reModule(),
+		"format":   formatModule(),
 		"template": &starlarkstruct.Module{Name: "template", Members: starlark.StringDict{"render": starlark.NewBuiltin("template.render", templateRender)}},
 		"fail":     starlark.NewBuiltin("fail", builtinFail),
 		"is_known": starlark.NewBuiltin("is_known", builtinIsKnown),
@@ -90,6 +93,9 @@ func builtinAssert(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 	return starlark.None, nil
 }
 
+// logStyles are the styles a message may name (.specs/sidera-course-text.md §4.2).
+var logStyles = []string{"ok", "warn", "error", "em"}
+
 func logModule() *starlarkstruct.Module {
 	members := starlark.StringDict{}
 	for _, level := range []string{"debug", "info", "warn"} {
@@ -101,6 +107,17 @@ func logModule() *starlarkstruct.Module {
 			attrs := map[string]any{"level": level, "msg": msg, "site": site(thr, 1)}
 			for _, kv := range kwargs {
 				k := string(kv[0].(starlark.String))
+				if k == "style" {
+					s, ok := kv[1].(starlark.String)
+					if !ok {
+						return nil, fmt.Errorf("%s: style: got %s, want string", b.Name(), kv[1].Type())
+					}
+					if !slices.Contains(logStyles, string(s)) {
+						return nil, fmt.Errorf("%s: style %s is not one of %s", b.Name(), s, strings.Join(logStyles, ", "))
+					}
+					attrs[k] = string(s)
+					continue
+				}
 				if k == "level" || k == "msg" || k == "site" {
 					return nil, fmt.Errorf("%s: field %q is reserved", b.Name(), k)
 				}

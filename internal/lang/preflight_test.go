@@ -180,3 +180,21 @@ func TestLiteralValue(t *testing.T) {
 		}
 	}
 }
+
+// A literal pattern of re is compiled by preflight; a computed one is not.
+func TestPreflightPatterns(t *testing.T) {
+	reg := preflightRegistry(t)
+	for body, want := range map[string]string{
+		"def f(s):\n    return re.search(\"a+\", s)\n":                           "",
+		"def f(p, s):\n    return re.search(p + \"(\", s)\n":                     "",
+		"def f(re, s):\n    return re.search(\"(\", s)\n":                        "",
+		"def f(s):\n    return re.search(\"(\", s)\n":                            "m.star:7:15: re.search: pattern does not compile: error parsing regexp: missing closing ): `(`",
+		"def f(s):\n    return re.sub(pattern = \"[\", repl = \"\", text = s)\n": "m.star:7:15: re.sub: pattern does not compile",
+		"def f(s):\n    return re.match(\"x\" * 2, s)\n":                         "",
+	} {
+		got := strings.Join(preflightCheck(t, reg, body), "\n")
+		if want == "" && got != "" || want != "" && !strings.HasPrefix(got, want) {
+			t.Errorf("%s:\ngot  %s\nwant %s", body, got, want)
+		}
+	}
+}

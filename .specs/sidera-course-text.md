@@ -1,6 +1,6 @@
 # Text in courses: regular expressions, YAML out, tables and styled messages
 
-- **Status:** Approved (2026-12-25)
+- **Status:** Implemented in 0.9.0 (approved 2026-12-25)
 - **Backlog:** B-32 (`re`), B-33 (`format.table`, log styles), B-34 (`yaml.encode`)
 - **Spec sections:** core engine §3 (builtins, termination, determinism), §4 (secrets), §11 (output); `sidera-simulate.md` §3 (Unknown); `sidera-preflight.md`
 
@@ -41,14 +41,14 @@ A predeclared module `re`, on Go's `regexp` (RE2 syntax). RE2 runs in time linea
 
 ### 2.2 Limits
 
-- A pattern is at most 4096 bytes, and its compiled program at most RE2's default size. A bigger one fails at compile time with `invalid_argument`.
+- A pattern is at most 4096 bytes, and its compiled program at most RE2's default size. A bigger one is an error.
 - `text` is at most 16 MiB, as a scriptlet's output is.
 - **Step budget.** Each call counts against the thread's step budget (§3): one step for every 64 bytes of `text` that it scans, at least one. `re.find_all` and `re.sub` scan the whole text, and so do `re.search` and `re.split` in the worst case. A loop that searches a big output many times runs out of steps; it never runs forever.
 - **Cache.** A pattern is compiled once per run, then cached under its text. The cache holds at most 1024 patterns; beyond that, the oldest one is dropped. It changes no result, only time.
 
 ### 2.3 Errors, secrets, Unknown
 
-- A pattern that does not compile fails with `invalid_argument`. The error names the call site, the pattern (quoted, cut to 80 bytes), and RE2's message.
+- A pattern that does not compile is an error, as other builtins' errors are (it fails the task, and `attempt` catches it). The error names the call site and gives RE2's message, which quotes the part of the pattern at fault.
 - A **literal** pattern, the first argument being a string literal at the call site, is compiled by `course preflight` too. A bad one is a finding (`sidera-preflight.md`).
 - **Secrets.** A `Secret` as pattern, text or `repl` is refused: `re.search: a secret cannot be matched`. A match on a secret would be an oracle that reveals it bit by bit through `if`.
 - **Unknown.** A pattern, text or `repl` that is an Unknown, or a string that carries an Unknown's marker (`sidera-simulate.md` §3.2), gives an Unknown with the same origin. A `None` test on it, as in `if re.search(...)`, traps as any Unknown's truth does, and the run reports it.
@@ -60,7 +60,7 @@ A predeclared module `re`, on Go's `regexp` (RE2 syntax). RE2 runs in time linea
 - **Values:**
   - `None`, booleans, integers, floats, strings, lists, tuples and dicts are accepted;
   - structs and records are encoded as mappings of their fields, as `json.encode` does;
-  - dict keys must be strings: any other key fails with `invalid_argument`;
+  - dict keys must be strings: any other key is an error;
   - NaN and the infinities are refused, as `yaml.decode` refuses them;
   - any other type (a host, a function, an Outcome) fails and names the type.
 - **The same data gives the same text:**
@@ -93,7 +93,7 @@ It returns a string: the rows as aligned columns, two spaces apart, with no trai
   - a string is a cell as it is;
   - `None` is an empty cell;
   - any other value is formatted as `str()` formats it;
-  - a newline or a tab inside a cell fails with `invalid_argument`. A table is one line per row, and a tab would break the alignment.
+  - a newline or a tab inside a cell is an error. A table is one line per row, and a tab would break the alignment.
 - **Width** is display width: a wide East Asian character counts as two columns (`golang.org/x/text/width`), and a combining mark as none.
 - `align` is a list of `"left"` and `"right"`, one per column. The default is `"left"` for every column.
 - At most 10,000 rows and 64 columns, and a result of at most 4 MiB.
@@ -110,7 +110,7 @@ log.info("all hosts pass", style = "ok")
 log.warn("%d findings" % n, style = "error")
 ```
 
-- `style` is `"ok"`, `"warn"`, `"error"` or `"em"`. Any other value fails with `invalid_argument`. A course names a style, never a colour or an escape sequence.
+- `style` is `"ok"`, `"warn"`, `"error"` or `"em"`. Any other value is an error. A course names a style, never a colour or an escape sequence.
 - `style` becomes a reserved field name, as `level`, `msg` and `site` are.
 - A style changes how the message looks, not what it is: `style = "error"` on `log.info` neither fails the run nor counts as a warning.
 - **Rendering:**
