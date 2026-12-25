@@ -170,7 +170,7 @@ Known limits:
 - A module from Git that calls `local.write` writes into the project that loads it, as any module does.
 - In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
 - `re` has no backreferences or lookaround (RE2), and `re.sub` takes no function. A style applies to a whole message.
-- `vault:` references need [sidera-vault-plugin](https://github.com/dihedron/sidera-vault-plugin) (0.1.0); no `sops:` plugin is released yet (B-7, part 3). Fleet plugins cannot set jump hosts or passwords (B-9).
+- `vault:` and `sops:` references need their plugins, [sidera-vault-plugin](https://github.com/dihedron/sidera-vault-plugin) and [sidera-sops-plugin](https://github.com/dihedron/sidera-sops-plugin) (both 0.1.0). Fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
 - Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).

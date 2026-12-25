@@ -1,6 +1,6 @@
 # Secret sources: plugins that resolve secrets (`vault:`, `sops:`)
 
-- **Status:** Implemented in 0.10.0 (part 1: §2 to §4); part 2 (§5) in sidera-vault-plugin 0.1.0; part 3 (§6) to come
+- **Status:** Implemented in 0.10.0 (part 1: §2 to §4); part 2 (§5) in sidera-vault-plugin 0.1.0; part 3 (§6) in sidera-sops-plugin 0.1.0
 - **Backlog:** B-7
 - **Spec sections:** core engine §4 (Secrets), §9 (plugin protocol); `sidera-preflight.md`
 
