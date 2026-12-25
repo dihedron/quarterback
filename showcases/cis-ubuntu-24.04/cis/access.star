@@ -7,6 +7,11 @@ load("@op//service", "service")
 load("@op//user", "user")
 load("//cis/common.star", "conf", "put", "settings")
 
+TOOLS = tools(
+    required = ["chage", "grep", "sshd", "systemctl", "systemd-run", "tar", "visudo"],
+    provides = provides(packages = ["libpam-runtime", "libpam-modules", "libpam-pwquality"], tools = ["pam-auth-update"]),
+)
+
 SSHD = {
     "Banner": "/etc/issue.net",
     "Ciphers": "aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr",

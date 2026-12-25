@@ -8,6 +8,8 @@ check() {
 
 apply() {
 	homes | while read -r d; do
-		find "$d" -maxdepth 1 -type f -name '.*' -exec chmod u-x,g-wx,o-rwx {} +
+		find "$d" -maxdepth 1 -type f -name '.*' | while IFS= read -r f; do
+			chmod u-x,g-wx,o-rwx "$f"
+		done
 	done
 }

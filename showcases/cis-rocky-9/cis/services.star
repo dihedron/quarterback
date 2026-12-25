@@ -5,6 +5,10 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//cis/common.star", "conf", "directory", "put")
 
+TOOLS = tools(
+    provides = provides(packages = ["chrony", "postfix"]),
+)
+
 # 2.1, servers few hosts need; a host that does names them in keep
 SERVERS = [
     "autofs", "avahi", "bind", "bluez", "cups", "cyrus-imapd", "dhcp-server", "dnsmasq", "dovecot", "gdm",

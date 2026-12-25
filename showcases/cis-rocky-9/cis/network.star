@@ -7,6 +7,11 @@ load("@op//service", "service")
 load("//cis/common.star", "conf", "masked", "put", "settings")
 load("//cis/setup.star", "block_modules")
 
+TOOLS = tools(
+    required = ["grep", "sysctl"],
+    provides = provides(packages = ["nftables", "firewalld"], tools = ["firewall-offline-cmd"]),
+)
+
 SYSCTL = {
     # 1.5
     "kernel.randomize_va_space": 2,

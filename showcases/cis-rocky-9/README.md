@@ -66,3 +66,5 @@ It leaves the same things to people as the Ubuntu course, and lists services tha
 Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new. Long scripts in Starlark strings were easy to escape wrongly; they are files now.
 
 Missing, as on Ubuntu: `service.service` cannot mask a unit (B-21).
+
+Each module declares in its `TOOLS` what it runs on the hosts beyond `sh` and the base utilities, and the packages it installs; `sidera module show cis/storage.star` prints them, and `sidera course preflight` checks them against the scripts. Making them readable changed three scripts: `find -exec` became loops, the scan reads its program from a here-document instead of `sh -c`.

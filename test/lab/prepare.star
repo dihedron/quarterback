@@ -6,11 +6,17 @@ load("@op//pkg", "pkg")
 load("@op//system", "system")
 
 # bsdtar or none on some images
-TOOLS = ["tar", "curl", "unzip"]
+PACKAGES = ["tar", "curl", "unzip"]
+
+# getenforce and setenforce: on the hosts of the group selinux only
+TOOLS = tools(
+    optional = ["getenforce", "setenforce"],
+    provides = provides(packages = ["tar", "curl", "unzip", "selinux-policy-targeted"], tools = ["tar", "curl", "unzip"]),
+)
 
 def main(ctx):
-    def tools(h):
-        for name in TOOLS:
+    def packages(h):
+        for name in PACKAGES:
             pkg.package(h, name = name, _become = True)
 
     def unit(h):
@@ -37,7 +43,7 @@ def main(ctx):
         mode("enforcing")
         cmd.ensure(h, check = '[ "$(getenforce)" = Enforcing ]', script = "setenforce 1", _become = True)
 
-    parallel(ctx.fleet.all(), tools)
+    parallel(ctx.fleet.all(), packages)
     parallel(ctx.fleet.group("selinux"), selinux)
     parallel(ctx.fleet.group("systemd"), unit)
     parallel(ctx.fleet.group("openrc"), script)

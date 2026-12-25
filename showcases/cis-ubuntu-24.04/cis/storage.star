@@ -5,6 +5,11 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//system", "system")
 
+TOOLS = tools(
+    required = ["blkid", "journalctl", "lsblk", "mkfs.ext4", "mktemp", "mount", "sync", "systemctl", "tar", "tr", "umount", "wipefs"],
+    provides = provides(packages = ["lvm2"], tools = ["lvcreate", "pvcreate", "vgcreate", "vgs"]),
+)
+
 # mount point: volume, share of the disk in percent, options
 VOLUMES = {
     "/home": ("home", 10, "nodev,nosuid"),

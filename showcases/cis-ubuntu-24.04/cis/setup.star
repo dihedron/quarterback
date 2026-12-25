@@ -6,6 +6,11 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//cis/common.star", "conf", "directory", "put", "settings")
 
+TOOLS = tools(
+    required = ["bash", "findmnt", "grep", "ln", "modprobe", "mount", "tr", "update-grub"],
+    provides = provides(packages = ["apparmor", "apparmor-utils"], tools = ["aa-enforce", "aa-status", "apparmor_parser"]),
+)
+
 # 1.1.1
 MODULES = ["cramfs", "freevxfs", "hfs", "hfsplus", "jffs2", "usb-storage"]
 MODULES_L2 = ["udf", "firewire-core"]

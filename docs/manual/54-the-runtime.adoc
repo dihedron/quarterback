@@ -1,6 +1,6 @@
 == The runtime
 
-`internal/lang` is the language: it loads modules, gives them the engine's types and builtins, and turns each operation call into a call to the scheduler. It is built on `go.starlark.net`, unchanged.
+`internal/lang` is the language: it loads modules, gives them the engine's types and builtins, and turns each operation call into a call to the scheduler. It is built on `go.starlark.net`, unchanged. What a module's scripts run (<<What a module needs: `TOOLS`>>) is read with the `syntax` package of `mvdan.cc/sh` (BSD-3-Clause), in `shcheck.go`; `tools.go` holds the declarations and their checks, at preflight, at run time and on the hosts.
 
 === The dialect
 

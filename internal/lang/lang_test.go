@@ -192,7 +192,7 @@ func TestNothingAmbient(t *testing.T) {
 			}
 		}
 	})
-	want := []string{"assert_", "attempt", "fail", "host", "hostset", "is_known", "join", "json", "log", "parallel", "param", "params", "record", "retry", "secret", "serial", "spawn", "struct", "template", "wait_for", "yaml"}
+	want := []string{"assert_", "attempt", "fail", "host", "hostset", "is_known", "join", "json", "log", "parallel", "param", "params", "provides", "record", "retry", "secret", "serial", "spawn", "struct", "template", "tools", "wait_for", "yaml"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("builtins %v: review every addition against spec §3 (determinism)", got)
 	}

@@ -120,6 +120,8 @@ Modules use Starlark's native `load()`. Three path forms exist:
 
 Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2.0", "deploy_web")`. The ref after `@` is resolved once, by `sidera module lock`, and the lockfile pins the module to the commit hash it resolved to; a run never fetches anything the lockfile does not pin. `sidera module vendor` copies the pinned modules into the project for offline or air-gapped runs.
 
+A module declares, with `TOOLS = tools(required = [...], optional = [...], provides = provides(packages = [...], tools = [...]))`, what it runs on hosts beyond `sh`, its builtins and the required utilities of section 10, and the packages it installs; `course preflight` reads its scripts to check it, the run checks what is computed, and hosts are probed for `required` only (`sidera-module-tools.md`).
+
 Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (a fleet can loop over a range of hosts); `while` is not, anywhere. Without a `sidera.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters
@@ -354,7 +356,7 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 | `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
 | `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
 | `service` | `service`, `restart`, `reload` | systemd, OpenRC, SysV init or runit |
-| `facts` | `gather` (`os`, `hardware`, `net`, `mounts`, `packages`, `services`), `getent` | none |
+| `facts` | `gather` (`os`, `hardware`, `net`, `mounts`, `packages`, `services`), `getent`, `tools` (which of the tools a module declares a host has) | none |
 | `conn` | `ping` | none |
 | `system` | `hostname`, `reboot` | none |
 | `http` | `get` (changes nothing), `request` | none: they run on the controller |
@@ -614,7 +616,7 @@ The SDK derives schemas from struct tags, embeds scriptlets with `embed.FS`, and
 
 ## 10. Remote execution
 
-The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptlets) fed on standard input. Nothing is installed on the target and nothing is left behind by default. Richer tools are used when a feature test finds them; otherwise a shim emulates them or the operation fails with a precise `missing_tool` error.
+The engine reaches targets over SSH and runs short POSIX `sh` programs (scriptlets) fed on standard input. Nothing is installed on the target and nothing is left behind by default. A module's own scripts may use `sh`, its builtins and the required utilities below, and what the module declares in `TOOLS` (section 3). Richer tools are used when a feature test finds them; otherwise a shim emulates them or the operation fails with a precise `missing_tool` error.
 
 ### Target requirements
 

@@ -392,9 +392,73 @@ type getentOut struct {
 
 var subsets = []string{"os", "hardware", "net", "mounts", "packages", "services"}
 
+type toolsIn struct {
+	Names []string `sidera:"names,required" doc:"the tools to look for: 1 to 64 names of commands, each declared by the module in TOOLS"`
+}
+
+// ToolsResult is what facts.tools returns.
+type ToolsResult struct {
+	Paths   map[string]string `sidera:"paths" doc:"each tool found, to what command -v prints for it: a path, or the name of a builtin"`
+	Missing []string          `sidera:"missing" doc:"the tools not found, sorted"`
+}
+
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$`)
+
+// CheckToolNames refuses what facts.tools does not look for: no names, more
+// than 64, a name twice, or one that is not the name of a command.
+func CheckToolNames(names []string) error {
+	if len(names) == 0 || len(names) > 64 {
+		return invalid("names: want 1 to 64 tools, got %d", len(names))
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		if !toolName.MatchString(n) {
+			return invalid("names: %q is not the name of a command", n)
+		}
+		if seen[n] {
+			return invalid("names: %s is given twice", n)
+		}
+		seen[n] = true
+	}
+	return nil
+}
+
+// ToolsOut builds the output of facts.tools from what the feature test
+// found; a path that is not one line of at most 4096 bytes, or a tool not
+// asked for, is the host's lie (.specs/sidera-module-tools.md, T-TOOLS-05).
+func ToolsOut(names []string, found map[string]string) (ToolsResult, error) {
+	out := ToolsResult{Paths: map[string]string{}, Missing: []string{}}
+	for n, p := range found {
+		if !slices.Contains(names, n) {
+			return ToolsResult{}, sdk.Errorf("protocol", "the host answered for %q, which was not asked for", n)
+		}
+		if p == "" || len(p) > 4096 || strings.ContainsAny(p, "\n\r") {
+			return ToolsResult{}, sdk.Errorf("protocol", "the host answered for %s with a path that is not one line of at most 4096 bytes", n)
+		}
+		out.Paths[n] = p
+	}
+	for _, n := range names {
+		if _, ok := found[n]; !ok {
+			out.Missing = append(out.Missing, n)
+		}
+	}
+	slices.Sort(out.Missing)
+	return out, nil
+}
+
 func factsOps() []sdk.Operation {
 	return []sdk.Operation{
 		query("gather", "Collect facts about the host", gather),
+		query("tools", "Look for tools on the host, as the feature tests of the engine do", func(ctx sdk.Ctx, h sdk.Host, in toolsIn) (ToolsResult, error) {
+			if err := CheckToolNames(in.Names); err != nil {
+				return ToolsResult{}, err
+			}
+			found, err := h.Features(ctx, in.Names...)
+			if err != nil {
+				return ToolsResult{}, err
+			}
+			return ToolsOut(in.Names, found)
+		}),
 		query("getent", "Look an entry up in a system database", func(ctx sdk.Ctx, h sdk.Host, in getentIn) (getentOut, error) {
 			if in.Key == "" || strings.HasPrefix(in.Key, "-") {
 				return getentOut{}, invalid("key %q", in.Key)

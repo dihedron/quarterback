@@ -340,6 +340,36 @@ whether there is an entry
 the fields of the entry, as getent prints them
 |===
 
+=== facts.tools
+
+Look for tools on the host, as the feature tests of the engine do.
+
+_target, idempotent._
+
+.Arguments
+[cols="1,3"]
+|===
+| Name | Type and meaning
+
+| `names`
+| `list[string]` +
+the tools to look for: 1 to 64 names of commands, each declared by the module in TOOLS
+|===
+
+.Output
+[cols="1,3"]
+|===
+| Name | Type and meaning
+
+| `paths`
+| `map[string, string]` +
+each tool found, to what command -v prints for it: a path, or the name of a builtin
+
+| `missing`
+| `list[string]` +
+the tools not found, sorted
+|===
+
 === file.absent
 
 Remove a path.

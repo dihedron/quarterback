@@ -5,6 +5,10 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//cis/common.star", "conf", "directory", "put")
 
+TOOLS = tools(
+    provides = provides(packages = ["postfix", "systemd-timesyncd"]),
+)
+
 # 2.1, servers few hosts need; a host that does names them in keep
 SERVERS = [
     "apache2", "autofs", "avahi-daemon", "bind9", "cups", "dnsmasq", "dovecot-imapd", "dovecot-pop3d",

@@ -311,6 +311,7 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 		MaxSteps: c.MaxSteps,
 		Resolve:  reveal,
 		Reach:    hosts.Wait,
+		Features: hosts.Features,
 		Protect:  red.Add,
 		Sched:    sched.Options{Forks: cfg.Forks, OpTimeout: cfg.OpTimeout},
 	})

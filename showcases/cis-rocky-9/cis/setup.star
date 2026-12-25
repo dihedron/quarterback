@@ -6,6 +6,11 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//cis/common.star", "conf", "directory", "put", "settings")
 
+TOOLS = tools(
+    required = ["findmnt", "getenforce", "grep", "grubby", "mktemp", "modprobe", "mount", "setenforce", "systemctl", "tr", "update-crypto-policies"],
+    provides = provides(packages = ["libselinux", "selinux-policy-targeted"]),
+)
+
 # 1.1.1
 MODULES = ["cramfs", "freevxfs", "hfs", "hfsplus", "jffs2", "usb-storage"]
 MODULES_L2 = ["squashfs", "udf", "firewire-core"]

@@ -11,6 +11,8 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
 
+TOOLS = tools(required = ["sha256sum"], provides = provides(packages = ["tree"]))
+
 FILES = 5
 
 def main(ctx):

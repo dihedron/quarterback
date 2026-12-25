@@ -4,6 +4,8 @@ that must run out of steps."""
 
 load("@op//cmd", "cmd")
 
+TOOLS = tools(required = ["head", "tr"])
+
 def main(ctx):
     h = [h for h in ctx.fleet.select("host:soak-a-0")][0]
     big = cmd.query(h, script = "head -c 200000 /dev/zero | tr '\\0' x").out.stdout

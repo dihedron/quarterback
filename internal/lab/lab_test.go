@@ -220,7 +220,19 @@ func TestCourse(t *testing.T) {
 	for name, src := range map[string]string{
 		"sidera.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
 		"fleet.star":  inv.String(),
+		// .specs/sidera-module-tools.md: what each family has, and a missing tool
+		"tools.star": `load("@op//facts", "facts")
+TOOLS = tools(required = ["uname"], optional = ["no-such-tool"])
+def main(ctx):
+    return sorted(parallel(ctx.fleet.all(), lambda h: (h.name, facts.tools(h, names = ["sh", "uname", "no-such-tool"]).out.missing)).values())
+`,
+		"missing.star": `load("@op//facts", "facts")
+TOOLS = tools(required = ["no-such-tool"])
+def main(ctx):
+    return parallel(ctx.fleet.all(), lambda h: facts.tools(h, names = ["no-such-tool"]).out.missing).values()
+`,
 		"site.star": `load("@op//cmd", "cmd")
+TOOLS = tools(required = ["uname"])
 def main(ctx):
     hosts = ctx.fleet.all()
     for h in hosts:
@@ -246,6 +258,21 @@ def main(ctx):
 	}
 	if out, err = course(); err != nil {
 		t.Errorf("the second run: %v\n%s", err, out)
+	}
+	run := func(verb, file string) (string, error) {
+		c := exec.Command(bin, "course", verb, file, "-o", "plain")
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("apply", "tools.star"); err != nil || !strings.Contains(out, `main=[["alma",["no-such-tool"]],["alpine",["no-such-tool"]],["debian",["no-such-tool"]]]`) {
+		t.Errorf("facts.tools: %v\n%s", err, out)
+	}
+	if out, err := run("apply", "missing.star"); err == nil || !strings.Contains(out, "missing.star: host alpine: needs no-such-tool, which is not installed") {
+		t.Errorf("a missing required tool: %v\n%s", err, out)
+	}
+	if out, err := run("simulate", "missing.star"); err != nil || !strings.Contains(out, "needs no-such-tool, which is not installed") {
+		t.Errorf("a missing required tool in simulate: %v\n%s", err, out)
 	}
 	_, _ = io.WriteString(os.Stdout, out)
 }

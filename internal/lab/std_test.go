@@ -274,6 +274,8 @@ load("@op//service", "service")
 load("@op//system", "system")
 load("@op//user", "user")
 
+TOOLS = tools(provides = provides(packages = ["rsync", "no-such-package-at-all"]))
+
 def look(h):
     version = pkg.package(h, name = "rsync").out.version.split("-")[0]
     f = facts.gather(h, subsets = ["os", "hardware", "net", "mounts", "packages", "services"]).out

@@ -59,6 +59,7 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//system", "system")
 load("@op//user", "user")
+TOOLS = tools(optional = ["touch", "no-such-tool"], provides = provides(packages = ["*"]))
 W = %q
 def kind(f, *args, **kw):
     return attempt(f, *args, **kw).error.kind
@@ -153,9 +154,9 @@ func TestCmd(t *testing.T) {
 		out(`cmd.run(h, argv = ["cat"], stdin = b"in")`),
 		out(`cmd.run(h, argv = ["pwd"], dir = "/")`),
 		out(`cmd.run(h, argv = ["false"], ok_codes = [0, 1])`),
-		out(`cmd.run(h, argv = ["sh", "-c", "echo $A $B"], env = {"A": "1", "B": "2"})`))
-	b.want(`[("exit_code", "sh: exit code 9: oops"), ("exit_code", "false: exit code 1"), ("exit_code", "true: exit code 0"), ("invalid_argument", "argv: no command"), "exit_code"]`,
-		failed(`cmd.run, h, argv = ["sh", "-c", "echo oops >&2; exit 9"]`),
+		out(`cmd.run(h, argv = ["awk", "BEGIN { print ENVIRON[\"A\"], ENVIRON[\"B\"] }"], env = {"A": "1", "B": "2"})`))
+	b.want(`[("exit_code", "awk: exit code 9: oops"), ("exit_code", "false: exit code 1"), ("exit_code", "true: exit code 0"), ("invalid_argument", "argv: no command"), "exit_code"]`,
+		failed(`cmd.run, h, argv = ["awk", "BEGIN { print \"oops\" > \"/dev/stderr\"; exit 9 }"]`),
 		failed(`cmd.run, h, argv = ["false"], ok_codes = [2]`),
 		failed(`cmd.run, h, argv = ["true"], ok_codes = [2]`),
 		failed(`cmd.run, h, argv = []`),
@@ -733,6 +734,38 @@ func TestFacts(t *testing.T) {
 		`facts.getent(h, db = "group", key = "root").out.fields[2]`,
 		`facts.gather(h, subsets = ["hardware"]).out.os`)
 	b.want(`[True]`, `conn.ping(h).out.user != ""`)
+	b.want(`[(True, ["no-such-tool"], False), "invalid_argument", "undeclared"]`,
+		`(lambda r: (r.out.paths["sh"] != "", r.out.missing, r.changed))(facts.tools(h, names = ["sh", "no-such-tool"]))`,
+		`kind(facts.tools, h, names = [])`,
+		`kind(facts.tools, h, names = ["curl"])`)
+}
+
+func TestToolsOut(t *testing.T) {
+	out, err := std.ToolsOut([]string{"b", "a", "c"}, map[string]string{"a": "/bin/a"})
+	if err != nil || out.Paths["a"] != "/bin/a" || strings.Join(out.Missing, " ") != "b c" {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	for _, bad := range []map[string]string{{"a": "/bin/a\nb"}, {"a": strings.Repeat("x", 4097)}, {"z": "/bin/z"}} {
+		if _, err := std.ToolsOut([]string{"a"}, bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+	for _, names := range [][]string{nil, {"a b"}, {"-x"}, {"a", "a"}, make([]string, 65)} {
+		if err := std.CheckToolNames(names); err == nil {
+			t.Errorf("%q: no error", names)
+		}
+	}
+}
+
+func FuzzToolsOut(f *testing.F) {
+	f.Add("a", "/bin/a")
+	f.Add("a", "x\ny")
+	f.Fuzz(func(t *testing.T, name, path string) {
+		out, err := std.ToolsOut([]string{name}, map[string]string{name: path})
+		if err == nil && (strings.ContainsAny(out.Paths[name], "\n\r") || len(out.Paths[name]) > 4096) {
+			t.Fatalf("accepted %q", path)
+		}
+	})
 }
 
 func TestAwkEnvPreservesBackslashes(t *testing.T) {
