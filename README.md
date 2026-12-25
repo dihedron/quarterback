@@ -10,7 +10,11 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.10.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.10.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.10.1:
+
+- **A secret source is closed at shutdown**: a source with a method `Close(ctx)` has it called when the plugin shuts down, after the run, so a plugin that logged in for its secrets, such as with AppRole, can revoke its token.
 
 New in 0.10.0:
 

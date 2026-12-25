@@ -48,7 +48,9 @@ type Plugin struct {
 // SecretSource resolves the references of its backends, such as
 // vault:kv/db#password (.specs/sidera-secret-sources.md). The engine alone
 // calls it. An error must never hold a value; use Errorf with the kinds
-// not_found, permission, unavailable and invalid_argument.
+// not_found, permission, unavailable and invalid_argument. A source that
+// also has a method Close(context.Context) error, such as one holding a
+// login token to revoke, has it called when the plugin shuts down.
 type SecretSource interface {
 	// Backends are the names it serves: lowercase letters and digits, from
 	// a letter, at most 16, and never env or file.
