@@ -1,0 +1,135 @@
+# Library modules on several operating systems
+
+- **Status:** Proposed (2026-12-26), waiting for approval
+- **Backlog:** B-39 (B-10 for the BSD part)
+- **Code:** `sidera-module-library`, except section 6, which is in the engine
+- **Related specs:** `sidera-module-tools.md` (`TOOLS`), `sidera-git-modules.md` §10 (the library), `sidera-lab.md`
+
+## 1. Goal
+
+One course deploys the same software on any mix of supported systems: an OpenBao cluster on three Rocky hosts, on five hosts of four distributions, and later on five BSD hosts. The course does not say which system a host runs: the module asks each host and adapts.
+
+Modules in scope: `openbao`, `iam` (OpenLDAP and Keycloak), and `kafka`, which does not exist yet and is written for several systems from the start.
+
+| Family (`facts` `os.family`) | Systems tested | Init | Packages |
+|---|---|---|---|
+| `debian` | Ubuntu 24.04, Debian 12 | systemd | apt |
+| `redhat` | Rocky Linux 9, AlmaLinux 9, SELinux enforcing | systemd | dnf |
+| `alpine` | Alpine 3.23 | OpenRC | apk |
+| `freebsd` | second stage (section 6) | rc.d | pkg |
+
+Not goals: `patroni` (PGDG has no Alpine packages, so it needs a design of its own); the `cis` modules, each written for one system by nature; opening ports in a host's firewall, which stays the course's job; processors other than amd64 and arm64.
+
+## 2. What ties the modules to Debian today
+
+| Module | Tied by |
+|---|---|
+| `openbao` | the `.deb`, installed with `apt-get` and checked with `dpkg-query`; the user and the systemd unit come from that package; `linux_amd64` is fixed |
+| `iam/openldap.star` | `debconf` preseeding; `/etc/default/slapd`; `/etc/ldap`; the group `openldap`; `systemctl restart` |
+| `iam/keycloak.star` | the package name `openjdk-21-jre-headless`; the systemd unit; `/usr/sbin/nologin` |
+| all | `daemon_reload = True`, which `service.service` refuses on a host without systemd |
+
+The engine's own operations (`pkg`, `service`, `user`, `file`) already work on the three Linux families.
+
+## 3. Design
+
+### 3.1 `lib/platform.star`
+
+One module of the library holds every difference that more than one module needs. The others ask it, and never test `os.id` themselves.
+
+```python
+load("//lib/platform.star", "platforms", "daemon")
+
+ps = platforms(hosts, supported = ["debian", "redhat", "alpine"])
+p = ps[h.name]   # family, os_id, version, kernel, arch, init, nologin
+```
+
+- `platforms` gathers `facts` from all hosts, and fails before anything changes if one of them is not supported. The message names every such host and its system. A cluster is never left half installed because its last host runs something else.
+- `arch` is translated once from `uname -m` to the names of releases: `x86_64` and `amd64` to `amd64`, `aarch64` and `arm64` to `arm64`.
+- `daemon(h, p, name, ...)` writes the service definition for the host's init system: a systemd unit, or an OpenRC script with `supervise-daemon`, from templates in `lib/templates/`. It takes the command, the user, the environment file, the directories and the limit of open files, and it returns whether something changed. `daemon_reload` is passed only on systemd.
+- What differs for one module only (package names, OpenLDAP's paths) is a table by family in that module.
+
+Nothing is remembered between calls: the platform is a value the module passes on (core spec §8).
+
+### 3.2 `TOOLS`
+
+`required` is looked for on every host a module touches, so a tool of one family (`apt-get`, `systemctl`, `rc-service`) moves to `optional`, or goes away in favour of an operation. `provides.packages` lists the names of all families. `course preflight` keeps checking both.
+
+### 3.3 OpenBao
+
+Every system gets the binary of the release's `tar.gz`, for its kernel and processor, checked against the published checksums. The module makes the user, the directories and the service.
+
+- All members run the same version, which the distributions' packages do not give: on 2026-12-26 the release is 2.7.4, EPEL 9 has 2.6.6 and Alpine 3.23 has 2.5.4.
+- One path for all systems, and the one the BSDs need: OpenBao publishes `tar.gz` files for FreeBSD, NetBSD and OpenBSD, and no packages for them.
+- The binary goes to `/usr/local/bin`, where SELinux's policy expects executables.
+- A host installed from the `.deb` by an earlier version of the module is refused with a message that says what to remove. There is no migration (AGENTS rule 8).
+
+### 3.4 OpenLDAP
+
+| Family | Packages | User | Configuration |
+|---|---|---|---|
+| `debian` | `slapd`, `ldap-utils` | `openldap` | `/etc/ldap` |
+| `redhat` | `openldap-servers` (from EPEL), `openldap-clients` | `ldap` | `/etc/openldap` |
+| `alpine` | `openldap`, `openldap-back-mdb`, `openldap-clients` | `ldap` | `/etc/openldap` |
+
+The module stops relying on what each package configures. It writes `cn=config` itself, once, from one LDIF template loaded with `slapadd`: the TLS files, the modules, the database, its access rules and the administrator's password, given as a hash. All systems then have the same directory. An existing `cn=config` that the module did not write is never replaced: it is refused.
+
+RHEL-like systems do not ship an OpenLDAP server, so the module enables EPEL there, only with `epel = True` in its settings: adding a repository is the caller's decision.
+
+### 3.5 Keycloak
+
+The release archive is the same everywhere. What differs is the Java package (`openjdk-21-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`), the service, and `bash` on Alpine if Keycloak's scripts need it. Debian 12 has no Java 21 and is refused for Keycloak, before any change.
+
+### 3.6 Kafka
+
+A new module for three or five hosts, in KRaft mode (no ZooKeeper), each host both broker and controller, from Apache's release archive on Java 21.
+
+- `cluster(hosts, settings(...))`, with the same shape as `openbao`: `ca`, `certs` and `keys` by host name.
+- TLS between members and for clients, with client certificates required (mutual TLS) and no plaintext listener. SASL is left for later.
+- The caller gives the version and the archive's SHA-256, as for Keycloak: Apache publishes SHA-512 only, which `file.download` does not check.
+- The cluster ID is a setting, so that every member formats its storage with the same one. Storage is formatted once and never again.
+- `topic(h, name, partitions, replication)` creates a topic once. `ready(hosts)` succeeds when all the controllers are in the quorum and no partition is under-replicated.
+
+## 4. Threat model
+
+| ID | Threat | Mitigation |
+|---|---|---|
+| **T-PLAT-01** | A tampered archive replaces a package that the package manager would have verified | The archive's SHA-256 is checked before it is unpacked: OpenBao's against the checksums of its release over HTTPS, as today; Keycloak's and Kafka's against the caller's. OpenBao signs its checksums, but verifying that needs a pinned key and `gpg`: noted as a limit. |
+| **T-PLAT-02** | A host lies about its system, to receive another configuration | The answer only selects one of the fixed tables of the module. It is never used as part of a command or a path. |
+| **T-PLAT-03** | A service definition written by the module is weaker than the package's | The units keep the package's hardening (`NoNewPrivileges`, `ProtectSystem`, no core dumps). OpenRC has fewer means: a user of its own and file modes; the manual says so. |
+| **T-PLAT-04** | SELinux is switched off to make a module work | The modules never change SELinux's mode. The lab runs Rocky and Alma in enforcing mode, and fails on a denial for these services in the audit log. |
+| **T-PLAT-05** | Secrets show in service files or process lists | They stay in files readable by the service's user or by root only, or go through `secret_env`, as today. |
+| **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4). |
+
+## 5. Tests and acceptance
+
+Tests first, with mocked hosts: for each module, one test per family, one mixed cluster, one unsupported host (nothing may change on any host), and both processors.
+
+The library's lab gets machines of each family. A release needs all of these to pass, each applied twice, with no change the second time:
+
+1. OpenBao, Kafka: five hosts, one each of Ubuntu, Debian, Rocky, Alma and Alpine.
+2. OpenBao, Kafka: three Rocky hosts.
+3. OpenLDAP on each family. Keycloak on Ubuntu, Rocky and Alpine, logging in people of an OpenLDAP that runs on another family.
+4. In the mixed clusters, the active member (or controller) is stopped, another one takes over, and the first one rejoins. Every member's service is running again after a restart of its host.
+
+## 6. Second stage: BSD
+
+OpenBao publishes FreeBSD, NetBSD and OpenBSD binaries for amd64 and arm64, so the software is not the obstacle. The engine is, on FreeBSD:
+
+- `pkg.package` does not know `pkg`;
+- `service.service` cannot enable a service, which FreeBSD does with `sysrc`;
+- `user.user` and `group.group` need `pw`: FreeBSD's `adduser` takes other options than BusyBox's;
+- the lab has no BSD machine (B-10).
+
+FreeBSD comes first, with the engine's work specified on its own. Then `lib/platform.star` gains an rc.d template and the family `freebsd`, and `openbao` runs there. NetBSD and OpenBSD follow only on request.
+
+## 7. Order of work
+
+1. `lib/platform.star`, its tests, and the lab with several systems.
+2. `openbao`.
+3. `iam`: Keycloak, then OpenLDAP.
+4. `kafka`.
+5. A release of the library, with the manuals updated.
+6. FreeBSD: the engine, the lab, then `openbao`.
+
+Each step is a pull request of its own.
