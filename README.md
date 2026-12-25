@@ -10,7 +10,17 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.7.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.8.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.8.0:
+
+- **What a module needs and provides** ([spec](.specs/sidera-module-tools.md)): a module declares `TOOLS = tools(required = [...], optional = [...], provides = provides(packages = [...], tools = [...]))`. Beyond `sh`, its builtins and the utilities every target has, a module runs only what it declares, and installs no package it does not declare. `sidera course preflight` reads the scripts of `cmd.*` to check it, and refuses code it cannot read, such as `eval`, `sh -c`, a command in a variable or `find -exec`. The run checks what is computed (`undeclared`), and looks for the `required` tools on each host before the module's first operation there (`missing_tool`). `facts.tools` says which tools a host has, and `sidera module show` prints a module's declaration.
+- **The module that makes a call** is the innermost one in the source: an operation called through `attempt` or `retry` in a module from Git now finds its `src` files in the module's tree.
+
+Before upgrading:
+
+- Every module that runs more than the base set, or installs packages, needs its `TOOLS`. Without them, `course preflight` and `course test` report findings, and runs fail with `undeclared`. `TOOLS` is now a reserved name for a module's globals.
+- Scripts that run code as text (`eval`, `sh -c`, `xargs`, `find -exec`, a command in a variable) must be rewritten with literal commands. A shell fed a quoted here-document (`bash -s <<'EOF'`) is read and allowed.
 
 New in 0.7.1:
 
