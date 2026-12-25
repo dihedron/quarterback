@@ -164,6 +164,16 @@ func TestLab(t *testing.T) {
 				}
 			}
 
+			// bash is looked up first: Alpine has none, and nothing runs there
+			r, err := p.Exec(ctx, h, "root", &pluginv1.ExecRequest{Name: "arrays", Interpreter: "bash", Script: `a=(1 2); echo "${a[1]}"`})
+			if family == "alpine" {
+				if kind(err) != remote.KindMissingTool || !strings.Contains(err.Error(), "bash") {
+					t.Errorf("bash on alpine: %v, %v", r, err)
+				}
+			} else if err != nil || string(r.GetStdout()) != "2\n" {
+				t.Errorf("bash: %v, %v", r, err)
+			}
+
 			// a command cut by its deadline does not go on
 			short, stop := context.WithTimeout(ctx, time.Second)
 			defer stop()

@@ -565,6 +565,16 @@ func (p *Pool) close() {
 
 // Exec runs a plugin's scriptlet on a host.
 func (p *Pool) Exec(ctx context.Context, h *fleet.Host, become string, r *pluginv1.ExecRequest) (*pluginv1.ExecResponse, error) {
+	if r.GetInterpreter() == "bash" {
+		// bash is optional on a target (spec §10): look it up before anything runs
+		f, err := p.Features(ctx, h, []string{"bash"})
+		if err != nil {
+			return nil, err
+		}
+		if f["bash"] == "" {
+			return nil, failf(KindMissingTool, "%s: the scriptlet %q needs bash, which the host does not have", h.Name, r.GetName())
+		}
+	}
 	_, t, err := p.target(ctx, h)
 	if err != nil {
 		return nil, err
