@@ -1,6 +1,6 @@
 # Secret sources: plugins that resolve secrets (`vault:`, `sops:`)
 
-- **Status:** Implemented in 0.10.0 (part 1: §2 to §4); parts 2 and 3 to come
+- **Status:** Implemented in 0.10.0 (part 1: §2 to §4); part 2 (§5) in sidera-vault-plugin 0.1.0; part 3 (§6) to come
 - **Backlog:** B-7
 - **Spec sections:** core engine §4 (Secrets), §9 (plugin protocol); `sidera-preflight.md`
 
@@ -153,7 +153,7 @@ Vault and OpenBao have the same API, so one plugin serves both.
 ### 5.3 Tests
 
 - `sdktest.SecretSource` against an OpenBao dev server in a container, run in CI: KV versions 1 and 2, a missing field, a bad token, AppRole, a dynamic secret (the `database` engine against a PostgreSQL container), and revocation.
-- The library's lab already runs OpenBao. `openbao/site.star` gets a course that reads its own KV back through `vault:`.
+- The library's lab already runs OpenBao: its `verify` step reads a KV secret back through `vault:`, with a project of its own (`lab/vault`), because every plugin pinned in a project starts, with its settings, on each command there.
 
 ## 6. `sidera-sops-plugin`: the backend `sops`
 
@@ -168,7 +168,7 @@ Vault and OpenBao have the same API, so one plugin serves both.
 - `FILE` is a file of the project. A path outside it, an absolute path, or one through a symlink that leaves it, is refused.
 - `KEY.PATH` is dotted keys, with `[n]` for list items, such as `db.users[0].password`.
 - The format comes from the extension: YAML, JSON, `.env` or INI, as `sops` reads them.
-- Each file is decrypted once per run, with its MAC checked, by the `sops` library's `decrypt` package. The decrypted tree is kept in memory only. There is no lease.
+- Each file is decrypted once per run, with its MAC checked, by the `sops` library, with the identities of the settings only. (Its `decrypt` package would also look for keys in the environment and the home directory, and would try a file's PGP and KMS keys.) The decrypted tree is kept in memory only. There is no lease.
 - **Only age.** Version 0.1.0 decrypts with age only. PGP needs a `gpg-agent`, and cloud KMS needs credentials that a plugin with an empty environment does not have; they wait for a spec of their own.
 
 ### 6.3 Tests
