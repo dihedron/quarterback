@@ -10,7 +10,15 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.10.1, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.10.2, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.10.2:
+
+- **`sdktest.SecretSource` gives the plugin its settings**, from the `sidera.yaml` of a project, as a run does: a secret source that needs an address or a token can now be checked with it. A case with neither `Want` nor `WantErr` takes any value, for a dynamic secret, and every value the plugin returns is watched for in its errors and events.
+
+Before upgrading:
+
+- `sdktest.SecretSource` takes the project's root after the plugin: `SecretSource(t, plugin, "", cases)` for a plugin without settings.
 
 New in 0.10.1:
 

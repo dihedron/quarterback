@@ -3,6 +3,8 @@ package sdktest
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -45,15 +47,16 @@ var cases = []SecretCase{
 	{Ref: "toy:a", Want: "v-a"},
 	{Ref: "toy:b", Want: "v-b"},
 	{Ref: "toy:deny", WantErr: "permission: no access"},
+	{Ref: "toy:anything"}, // any value
 }
 
 func TestSecretSource(t *testing.T) {
-	SecretSource(t, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{}}, cases)
+	SecretSource(t, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{}}, "", cases)
 }
 
 func TestSecretSourceLeaks(t *testing.T) {
 	r := &recorder{TB: t}
-	SecretSource(r, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{leaky: true}}, cases)
+	SecretSource(r, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{leaky: true}}, "", cases)
 	want := []string{"toy:deny: the error holds a value", "release: ", "an event of the plugin holds a value"}
 	if len(r.errs) != len(want) {
 		t.Fatalf("errors %q", r.errs)
@@ -64,8 +67,35 @@ func TestSecretSourceLeaks(t *testing.T) {
 		}
 	}
 	r = &recorder{TB: t}
-	SecretSource(r, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{}}, []SecretCase{{Ref: "toy:a", Want: "v-x"}})
+	SecretSource(r, &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: source{}}, "", []SecretCase{{Ref: "toy:a", Want: "v-x"}})
 	if len(r.errs) != 1 || !strings.Contains(r.errs[0], "toy:a: got 3 bytes") {
 		t.Fatalf("errors %q", r.errs)
 	}
+}
+
+// prefixed serves "toy" with the prefix of its settings, a secret.
+type prefixed struct{ prefix string }
+
+func (*prefixed) Backends() []string { return []string{"toy"} }
+
+func (p *prefixed) Resolve(_ context.Context, _, location string) ([]byte, string, error) {
+	return []byte(p.prefix + location), "", nil
+}
+
+func (*prefixed) Release(context.Context, []string) error { return nil }
+
+// The settings come from the project's sidera.yaml, their secrets resolved.
+func TestSecretSourceSettings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "sidera.yaml"), []byte("plugins:\n  toy:\n    prefix: env:SDKTEST_PREFIX\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDKTEST_PREFIX", "p-")
+	src := &prefixed{}
+	type settings struct {
+		Prefix sdk.Secret `sidera:"prefix,required"`
+	}
+	p := &sdk.Plugin{Name: "toy", Version: "0.1.0", Secrets: src,
+		Config: sdk.Settings[settings](func(_ context.Context, s settings) error { src.prefix = string(s.Prefix); return nil })}
+	SecretSource(t, p, root, []SecretCase{{Ref: "toy:a", Want: "p-a"}})
 }
