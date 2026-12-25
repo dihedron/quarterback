@@ -14,7 +14,7 @@ Version 0.10.2, a preview, for trying sidera out and commenting on it. Until 1.0
 
 New in 0.10.2:
 
-- **`sdktest.SecretSource` gives the plugin its settings**, from the `sidera.yaml` of a project, as a run does: a secret source that needs an address or a token can now be checked with it.
+- **`sdktest.SecretSource` gives the plugin its settings**, from the `sidera.yaml` of a project, as a run does: a secret source that needs an address or a token can now be checked with it. A case with neither `Want` nor `WantErr` takes any value, for a dynamic secret, and every value the plugin returns is watched for in its errors and events.
 
 Before upgrading:
 

@@ -47,6 +47,7 @@ var cases = []SecretCase{
 	{Ref: "toy:a", Want: "v-a"},
 	{Ref: "toy:b", Want: "v-b"},
 	{Ref: "toy:deny", WantErr: "permission: no access"},
+	{Ref: "toy:anything"}, // any value
 }
 
 func TestSecretSource(t *testing.T) {

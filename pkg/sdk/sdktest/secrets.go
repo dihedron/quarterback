@@ -19,13 +19,13 @@ import (
 // error must hold.
 type SecretCase struct {
 	Ref     string // such as "vault:kv/db#password"
-	Want    string // the value
+	Want    string // the value; with WantErr empty too, any value but ""
 	WantErr string // set instead of Want for a reference that fails
 }
 
 // SecretSource checks a secret source (.specs/sidera-secret-sources.md §4)
-// through the engine: each case gives its value or its error; no value of
-// any case shows in an error or an event of the plugin; and the leases the
+// through the engine: each case gives its value or its error; no value
+// shows in an error or an event of the plugin; and the leases the
 // cases gave can be released twice. The plugin's settings come from the
 // sidera.yaml of the project at root, as in a run; "" gives none.
 func SecretSource(t testing.TB, p *sdk.Plugin, root string, cases []SecretCase) {
@@ -74,8 +74,15 @@ func SecretSource(t testing.TB, p *sdk.Plugin, root string, cases []SecretCase) 
 			}
 		case err != nil:
 			t.Errorf("%s: %v", c.Ref, err)
-		case !bytes.Equal(v, []byte(c.Want)):
+		case c.Want == "" && len(v) == 0:
+			t.Errorf("%s: an empty value", c.Ref)
+		case c.Want != "" && !bytes.Equal(v, []byte(c.Want)):
 			t.Errorf("%s: got %d bytes, not the %d of the value", c.Ref, len(v), len(c.Want))
+		}
+		// shortcut: values the case did not name are watched from here on,
+		// and only from 6 bytes, so that a short one does not match by chance
+		if err == nil && c.Want == "" && len(v) >= 6 {
+			values = append(values, string(v))
 		}
 		if err != nil {
 			leaks(c.Ref+": the error", err.Error())
