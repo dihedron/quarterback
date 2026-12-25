@@ -22,12 +22,12 @@ func TestPackage(t *testing.T) {
 
 === Secret sources
 
-`sdktest.SecretSource(t, PLUGIN, CASES)` checks a secret source through the engine. Each `sdktest.SecretCase` has a `Ref`, such as `vault:kv/test#password`, and either the value it must give, `Want`, or a text its error must hold, `WantErr`. The check fails when a case gives something else, when an error or an event of the plugin holds one of the values, or when releasing the leases the cases gave, twice, fails.
+`sdktest.SecretSource(t, PLUGIN, ROOT, CASES)` checks a secret source through the engine. The plugin gets its settings from the `sidera.yaml` of the project at `ROOT`, as in a run, with their `env:` and `file:` secrets resolved; `""` gives it none. Each `sdktest.SecretCase` has a `Ref`, such as `vault:kv/test#password`, and either the value it must give, `Want`, or a text its error must hold, `WantErr`. The check fails when a case gives something else, when an error or an event of the plugin holds one of the values, or when releasing the leases the cases gave, twice, fails.
 
 [source,go]
 ----
 func TestSource(t *testing.T) {
-    sdktest.SecretSource(t, plugin(), []sdktest.SecretCase{
+    sdktest.SecretSource(t, plugin(), "testdata/project", []sdktest.SecretCase{
         {Ref: "vault:kv/test#password", Want: "test-value"},
         {Ref: "vault:kv/test#nope", WantErr: "not_found"},
     })
