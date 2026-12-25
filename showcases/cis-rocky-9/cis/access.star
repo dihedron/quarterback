@@ -7,6 +7,11 @@ load("@op//service", "service")
 load("@op//user", "user")
 load("//cis/common.star", "conf", "put", "settings")
 
+TOOLS = tools(
+    required = ["chage", "grep", "sshd", "systemctl", "systemd-run", "tar", "visudo"],
+    provides = provides(packages = ["pam", "authselect", "libpwquality"], tools = ["authselect"]),
+)
+
 # its algorithms come from the system-wide policy (setup.star)
 SSHD = {
     "Banner": "/etc/issue.net",

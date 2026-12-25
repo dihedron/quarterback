@@ -23,7 +23,7 @@
 | Package logbook is the logbook object of the command line: sidera logbook list \| show \| diff, over the run records of spec §11.
 
 | `internal/command/module`
-| Package module is the module object of the command line (.specs/sidera-git-modules.md §6): sidera module lock \| vendor \| list.
+| Package module is the module object of the command line (.specs/sidera-git-modules.md §6): sidera module lock \| vendor \| list \| show.
 
 | `internal/command/operation`
 | Package operation is the operation object of the command line (spec §9, §13): sidera operation list \| show, the reference that plugin manifests carry.

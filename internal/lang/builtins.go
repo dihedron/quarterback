@@ -53,6 +53,8 @@ func programBuiltins() starlark.StringDict {
 		"log":      logModule(),
 		"secret":   starlark.NewBuiltin("secret", builtinSecret),
 		"params":   starlark.NewBuiltin("params", builtinParams),
+		"tools":    starlark.NewBuiltin("tools", builtinTools),
+		"provides": starlark.NewBuiltin("provides", builtinProvides),
 		"param":    paramModule(),
 		"attempt":  starlark.NewBuiltin("attempt", builtinAttempt),
 		"retry":    starlark.NewBuiltin("retry", builtinRetry),

@@ -14,6 +14,10 @@ load("//cis/services.star", "services")
 load("//cis/setup.star", "setup")
 load("//cis/storage.star", "storage")
 
+TOOLS = tools(
+    required = ["getenforce"],
+)
+
 PARAMS = params(
     hosts = param.string(default = "host:*", doc = "the hosts to harden"),
     level = param.int(default = 1, doc = "CIS level: 1, or 2 for both"),

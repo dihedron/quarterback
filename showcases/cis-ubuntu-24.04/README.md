@@ -87,3 +87,5 @@ Still missing, in the backlog:
 - A file that can lock people out (sudoers, sshd, nftables) is checked after it is written. It should be checked before it takes the place of the old one (B-19).
 - A secret cannot be part of a text, so the hash for GRUB is a plain parameter (B-20).
 - `service.service` cannot mask a unit, `pkg.package` takes one package at a time, and `facts.gather` gives no mount options (B-21).
+
+Each module declares in its `TOOLS` what it runs on the hosts beyond `sh` and the base utilities, and the packages it installs; `sidera module show cis/storage.star` prints them, and `sidera course preflight` checks them against the scripts. Making them readable changed four scripts: `find -exec` became loops, the scan reads its program from a here-document instead of `sh -c`, and the AppArmor script expands braces itself instead of with `eval` (checked against `eval` on the 90 profiles of Ubuntu 24.04).

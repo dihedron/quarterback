@@ -64,6 +64,14 @@ type runtime struct {
 	// Git, for project_file inputs (.specs/sidera-git-modules.md §3)
 	moduleDir func(filename string) (string, bool)
 
+	// TOOLS (.specs/sidera-module-tools.md): each module's, the files of the
+	// project scripts are read from, and the probe of hosts
+	moduleTools func(filename string) *Tools
+	readFile    func(rel string) ([]byte, error)
+	features    func(context.Context, *fleet.Host, []string) (map[string]string, error)
+	scripts     map[string][]byte // under mu
+	probed      map[string]bool   // module and host whose required tools are there, under mu
+
 	// test mode (.specs/sidera-course-test.md); mocks and calls under mu
 	registry *Registry
 	mocks    map[string]*mock

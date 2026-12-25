@@ -32,6 +32,8 @@ type checker struct {
 	globals func(label string) starlark.StringDict // a loaded module's globals
 	dir     string                                 // the project, or the module from Git, for src
 	git     bool                                   // the module comes from Git
+	tools   *Tools                                 // the module's TOOLS
+	checked bool                                   // the module answers for its TOOLS
 }
 
 // checkModule reports what is wrong with a module, in the order of its lines.
@@ -46,6 +48,13 @@ func (c checker) checkModule(rel string, src []byte) []error {
 	var fs []finding
 	if c.reg != nil {
 		fs = c.calls(f)
+	}
+	for _, st := range f.Stmts {
+		if as, ok := st.(*syntax.AssignStmt); ok {
+			if id, ok := as.LHS.(*syntax.Ident); ok && id.Name == "TOOLS" && !literalTools(as.RHS) {
+				fs = append(fs, finding{id.NamePos, "TOOLS must be tools(...) of literals only, so that it reads as written"})
+			}
+		}
 	}
 	a := &futures{tracked: map[*syntax.Ident]*future{}, outer: map[*syntax.Ident]*future{}}
 	a.body(f.Stmts)
@@ -243,6 +252,11 @@ func (c checker) call(space string, name *syntax.Ident, call *syntax.CallExpr) [
 		}
 		if s, ok := v.(starlark.String); ok && slices.Contains(o.files, k) {
 			c.file(add, at, k, string(s))
+		}
+	}
+	if c.checked && toolsChecked(o.Name()) {
+		for _, msg := range c.toolsOfCall(o.Name(), call) {
+			add(name.NamePos, "%s", msg)
 		}
 	}
 	if len(options) > 0 {
@@ -693,4 +707,58 @@ func (c checker) file(add func(syntax.Position, string, ...any), at syntax.Posit
 	if fi, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(s))); err != nil || !fi.Mode().IsRegular() {
 		add(at, "%s %q: no such file in %s", k, s, where)
 	}
+}
+
+// toolsOfCall checks a call of a cmd or pkg operation against the module's
+// TOOLS, with the values that are literals (.specs/sidera-module-tools.md §4.1).
+func (c checker) toolsOfCall(op string, call *syntax.CallExpr) []string {
+	vals, opaque := map[string]starlark.Value{}, map[string]bool{}
+	for _, a := range call.Args {
+		kw, ok := a.(*syntax.BinaryExpr)
+		if !ok || kw.Op != syntax.EQ {
+			continue
+		}
+		id, ok := kw.X.(*syntax.Ident)
+		if !ok {
+			continue
+		}
+		k, e := id.Name, kw.Y
+		if k == "argv" {
+			k = "argv0"
+			if l, ok := e.(*syntax.ListExpr); ok && len(l.List) > 0 {
+				e = l.List[0]
+			}
+		}
+		if v, ok := literalValue(e); ok {
+			vals[k] = v
+		} else {
+			opaque[k] = true
+		}
+	}
+	return toolsFindings(c.tools, op, vals, opaque, func(rel string) ([]byte, error) {
+		if filepath.IsAbs(rel) {
+			return nil, os.ErrNotExist
+		}
+		return readScript(c.dir, rel)
+	})
+}
+
+// maxScript caps a script file the TOOLS check reads.
+const maxScript = 1 << 20
+
+// readScript reads a script under dir, through no link that leads out.
+func readScript(dir, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	fi, err := root.Stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxScript {
+		return nil, fmt.Errorf("%s: not a regular file of at most 1 MiB", rel)
+	}
+	return root.ReadFile(rel)
 }

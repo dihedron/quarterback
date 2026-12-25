@@ -3,6 +3,10 @@
 load("@op//cmd", "cmd")
 load("@op//file", "file")
 
+TOOLS = tools(
+    required = ["aa-status", "find", "findmnt", "grep", "sort", "uniq", "wc"],
+)
+
 FILES = {
     "/etc/passwd": ("0644", "root"),
     "/etc/passwd-": ("0644", "root"),

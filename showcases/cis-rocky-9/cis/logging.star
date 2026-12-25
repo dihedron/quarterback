@@ -6,6 +6,11 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//cis/common.star", "conf", "directory", "masked", "put", "settings")
 
+TOOLS = tools(
+    required = ["find", "findmnt", "grep", "sort"],
+    provides = provides(packages = ["aide", "systemd-journal-remote", "audit", "audispd-plugins"], tools = ["aide", "auditctl", "augenrules"]),
+)
+
 AUDITD = {
     "max_log_file": 8,
     "max_log_file_action": "keep_logs",
@@ -128,7 +133,7 @@ def integrity(h):
     cmd.ensure(
         h,
         check = """[ -z "$(find /var/log -type f -perm /u+x,g+wx,o+rwx ! -name '[bw]tmp*' ! -name 'lastlog*' -print -quit)" ]""",
-        script = "find /var/log -type f ! -name '[bw]tmp*' ! -name 'lastlog*' -exec chmod u-x,g-wx,o-rwx {} +",
+        script = """find /var/log -type f ! -name '[bw]tmp*' ! -name 'lastlog*' | while IFS= read -r f; do chmod u-x,g-wx,o-rwx "$f"; done""",
         _become = True,
         _name = "modes of the logs",
     )

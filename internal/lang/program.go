@@ -100,6 +100,9 @@ type RunOptions struct {
 	Sleep func(context.Context, time.Duration) error
 	// Registry names the operations mock.op may mock, in TestMode.
 	Registry *Registry
+	// Features looks for tools on a host, for the required TOOLS of the
+	// modules (.specs/sidera-module-tools.md §4.3); nil looks for none.
+	Features func(context.Context, *fleet.Host, []string) (map[string]string, error)
 }
 
 // Run binds the parameters and runs the entry function as the main task.
@@ -124,7 +127,9 @@ func (p *Program) Run(ctx context.Context, o RunOptions) (starlark.Value, error)
 	r.registry = o.Registry
 	if p.loader != nil {
 		r.moduleDir = p.loader.FileDir
+		r.moduleTools, r.readFile = p.loader.ToolsOf, p.loader.read
 	}
+	r.features = o.Features
 	r.inv = o.Fleet
 	r.resolve, r.protect, r.reach = o.Resolve, o.Protect, o.Reach
 	defer r.closeEndpoints(ctx)
@@ -300,6 +305,7 @@ func Lint(l *Loader, file, entry string, reg *Registry) (*Program, error) {
 		if mc.git {
 			name = m
 		}
+		mc.tools, mc.checked = l.ToolsOf(name), checkedModule(name)
 		errs = append(errs, mc.checkModule(name, src)...)
 	}
 	return p, errors.Join(errs...)

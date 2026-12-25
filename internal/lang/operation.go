@@ -167,6 +167,10 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 	if err != nil {
 		return nil, err
 	}
+	mod, err := r.declared(thr, o, given)
+	if err != nil {
+		return nil, err
+	}
 	if o.Desc.GetKind() == pluginv1.OperationKind_OPERATION_KIND_CONNECT {
 		name := opt.name
 		if name == "" {
@@ -191,7 +195,7 @@ func (o *Operation) call(thr *starlark.Thread, _ *starlark.Builtin, args starlar
 		}
 	}
 	v, err := tk.Op(ctx, sched.Call{Host: scope.Host, Op: o.Name(), Shared: o.Desc.GetHostConcurrent(), Timeout: opt.timeout}, func(ctx context.Context) (any, error) {
-		return o.step(ctx, r, scope, host, ep, in, opt.name, rp)
+		return o.step(ctx, r, scope, host, ep, in, opt.name, rp, mod)
 	})
 	if r.testing() {
 		r.record(o.Name(), callValue(host, ep, in, opt))
@@ -215,7 +219,7 @@ type answer struct {
 }
 
 // step runs the operation between its two events.
-func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Host, ep *Endpoint, in *Record, label string, rp *reply) (starlark.Value, error) {
+func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Host, ep *Endpoint, in *Record, label string, rp *reply, mod string) (starlark.Value, error) {
 	hostName, hostValue := "-", starlark.Value(starlark.None)
 	if host != nil {
 		hostName, hostValue = host.h.Name, host
@@ -240,7 +244,7 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 	}
 	r.emit(scope.TaskID, event.OpStart, attrsOf(map[string]any{"args": args}))
 	start := time.Now()
-	a, err := o.run(ctx, r, scope, ep, in, rp)
+	a, err := o.run(ctx, r, scope, ep, in, rp, mod)
 	took := time.Since(start)
 	end := map[string]any{"ok": err == nil, "duration_ms": took.Milliseconds()}
 	if err != nil {
@@ -295,7 +299,7 @@ func (o *Operation) step(ctx context.Context, r *runtime, scope Scope, host *Hos
 
 // run is the lifecycle of spec §6: resolve the secrets, check, apply if a
 // change is due, validate the output. In test mode, rp is the answer.
-func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoint, in *Record, rp *reply) (*answer, error) {
+func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoint, in *Record, rp *reply, mod string) (*answer, error) {
 	if r.testing() {
 		// the one way past the plugins: never to them
 		if ep != nil {
@@ -317,6 +321,9 @@ func (o *Operation) run(ctx context.Context, r *runtime, scope Scope, ep *Endpoi
 		if a := o.unpredictable(r, scope, ep, in); a != nil {
 			return a, nil
 		}
+	}
+	if err := r.needs(ctx, mod, scope); err != nil {
+		return nil, err
 	}
 	args, secrets, err := r.arguments(ctx, in)
 	if err != nil {
@@ -629,10 +636,14 @@ func scopeHost(s Scope) string {
 // moduleFiles rewrites the project_file inputs of a call made in a module
 // from Git to paths in its tree (.specs/sidera-git-modules.md §3).
 func (r *runtime) moduleFiles(thr *starlark.Thread, o *Operation, given map[string]starlark.Value) error {
-	if r.moduleDir == nil || len(o.files) == 0 || thr.CallStackDepth() < 2 {
+	if r.moduleDir == nil || len(o.files) == 0 {
 		return nil
 	}
-	dir, ok := r.moduleDir(thr.CallFrame(1).Pos.Filename())
+	pos, ok := callerPos(thr)
+	if !ok {
+		return nil
+	}
+	dir, ok := r.moduleDir(pos.Filename())
 	if !ok {
 		return nil
 	}

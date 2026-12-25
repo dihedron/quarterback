@@ -1,17 +1,21 @@
 // Package module is the module object of the command line
-// (.specs/sidera-git-modules.md §6): sidera module lock | vendor | list.
+// (.specs/sidera-git-modules.md §6): sidera module lock | vendor | list | show.
 package module
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/dihedron/sidera/internal/config"
 	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/module"
 	"github.com/dihedron/sidera/internal/plugin"
 )
@@ -27,6 +31,7 @@ type Module struct {
 	Lock   Lock   `command:"lock" description:"Pin in sidera.lock the modules from Git that the project loads"`
 	Vendor Vendor `command:"vendor" description:"Copy the pinned modules into vendor/modules, for offline runs"`
 	List   List   `command:"list" description:"List the pinned modules and whether their files are here and match"`
+	Show   Show   `command:"show" description:"Show what a module needs and provides on its hosts: its TOOLS"`
 }
 
 // open makes the store of the project of the current directory.
@@ -119,4 +124,73 @@ func (c *List) Execute([]string) error {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.Repo, p.Ref, p.Commit[:12], s.State(p))
 	}
 	return w.Flush()
+}
+
+// Show prints the TOOLS of a module (.specs/sidera-module-tools.md §2).
+type Show struct {
+	Output  string `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
+	Offline bool   `long:"offline" description:"Fetch no module from Git: use the vendored copies and the cache only"`
+	Args    struct {
+		Module string `positional-arg-name:"MODULE" required:"yes" description:"A file of the project, or a label @git//HOST/OWNER/REPO:PATH@REF pinned in sidera.lock"`
+	} `positional-args:"yes"`
+}
+
+// Execute reads the module's TOOLS from its source, without running it.
+func (c *Show) Execute([]string) error {
+	file := c.Args.Module
+	if strings.HasPrefix(file, lang.GitPrefix) {
+		gl, err := lang.ParseGit(file)
+		if err != nil {
+			return exitcode.With(exitcode.Usage, err)
+		}
+		s, err := open(c.Offline)
+		if err != nil {
+			return err
+		}
+		dir, err := s.Dir(context.Background(), gl.Repo, gl.Ref)
+		if err != nil {
+			return err
+		}
+		file = filepath.Join(s.Root, filepath.FromSlash(dir), filepath.FromSlash(gl.Path))
+	}
+	src, err := os.ReadFile(file) //nolint:gosec // the file the user names, or a module pinned in sidera.lock
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	t, err := lang.ReadTools(c.Args.Module, src)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	if t == nil {
+		t = &lang.Tools{}
+	}
+	if c.Output == "json" {
+		e := json.NewEncoder(Stdout)
+		e.SetIndent("", "  ")
+		return e.Encode(map[string]any{"module": c.Args.Module, "tools": orEmpty(t)})
+	}
+	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintf(w, "module\t%s\n", c.Args.Module)
+	for _, row := range []struct {
+		name  string
+		names []string
+	}{{"required", t.Required}, {"optional", t.Optional}, {"provides", t.Provides}, {"packages", t.Packages}} {
+		v := strings.Join(row.names, " ")
+		if v == "" {
+			v = "-"
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", row.name, v)
+	}
+	return w.Flush()
+}
+
+// orEmpty gives JSON lists, never null.
+func orEmpty(t *lang.Tools) *lang.Tools {
+	fix := func(l []string) []string {
+		if l == nil {
+			return []string{}
+		}
+		return l
+	}
+	return &lang.Tools{Required: fix(t.Required), Optional: fix(t.Optional), Provides: fix(t.Provides), Packages: fix(t.Packages)}
 }

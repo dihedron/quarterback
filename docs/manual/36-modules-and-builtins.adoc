@@ -23,6 +23,49 @@
 
 Operations are not predeclared: a module loads every namespace it uses. The globals of a module are frozen once it has run, so a module cannot hold state that changes. Top-level `if` and `for` are allowed. Nothing outside the project root can be loaded, through links either.
 
+=== What a module needs: `TOOLS`
+
+A module runs on a host that has `sshd`, a POSIX `sh` and the utilities every target has (<<Remote execution>>): `cat printf mkdir rmdir mv rm chmod chown ls sed awk od dd cut id date`, the builtins of its shell and the functions of `srlib` (`sr_*`). Anything else it runs, or installs, it declares in its first lines, with `tools()` assigned to `TOOLS`:
+
+[source,python]
+----
+load("@op//cmd", "cmd")
+load("@op//pkg", "pkg")
+
+TOOLS = tools(
+    required = ["systemctl"],                         # the host must have them
+    optional = ["jq"],                                # used when a host has them
+    provides = provides(
+        packages = ["postgresql-common", "postgresql-*", "patroni"],   # what it installs
+        tools = ["psql", "patronictl"],                                # what those bring
+    ),
+)
+----
+
+* `required`, `optional` and the `tools` of `provides()` are names of commands; a name of the base set, `sudo` or `doas` (use `_become`), or a name given twice is refused.
+* `packages` are the names `pkg.package` installs: exact, with one `*` at the end (`postgresql-*`), or `*` alone for a module that installs what its parameters name. A module installs nothing it does not declare.
+* `TOOLS` is written with literals only, so that it reads as written. A module without it declares nothing. Each module answers for its own calls: a course that calls the Patroni module needs no `psql` of its own. Test files (`*_test.star`) and the `@std//` library answer for none.
+
+`sidera module show MODULE` prints what a module declares (`-o json` for tools), for a file of the project or a label `@git//...` pinned in `sidera.lock`.
+
+What a module runs is read from its scripts, without a host:
+
+* `sidera course preflight` parses every script given to `cmd.sh`, `cmd.query`, `cmd.ensure` and `cmd.raw` (as text, or the file of `src`), in the dialect of its `interpreter`, and the command of `cmd.run`; each command must be in the base set or declared. It also checks the literal names `pkg.package` installs.
+* What preflight cannot read is a finding: a script or a command that is not a literal in the course, a command name that is a variable (`"$tool" -x`), and code run as text: `eval`, `.`, `sh -c`, `bash script.sh`, `xargs`, `env CMD`, `find -exec`, `timeout`, `nohup`, `unshare CMD` and the like. Write the commands in the script instead: a loop over `find`'s output rather than `-exec`, a `case` rather than a command in a variable. A shell, or a wrapper and a shell, fed a quoted here-document is read, in that shell's dialect: `bash -s <<'EOF'`, `unshare -m sh -s ARG <<'EOF'`; the shell and the wrapper are then tools the module declares (`sh` is in the base set).
+* The run checks the same on the values it has, before anything reaches a host: a script or a package name the course computes fails with `undeclared`.
+* On each host, before the first operation of a module there, the run looks for that module's `required` tools, as the login user; a missing one fails the operation with `missing_tool`, naming the module, the host and the tools, and in `course simulate` and `course preflight` it is a warning. Tools a module uses on some hosts only belong in `optional`: they are not looked for.
+
+A module learns which optional tools a host has with `facts.tools`, and picks its way:
+
+[source,python]
+----
+t = facts.tools(h, names = ["jq"])
+if "jq" in t.out.paths:
+    cmd.sh(h, src = "lib/report_jq.sh")
+else:
+    cmd.sh(h, src = "lib/report_awk.sh")
+----
+
 === `@std//`: the library
 
 `@std//dicts.star` has two functions for dicts, which return a new one:

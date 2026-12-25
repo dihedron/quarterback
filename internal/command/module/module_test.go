@@ -48,7 +48,7 @@ func TestModules(t *testing.T) {
 	lib := t.TempDir()
 	git(t, lib, "init", "-q", "-b", "main")
 	write(t, lib, map[string]string{
-		"greet/greet.star":      "load(\"@op//local\", \"local\")\nload(\"//greet/words.star\", \"word\")\n\ndef greet(who):\n    return word + \" \" + who + \", \" + local.read(src = \"greet/files/tail.txt\").out.content\n",
+		"greet/greet.star":      "load(\"@op//local\", \"local\")\nload(\"//greet/words.star\", \"word\")\n\nTOOLS = tools(required = [\"curl\"], provides = provides(packages = [\"p*\"]))\n\ndef greet(who):\n    return word + \" \" + who + \", \" + local.read(src = \"greet/files/tail.txt\").out.content\n",
 		"greet/words.star":      "word = \"hello\"\n",
 		"greet/files/tail.txt":  "from the module",
 		"greet/greet_test.star": "def test_not_in_the_project(ctx):\n    assert.eq(1, 2)\n",
@@ -87,6 +87,23 @@ func TestModules(t *testing.T) {
 	}
 	if s, err := run(&Lock{}); err != nil || !strings.HasPrefix(s, "pinned "+repo+" v1 ") {
 		t.Fatalf("lock: %q %v", s, err)
+	}
+	show := &Show{Output: "plain", Offline: true}
+	show.Args.Module = "@git//" + repo + ":greet/greet.star@v1"
+	if s, err := run(show); err != nil || !strings.Contains(s, "required  curl\n") || !strings.Contains(s, "packages  p*\n") || !strings.Contains(s, "optional  -\n") {
+		t.Fatalf("show: %q %v", s, err)
+	}
+	show.Output = "json"
+	if s, err := run(show); err != nil || !strings.Contains(s, `"required": [`) || !strings.Contains(s, `"optional": []`) {
+		t.Fatalf("show json: %q %v", s, err)
+	}
+	show.Output, show.Args.Module = "plain", "site.star"
+	if s, err := run(show); err != nil || !strings.Contains(s, "required  -\n") {
+		t.Fatalf("show of a module without TOOLS: %q %v", s, err)
+	}
+	show.Args.Module = "no-such.star"
+	if _, err := run(show); err == nil {
+		t.Fatal("show of a missing file: no error")
 	}
 	if s, err := run(&List{}); err != nil || !strings.Contains(s, repo+"  v1   ") || !strings.HasSuffix(s, "cached\n") {
 		t.Fatalf("list: %q %v", s, err)

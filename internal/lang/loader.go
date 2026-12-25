@@ -66,6 +66,7 @@ type Loader struct {
 	stack []string
 	order []string
 	git   map[string]string // repo@ref -> its directory in the project
+	tools map[string]*Tools // a module's file (as positions name it) -> its TOOLS
 }
 
 type module struct {
@@ -89,7 +90,7 @@ func NewLoader(o LoaderOptions) (*Loader, error) {
 	if o.MaxSteps == 0 {
 		o.MaxSteps = DefaultMaxSteps
 	}
-	return &Loader{opts: o, root: root, dir: dir, cache: map[string]*module{}, git: map[string]string{}}, nil
+	return &Loader{opts: o, root: root, dir: dir, cache: map[string]*module{}, git: map[string]string{}, tools: map[string]*Tools{}}, nil
 }
 
 // Close releases the project root.
@@ -283,8 +284,19 @@ func (l *Loader) exec(label, filename string, src []byte) (starlark.StringDict, 
 		return nil, located(err)
 	}
 	g.Freeze()
+	if v, ok := g["TOOLS"]; ok {
+		t, ok := v.(*Tools)
+		if !ok {
+			return nil, fmt.Errorf("%s: TOOLS must be made by tools(...), not %s", label, v.Type())
+		}
+		l.tools[filename] = t
+	}
 	return g, nil
 }
+
+// ToolsOf is the TOOLS of the module loaded from filename, as positions name
+// it; nil when it declares none.
+func (l *Loader) ToolsOf(filename string) *Tools { return l.tools[filename] }
 
 // Predeclared are the names a module starts with: test files also get mock
 // and assert (.specs/sidera-course-test.md §2).

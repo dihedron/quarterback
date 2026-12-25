@@ -22,7 +22,10 @@ An operation that fails says why with an error kind, in the output, in its `op.e
 | Another run holds the host's lease. Wait for it to end; the error names it. A lease left by another user must be removed by hand: the error says where.
 
 | `missing_tool`
-| The host lacks a tool the operation needs, such as `systemctl` or a checksum program; the error names what was looked for. Install it, or use another operation.
+| The host lacks a tool the operation needs, such as `systemctl` or a checksum program, or one the module requires in its `TOOLS`; the error names what was looked for. Install it, or use another operation.
+
+| `undeclared`
+| The module that makes the call runs a command, or installs a package, that its `TOOLS` do not declare, or runs code sidera cannot read (`eval`, `sh -c`, a command in a variable). The error names the module, the script and its line. Declare the tool (<<What a module needs: `TOOLS`>>), or write the command in the script.
 
 | `permission`
 | The login user may not do what the operation asks. Add `_become = True`, or another user.

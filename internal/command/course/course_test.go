@@ -278,7 +278,7 @@ def main(ctx):
 	c := &Preflight{}
 	c.Args.Course = filepath.Join(dir, "site.star")
 	err := c.Execute(nil)
-	want := "site.star:6:22: src \"missing.yaml\": no such file in the project\nsite.star:9:29: src \"lost.sh\": no such file in the project\nsite.star:10:28: src \"gone\": no such file in the project"
+	want := "site.star:6:22: src \"missing.yaml\": no such file in the project\nsite.star:9:29: src \"lost.sh\": no such file in the project\nsite.star:10:28: src \"gone\": no such file in the project\nsite.star:12:13: cmd.sh: src is not a literal, so sidera cannot read the commands it runs"
 	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
 		t.Fatalf("err = %v", err)
 	}
@@ -346,6 +346,8 @@ def test_reads_the_project(ctx):
 	course := func(body string) string {
 		return `load("@op//pkg", "pkg")
 load("@op//service", "service")
+
+TOOLS = tools(provides = provides(packages = ["nginx"]))
 
 def deploy(ctx, hosts):
     for h in hosts:

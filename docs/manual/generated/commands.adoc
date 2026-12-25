@@ -374,6 +374,26 @@ List the pinned modules and whether their files are here and match.
 
 `sidera module list`
 
+==== sidera module show
+
+Show what a module needs and provides on its hosts: its TOOLS.
+
+`sidera module show [OPTIONS] MODULE`
+
+[cols="3,5"]
+|===
+| Argument or option | Meaning
+
+| `MODULE`
+| A file of the project, or a label @git//HOST/OWNER/REPO:PATH@REF pinned in sidera.lock
+
+| `-o`, `--output=plain\|json`
+| Rendering: plain or json (default: plain)
+
+| `--offline`
+| Fetch no module from Git: use the vendored copies and the cache only
+|===
+
 ==== sidera version
 
 Show the version and exit.

@@ -9,6 +9,11 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
+TOOLS = tools(
+    required = ["mount", "tr", "unshare"],
+    provides = provides(packages = ["openscap-scanner", "scap-security-guide"], tools = ["oscap"]),
+)
+
 PARAMS = params(
     hosts = param.string(default = "host:*", doc = "the hosts to score"),
     level = param.int(default = 2, doc = "CIS level: 1 or 2"),

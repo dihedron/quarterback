@@ -38,6 +38,7 @@ For an operation call, with the operation's descriptor from the plugin's manifes
 | A literal value has the input's type, and passes its enum and range | as `RecordType.build` reports at run time |
 | A literal option is valid (`_timeout` parses, `_become` is a user name, `_become` only on operations on hosts) | as `options.split` reports at run time |
 | A literal `src` of `cmd.*`, `file.*` and `local.*` names a file of the project | as now |
+| The commands of the scripts of `cmd.*` and the packages of `pkg.package` are in the base set or the module's `TOOLS` (`sidera-module-tools.md` §4.1) | `script cis/x.sh: line 3: runs curl, which the module does not declare in TOOLS` |
 
 A **literal** is a string, number, `True`, `False` or `None`, or a list, tuple or dict made of literals. Anything else (a name, a call, an f-string's `%`, an attribute) is not checked; the call's other arguments still are.
 

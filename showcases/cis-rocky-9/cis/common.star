@@ -3,6 +3,10 @@
 load("@op//cmd", "cmd")
 load("@op//file", "file")
 
+TOOLS = tools(
+    required = ["systemctl"],
+)
+
 def put(h, path, data, mode = "0644"):
     """Writes a file of root; true if it changed."""
     return file.content(h, path = path, data = data, mode = mode, owner = "root", group = "root", _become = True).changed
