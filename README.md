@@ -10,7 +10,19 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.8.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.9.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.9.0:
+
+- **Text in courses** ([spec](.specs/sidera-course-text.md)):
+  - `re.match`, `re.search`, `re.find_all`, `re.split`, `re.sub` and `re.escape`, on RE2. Their time is linear in the text, and each call counts against the step budget by the text's size. `course preflight` compiles the patterns written as literals.
+  - `yaml.encode`: keys sorted, no anchors or tags, and strings quoted where a YAML 1.1 or 1.2 reader would take them for something else. With a secret in the value, the result is a secret.
+  - `format.table`, for aligned columns.
+  - `log.*(style = "ok" | "warn" | "error" | "em")`, painted by the terminal output when it shows colours.
+
+Before upgrading:
+
+- `re` and `format` are new predeclared names, and `style` is now a reserved field of `log.*`: a course that uses them as its own names must rename them.
 
 New in 0.8.0:
 
@@ -136,7 +148,7 @@ Known limits:
 - `host_key` can be set in `fleet.star` and at run time, not in YAML or INI fleets.
 - A module from Git that calls `local.write` writes into the project that loads it, as any module does.
 - In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
-- Courses have no regular expressions (B-32), no formatted or coloured output (B-33) and no `yaml.encode` (B-34) yet.
+- `re` has no backreferences or lookaround (RE2), and `re.sub` takes no function. A style applies to a whole message.
 - Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
