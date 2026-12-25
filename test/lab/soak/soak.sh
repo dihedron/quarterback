@@ -183,7 +183,12 @@ fault() {
 	netem) lxp exec "$v" -- sh -c 'tc qdisc add dev eth0 root netem delay 300ms loss 5%' || true ;;
 	drop) lxp exec "$v" -- sh -c 'iptables -I INPUT -p tcp --dport 22 -j DROP 2>/dev/null || nft add table inet soak' || true ;;
 	fill) lxp exec "$v" -- sh -c 'dd if=/dev/zero of=/tmp/soak-fill bs=1M count=100000 2>/dev/null; true' || true ;;
-	plugin) pkill -9 -f "$STATE/sidera.*plugin" 2>/dev/null || pkill -9 -P "$(pgrep -n -f "$STATE/sidera" || echo 1)" 2>/dev/null || true ;;
+	# the children of the newest sidera, never of PID 1: with no sidera
+	# running that would kill every process of the user's own (a logout)
+	plugin)
+		pkill -9 -f "$STATE/sidera.*plugin" 2>/dev/null ||
+			{ p=$(pgrep -n -f "$STATE/sidera") && pkill -9 -P "$p"; } 2>/dev/null || true
+		;;
 	esac
 }
 
