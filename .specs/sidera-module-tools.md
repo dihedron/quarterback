@@ -77,7 +77,7 @@ A failure is `kind = "undeclared"`, naming the module, the call site and the too
 
 ### 4.3 On the hosts
 
-Only `required` tools are looked for on hosts. Before the first operation a module's code runs on a host, the engine checks that module's `required` on that host, through `Executor.Features` and its per-run cache (§10), as the call's user. A missing one fails that operation with `kind = "missing_tool"`, naming the module, the host and every missing required tool, sorted: "patroni/cluster.star: host node2: needs systemctl, which is not installed". In check mode it is a warning, as every `missing_tool` (`preflightKinds`).
+Only `required` tools are looked for on hosts. Before the first operation a module's code runs on a host, the engine checks that module's `required` on that host, through the feature test of §10 and its per-run cache, as the login user (as `Executor.Features` does for every operation), with the preamble's fixed `PATH`: a tool that only root's `PATH` has is not found. A missing one fails that operation with `kind = "missing_tool"`, naming the module, the host and every missing required tool, sorted: "patroni/cluster.star: host node2: needs systemctl, which is not installed". In check mode it is a warning, as every `missing_tool` (`preflightKinds`).
 
 `provides.tools` are not looked for: the module brings them. `optional` tools are not looked for either; a module that wants to know asks, with a value (section 5).
 
