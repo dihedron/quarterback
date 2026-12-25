@@ -10,7 +10,16 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.9.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.10.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.10.0:
+
+- **Secret sources** ([spec](.specs/sidera-secret-sources.md)): a plugin pinned in `sidera.lock` can serve a secret backend, so that a course writes `secret("vault:kv/db#password")`. sidera reads each reference once per run, keeps the value in memory only, masks it everywhere, and gives the plugin back its leases when the run ends, however it ends. A plugin's own settings take `env:` and `file:` secrets only. `course preflight` reports a reference to a backend that no plugin serves, and `sidera plugin list` shows which plugin serves which backend. Plugin authors get `sdk.Plugin.Secrets` and the `sdktest.SecretSource` check. The plugins for Vault and OpenBao (`vault:`) and for SOPS files (`sops:`) come next, as releases of their own.
+
+Before upgrading:
+
+- The plugin protocol gains the `SecretSource` service and `Manifest.secret_backends`. Plugins keep working unrebuilt.
+- A secret reference to a backend other than `env:` or `file:` that no plugin serves is now a `course preflight` finding.
 
 New in 0.9.0:
 
@@ -149,7 +158,7 @@ Known limits:
 - A module from Git that calls `local.write` writes into the project that loads it, as any module does.
 - In a simulation, `if`, `len()` or a loop on an Unknown stops the run at the next operation call, because Starlark cannot fail them where they happen; comparing an Unknown with a known value gives `False` silently. Test with `is_known()` first.
 - `re` has no backreferences or lookaround (RE2), and `re.sub` takes no function. A style applies to a whole message.
-- Only `env:` and `file:` secrets resolve (B-7); fleet plugins cannot set jump hosts or passwords (B-9).
+- No `vault:` or `sops:` plugin is released yet (B-7, parts 2 and 3); fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
 - Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
