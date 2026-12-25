@@ -1,6 +1,6 @@
 # Library modules on several operating systems
 
-- **Status:** Proposed (2026-12-26), waiting for approval
+- **Status:** Approved (2026-12-26)
 - **Backlog:** B-39 (B-10 for the BSD part)
 - **Code:** `sidera-module-library`, except section 6, which is in the engine
 - **Related specs:** `sidera-module-tools.md` (`TOOLS`), `sidera-git-modules.md` §10 (the library), `sidera-lab.md`
@@ -9,7 +9,7 @@
 
 One course deploys the same software on any mix of supported systems: an OpenBao cluster on three Rocky hosts, on five hosts of four distributions, and later on five BSD hosts. The course does not say which system a host runs: the module asks each host and adapts.
 
-Modules in scope: `openbao`, `iam` (OpenLDAP and Keycloak), and `kafka`, which does not exist yet and is written for several systems from the start.
+Modules in scope: `openbao`, `iam` (OpenLDAP and Keycloak), `patroni` (not on Alpine: 3.7), and `kafka`, which does not exist yet and is written for several systems from the start.
 
 | Family (`facts` `os.family`) | Systems tested | Init | Packages |
 |---|---|---|---|
@@ -18,7 +18,7 @@ Modules in scope: `openbao`, `iam` (OpenLDAP and Keycloak), and `kafka`, which d
 | `alpine` | Alpine 3.23 | OpenRC | apk |
 | `freebsd` | second stage (section 6) | rc.d | pkg |
 
-Not goals: `patroni` (PGDG has no Alpine packages, so it needs a design of its own); the `cis` modules, each written for one system by nature; opening ports in a host's firewall, which stays the course's job; processors other than amd64 and arm64.
+Not goals: `patroni` on Alpine; the `cis` modules, each written for one system by nature; opening ports in a host's firewall, which stays the course's job; processors other than amd64 and arm64.
 
 ## 2. What ties the modules to Debian today
 
@@ -27,6 +27,7 @@ Not goals: `patroni` (PGDG has no Alpine packages, so it needs a design of its o
 | `openbao` | the `.deb`, installed with `apt-get` and checked with `dpkg-query`; the user and the systemd unit come from that package; `linux_amd64` is fixed |
 | `iam/openldap.star` | `debconf` preseeding; `/etc/default/slapd`; `/etc/ldap`; the group `openldap`; `systemctl restart` |
 | `iam/keycloak.star` | the package name `openjdk-21-jre-headless`; the systemd unit; `/usr/sbin/nologin` |
+| `patroni` | the PGDG repository for apt and its codename; `postgresql-common`; the paths `/usr/lib/postgresql` and `/var/lib/postgresql`; the locale of each host (3.7); etcd's `linux-amd64` archive |
 | all | `daemon_reload = True`, which `service.service` refuses on a host without systemd |
 
 The engine's own operations (`pkg`, `service`, `user`, `file`) already work on the three Linux families.
@@ -90,6 +91,21 @@ A new module for three or five hosts, in KRaft mode (no ZooKeeper), each host bo
 - The cluster ID is a setting, so that every member formats its storage with the same one. Storage is formatted once and never again.
 - `topic(h, name, partitions, replication)` creates a topic once. `ready(hosts)` succeeds when all the controllers are in the quorum and no partition is under-replicated.
 
+### 3.7 Patroni
+
+Debian and RHEL-like hosts, mixed or not. Alpine is refused, before any change, because PostgreSQL's own repository (PGDG) has no packages for it; the manual and the README say so.
+
+| Family | Repository | Packages | Binaries | Data |
+|---|---|---|---|---|
+| `debian` | PGDG apt | `postgresql-17`, `patroni`, `python3-psycopg2` | `/usr/lib/postgresql/17/bin` | `/var/lib/postgresql/17` |
+| `redhat` | PGDG yum, and EPEL if a dependency needs it (`epel = True`) | `postgresql17-server`, `patroni`, `python3-psycopg2` | `/usr/pgsql-17/bin` | `/var/lib/pgsql/17` |
+
+- **Sorting.** Replicas copy the primary's files byte for byte, indexes included. The order of text comes from each host's C library, and it differs between versions of glibc. With a locale such as `en_US.UTF-8`, a replica on another distribution would therefore search its indexes in the wrong order: wrong answers and broken unique constraints, with no error. The module makes the cluster with an order that no C library decides: PostgreSQL's builtin provider with `C.UTF-8` from version 17, and the locale `C` before. This is so on every cluster, mixed or not. A column that needs the order of a language can use an ICU collation only where every member has the same version of ICU; the manual says so.
+- **Existing clusters.** `initdb` runs once, so a cluster made earlier keeps its locale. The module refuses to add a host to a cluster whose databases use a `libc` order other than `C` when its hosts are not all of the same system and version.
+- **Versions.** All members run the same major version of PostgreSQL. Minor versions may differ for a while, as during an update.
+- **The signing key** of the yum repository is another one than apt's. Its fingerprint is pinned in the module too.
+- **BSD.** FreeBSD has ports of PostgreSQL 17 and etcd, but no port of Patroni was found on 2026-12-26, and etcd publishes no BSD binaries. It is possible, and is decided after `openbao` runs there.
+
 ## 4. Threat model
 
 | ID | Threat | Mitigation |
@@ -99,7 +115,8 @@ A new module for three or five hosts, in KRaft mode (no ZooKeeper), each host bo
 | **T-PLAT-03** | A service definition written by the module is weaker than the package's | The units keep the package's hardening (`NoNewPrivileges`, `ProtectSystem`, no core dumps). OpenRC has fewer means: a user of its own and file modes; the manual says so. |
 | **T-PLAT-04** | SELinux is switched off to make a module work | The modules never change SELinux's mode. The lab runs Rocky and Alma in enforcing mode, and fails on a denial for these services in the audit log. |
 | **T-PLAT-05** | Secrets show in service files or process lists | They stay in files readable by the service's user or by root only, or go through `secret_env`, as today. |
-| **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4). |
+| **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4, 3.7). |
+| **T-PLAT-07** | Indexes that are silently wrong on a replica with another C library | The order of text is PostgreSQL's own, or `C` (3.7); the lab checks it on a mixed cluster. |
 
 ## 5. Tests and acceptance
 
@@ -110,7 +127,8 @@ The library's lab gets machines of each family. A release needs all of these to 
 1. OpenBao, Kafka: five hosts, one each of Ubuntu, Debian, Rocky, Alma and Alpine.
 2. OpenBao, Kafka: three Rocky hosts.
 3. OpenLDAP on each family. Keycloak on Ubuntu, Rocky and Alpine, logging in people of an OpenLDAP that runs on another family.
-4. In the mixed clusters, the active member (or controller) is stopped, another one takes over, and the first one rejoins. Every member's service is running again after a restart of its host.
+4. Patroni: three hosts of Ubuntu, Debian and Rocky; three Rocky hosts. On the mixed one, a table with an index over accented and mixed-case text gives the same rows in the same order on every member, and `amcheck` finds no error on any.
+5. In the mixed clusters, the active member (or controller) is stopped, another one takes over, and the first one rejoins. Every member's service is running again after a restart of its host.
 
 ## 6. Second stage: BSD
 
@@ -128,8 +146,9 @@ FreeBSD comes first, with the engine's work specified on its own. Then `lib/plat
 1. `lib/platform.star`, its tests, and the lab with several systems.
 2. `openbao`.
 3. `iam`: Keycloak, then OpenLDAP.
-4. `kafka`.
-5. A release of the library, with the manuals updated.
-6. FreeBSD: the engine, the lab, then `openbao`.
+4. `patroni`.
+5. `kafka`.
+6. A release of the library, with the manuals updated.
+7. FreeBSD: the engine, the lab, then `openbao`.
 
 Each step is a pull request of its own.
