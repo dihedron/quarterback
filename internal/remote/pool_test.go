@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -138,6 +139,19 @@ func TestPool(t *testing.T) {
 	for range 2 {
 		if f, err := p.Features(t.Context(), h, []string{"sh", "no-such-tool"}); err != nil || f["sh"] == "" || len(f) != 1 {
 			t.Errorf("%v, %v", f, err)
+		}
+	}
+
+	// a bash scriptlet runs once bash is found, and the lookup is remembered
+	if _, err := exec.LookPath("bash"); err == nil {
+		for range 2 {
+			r, err := p.Exec(t.Context(), h, "", &pluginv1.ExecRequest{Interpreter: "bash", Script: `a=(1 2); echo "${a[1]}"`})
+			if err != nil || string(r.GetStdout()) != "2\n" {
+				t.Errorf("bash: %v, %v", r, err)
+			}
+		}
+		if p.hosts[h].features["bash"] == "" {
+			t.Error("bash was not looked up")
 		}
 	}
 

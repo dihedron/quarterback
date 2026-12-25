@@ -33,7 +33,7 @@ The engine sends the whole program on the standard input of `/bin/sh -s`, throug
 
 Keep scriptlets in files of their own and embed them, with `//go:embed`, as the example does; never build shell code by joining strings in Go. Pass values as `Args`, which arrive as they are, without quoting.
 
-`Interpreter: "bash"` runs the scriptlet with `bash`, which not every host has: ask `Features` first and use an `sh` fallback, or fail with `missing_tool`. `Interpreter: "raw"` runs `Text` as a command line for the login shell, for a host without a working `sh`; it has no `srlib`, no arguments, no environment and no other user.
+`Interpreter: "bash"` runs the scriptlet with `bash`, which not every host has: the engine looks it up first and fails with `missing_tool`, running nothing, when the host has none. A plugin with an `sh` fallback asks `Features` first, or runs the fallback on `missing_tool`. `Interpreter: "raw"` runs `Text` as a command line for the login shell, for a host without a working `sh`; it has no `srlib`, no arguments, no environment and no other user.
 
 === What a scriptlet leaves
 
