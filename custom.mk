@@ -61,6 +61,10 @@ lab: ## run the engine against real targets in containers (Debian, AlmaLinux, Al
 lab-vms: ## run the engine against the virtual machines of test/lab, restarts included; needs LXD and "test/lab/lab.sh up"
 	@test/lab/lab.sh test
 
+.PHONY: lab-bsd
+lab-bsd: ## run the engine against FreeBSD, OpenBSD and NetBSD, restarts included (test/lab/bsd); needs LXD and QEMU
+	@test/lab/bsd/lab.sh test
+
 # FUZZTIME is how long make fuzz runs each fuzz target
 FUZZTIME ?= 30s
 

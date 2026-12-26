@@ -34,3 +34,6 @@ build/
 /test/lab/soak/.state/
 /test/lab/soak/.soak/
 /test/lab/soak/.sidera/
+
+# images, keys and the fleet of the lab of BSD machines
+/test/lab/bsd/.state/

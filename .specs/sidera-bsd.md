@@ -109,16 +109,13 @@ The other file operations, `system.reboot` and password hashes have not been tri
 
 ## 5. The lab
 
-The three machines join `test/lab`, next to the Linux ones. Their images are made once, by a script, from the official ones:
+`test/lab/bsd` holds the three machines, in an LXD project of their own (`sidera-lab.md` §6). LXD runs all three with its legacy BIOS. Their images are made once, by a script, from the official ones:
 
 - FreeBSD: the cloud image, which reads cloud-init's data;
 - OpenBSD: the installer with a response file;
 - NetBSD: the live image, prepared over its serial console.
 
-This was done by hand with QEMU, and it works. Two things are open, and step 1 settles them:
-
-- LXD should run the prepared images, to have the lab's network and snapshots. If it does not, QEMU runs them on the lab's bridge.
-- LXD has no agent on a BSD, so the plugin cannot read the host keys. The script puts them in the image and in the lab's fleet instead.
+LXD has no agent on a BSD, so the plugin cannot read the host keys: the script records them when it makes an image.
 
 `TestMachines` runs the same suite on the three. Its checks use GNU `stat`, `/etc/shadow` and `/proc`, and are changed to what every system has. CI keeps running the containers only: the scriptlets' new branches also get unit tests, with fake tools in the `PATH`.
 

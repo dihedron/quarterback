@@ -9,7 +9,7 @@ Status: built (`test/lab`). It completes the container lab of `make lab`, which 
 - Be prepared by sidera itself, so that the lab is also its first user.
 - In the end, replace the lab scripts of ligo, veho and similar projects by courses (section 5).
 
-Not goals: a BSD target (B-10), load and soak runs (plan M10).
+Not goals: load and soak runs (plan M10).
 
 ## 2. The machines
 
@@ -49,3 +49,13 @@ The design is that of the labs of ligo, veho and lxd-spiffe: the fallback for a 
 ## 5. Towards labs written as courses
 
 The LXD objects and the machines are courses since the LXD plugin (backlog B-17), `host_key` and `local.write`: the plugin checks the tag of section 4, the host keys are read through the agent, and the confirmation of `down` is a required parameter. `lab.sh` keeps what a course does not do: the preflight, the SSH key, `status`, `ssh`, `stop` and `test`. Next: the labs of ligo and veho.
+
+## 6. The BSD machines
+
+`test/lab/bsd/lab.sh` runs FreeBSD, OpenBSD and NetBSD (`sidera-bsd.md` §5) in an LXD project, a pool and a network of their own, so that either lab can be reset while the other is in use. `make lab-bsd` runs `TestMachines` on them.
+
+- **Images:** `image.py` downloads the official image of each system, checks it against the checksum kept in the script, and starts it in QEMU. It drives the serial console until the system takes the lab's SSH key; `files/prepare.sh` then adds the user `deploy`, `doas` and the service `lab`. This happens once, in about five minutes, and needs QEMU and `genisoimage`. The images stay in `.state`.
+- **Host keys:** LXD has no agent on a BSD. `image.py` records the host key while it prepares the image, over a port of the control machine only, and `lab.sh` writes it in the fleet. Every machine made from an image has its key.
+- **Start:** LXD's legacy BIOS (`security.csm`). NetBSD did not come up with LXD's UEFI.
+- **Reset:** a machine is removed and made again from its image.
+- **Checks:** `down` and `up` touch only objects tagged `user.sidera-bsd=yes`.
