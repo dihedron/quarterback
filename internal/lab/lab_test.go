@@ -222,16 +222,25 @@ func TestCourse(t *testing.T) {
 		"fleet.star":  inv.String(),
 		// .specs/sidera-module-tools.md: what each family has, and a missing tool
 		"tools.star": `load("@op//facts", "facts")
+
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["uname"], optional = ["no-such-tool"])
 def main(ctx):
     return sorted(parallel(ctx.fleet.all(), lambda h: (h.name, facts.tools(h, names = ["sh", "uname", "no-such-tool"]).out.missing)).values())
 `,
 		"missing.star": `load("@op//facts", "facts")
+
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["no-such-tool"])
 def main(ctx):
     return parallel(ctx.fleet.all(), lambda h: facts.tools(h, names = ["no-such-tool"]).out.missing).values()
 `,
 		"site.star": `load("@op//cmd", "cmd")
+
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["uname"])
 def main(ctx):
     hosts = ctx.fleet.all()
