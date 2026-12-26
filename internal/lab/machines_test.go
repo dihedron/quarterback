@@ -3,6 +3,7 @@
 package lab
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"os"
@@ -58,7 +59,8 @@ func TestMachinesCourse(t *testing.T) {
 }
 
 // TestMachines runs the operations on the virtual machines of test/lab, over
-// SSH: "lab.sh test" resets them first (.specs/sidera-lab.md).
+// SSH: "lab.sh test" resets them first (.specs/sidera-lab.md). That of
+// test/lab/bsd names its own project and gateway.
 func TestMachines(t *testing.T) {
 	state := os.Getenv("SIDERA_LAB")
 	if state == "" {
@@ -66,7 +68,7 @@ func TestMachines(t *testing.T) {
 	}
 	// the fleet as sidera builds it: the LXD plugin of sidera.lock lists
 	// the machines with the host keys it read through LXD's agent
-	const project = "../../test/lab"
+	project := cmp.Or(os.Getenv("SIDERA_LAB_PROJECT"), "../../test/lab")
 	cfg, err := config.Load(project)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +87,7 @@ func TestMachines(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := newFixture(t, "10.247.0.1")
+	f := newFixture(t, cmp.Or(os.Getenv("SIDERA_LAB_GATEWAY"), "10.247.0.1"))
 	for _, h := range inv.All().Hosts() {
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
@@ -99,7 +101,7 @@ func TestMachines(t *testing.T) {
 			defer pool.Close()
 			m := machine{pool, h}
 			in := func(script string) string {
-				r, err := m.Exec(t.Context(), nil, "", &pluginv1.ExecRequest{Name: "lab", Script: script})
+				r, err := m.Exec(t.Context(), nil, "", &pluginv1.ExecRequest{Name: "lab", Script: gnuStat + script})
 				if err != nil || r.GetExitCode() != 0 {
 					t.Fatalf("%s: exit code %d, %s, %v", script, r.GetExitCode(), r.GetStderr(), err)
 				}
@@ -110,18 +112,30 @@ func TestMachines(t *testing.T) {
 				labels(t, f, m, in)
 			}
 
-			before := in("cat /proc/sys/kernel/random/boot_id")
+			const boot = "cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.boottime"
+			before := in(boot)
 			start := time.Now()
 			if _, err := evaluate(t, f.std, m, f.root, `system.reboot(h, timeout = "5m").out.seconds`); err != nil {
 				t.Fatalf("reboot: %v", err)
 			}
 			t.Logf("rebooted in %s", time.Since(start).Round(time.Second))
-			if after := in("cat /proc/sys/kernel/random/boot_id"); after == before {
+			if after := in(boot); after == before {
 				t.Error("it did not reboot")
+			}
+			if name := in("uname -n"); name != "lab-"+h.Name+".example.com" {
+				t.Errorf("the host name after the reboot is %s", name)
 			}
 		})
 	}
 }
+
+// gnuStat gives the BSDs the two formats of GNU's "stat -c" that the checks use.
+const gnuStat = `case $(uname -s) in *BSD)
+	stat() {
+		command stat -f "$(printf %s "$2" | sed 's/%U/%Su/; s/%a/%Mp%Lp/')" "$3" | sed -E 's/(^| )0([0-7]{3})$/\1\2/'
+	} ;;
+esac
+`
 
 // labels: a file keeps the SELinux label the policy has for its name, whether
 // it is new or replaced. What mv brings along is the label of the directory.

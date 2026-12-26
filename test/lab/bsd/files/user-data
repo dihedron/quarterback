@@ -1,0 +1,6 @@
+#cloud-config
+runcmd:
+  - mkdir -p -m 700 /root/.ssh
+  - echo '@KEY@' >/root/.ssh/authorized_keys
+  - echo 'PermitRootLogin prohibit-password' >>/etc/ssh/sshd_config
+  - service sshd restart

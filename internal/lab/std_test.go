@@ -92,6 +92,10 @@ type fixture struct {
 func newFixture(t *testing.T, gateway string) *fixture {
 	t.Helper()
 	root := t.TempDir()
+	// OpenBSD and NetBSD do not know the other kind
+	if err := os.WriteFile(filepath.Join(root, "bcrypt"), []byte("$2b$08$abcdefghijklmnopqrstuuEuTnUqlzh2Urjs2SrsUWfM7R.QA10.u" /* gitleaks:allow: of a password of the lab */), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "hash"), []byte("$6$salt$wH1sEYaaTZzdlsNu96.j6lPYpR.WZDu/F09FSlQdhN7G27dLwMDF1RN7jL5Pt28Kz6AV0dFazhJalggqCSQrD." /* gitleaks:allow: of a password of the lab */), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +128,7 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 	const sum = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7" // of "data"
 	in("mkdir /w")
 	in("mkdir /w/shared && touch /w/shared/item && chmod 600 /w/shared/item && chown nobody /w/shared && ln -s /w/shared /w/alias")
-	in("mkdir -m 775 /w/people /w/daemon && chgrp 1000 /w/people && chgrp 10 /w/daemon && ln -s daemon /w/link && ln -s /w/daemon /w/shared/link && chown -h nobody /w/shared/link")
+	in("mkdir -m 775 /w/people /w/daemon && chgrp 1000 /w/people && chgrp 1 /w/daemon && ln -s daemon /w/link && ln -s /w/daemon /w/shared/link && chown -h nobody /w/shared/link")
 	in("mkdir -m 1777 /w/sticky && touch /w/sticky/theirs /w/sticky/ours && mkdir /w/sticky/dir && chown nobody /w/sticky/theirs /w/sticky/dir")
 	for _, expr := range []string{
 		`file.attrs(h, path = "/w/shared/item", mode = "0644")`,
@@ -153,9 +157,19 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 	if in(`[ "$(stat -c %a /w/shared/item)" = 600 ] && [ "$(ls -A /w/shared | xargs)" = "item link" ] && [ "$(ls -A /w/sticky | sort | xargs)" = "dir ours theirs" ] && [ -z "$(ls -A /w/people /w/daemon /w/sticky/dir | grep -v :)" ] && echo ok`) != "ok" {
 		t.Error("unexpected change in shared directory")
 	}
+	rsync, hash, kept := "rsync", "hash", `'ann:$6$salt$' /etc/shadow`
+	switch family {
+	case "freebsd":
+		kept = `'ann:$6$salt$' /etc/master.passwd`
+	case "openbsd":
+		rsync = "rsync--" // the plain one of its flavours
+		hash, kept = "bcrypt", `'ann:$2b$08$' /etc/master.passwd`
+	case "netbsd":
+		hash, kept = "bcrypt", `'ann:$2b$08$' /etc/master.passwd`
+	}
 	// some images have it
-	if _, err := evaluate(t, f.std, target, f.root, `pkg.package(h, name = "rsync", state = "absent")`); err != nil {
-		t.Fatal(err)
+	if _, err := evaluate(t, f.std, target, f.root, `pkg.package(h, name = "`+rsync+`", state = "absent")`); err != nil {
+		t.Error(err)
 	}
 	for _, c := range []struct {
 		call  string
@@ -191,25 +205,25 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 			`[ "$(id -u ann) $(id -gn ann)" = "4001 ops" ] && id -nG ann | grep -q extra && [ -d /home/ann2 ] && echo ok`},
 		{`user.user(h, name = "ann", groups = [])`, `id -nG ann | grep -q extra || echo ok`},
 		{`user.user(h, name = "ann", groups = ["extra"], append = True)`, `id -nG ann | grep -q extra && echo ok`},
-		{`user.user(h, name = "ann", password_hash = secret("file:` + f.root + `/hash"))`, `grep -qF 'ann:$6$salt$' /etc/shadow && echo ok`},
+		{`user.user(h, name = "ann", password_hash = secret("file:` + f.root + `/` + hash + `"))`, `grep -qF ` + kept + ` && echo ok`},
 		{`user.user(h, name = "svc", system = True, create_home = False)`, `[ "$(id -u svc)" -lt 1000 ] && [ ! -e /home/svc ] && echo ok`},
 		{`user.user(h, name = "ann", state = "absent", remove_home = True)`, `grep -q '^ann:' /etc/passwd || [ -e /home/ann2 ] || echo ok`},
 		{`user.group(h, name = "extra", state = "absent")`, `grep -q '^extra:' /etc/group || echo ok`},
 
-		{`pkg.package(h, name = "rsync")`, `command -v rsync >/dev/null && echo ok`},
-		{`pkg.package(h, name = "rsync", state = "absent")`, `command -v rsync >/dev/null || echo ok`},
-		{`pkg.package(h, name = "rsync", state = "latest", update_cache = True)`, `command -v rsync >/dev/null && echo ok`},
+		{`pkg.package(h, name = "` + rsync + `")`, `command -v rsync >/dev/null && echo ok`},
+		{`pkg.package(h, name = "` + rsync + `", state = "absent")`, `command -v rsync >/dev/null || echo ok`},
+		{`pkg.package(h, name = "` + rsync + `", state = "latest", update_cache = True)`, `command -v rsync >/dev/null && echo ok`},
 
-		{`service.service(h, name = "lab", state = "started", enabled = True)`, `pgrep -f 'sleep infinit[y]' >/dev/null && echo ok`},
+		{`service.service(h, name = "lab", state = "started", enabled = True)`, `pgrep -f 'sleep (infinity|99999[9])' >/dev/null && echo ok`},
 		{`service.service(h, name = "packaged", daemon_reload = True)`, `systemctl show -p FragmentPath packaged | grep -q =/etc/ && echo ok`},
 		{`service.service(h, name = "lab", daemon_reload = True)`, `echo ok`},
-		{`service.service(h, name = "lab", state = "stopped")`, `pgrep -f 'sleep infinit[y]' >/dev/null || echo ok`},
+		{`service.service(h, name = "lab", state = "stopped")`, `pgrep -f 'sleep (infinity|99999[9])' >/dev/null || echo ok`},
 		{`service.service(h, name = "lab", enabled = False)`, `echo ok`},
 		{`system.hostname(h, name = "lab-` + family + `.example.com")`, `[ "$(uname -n)" = lab-` + family + `.example.com ] && echo ok`},
 	} {
 		t.Run(strings.SplitN(c.call, "(", 2)[0], func(t *testing.T) {
 			if strings.Contains(c.call, "daemon_reload") {
-				if family == "alpine" {
+				if family == "alpine" || strings.HasSuffix(family, "bsd") {
 					t.Skip("for systemd")
 				}
 				// systemd has loaded a package's unit when one of the same name

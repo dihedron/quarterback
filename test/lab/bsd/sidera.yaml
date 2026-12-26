@@ -1,0 +1,3 @@
+# The BSD machines as a project of sidera: lab.sh writes the fleet, with the
+# host keys that image.py recorded.
+fleet: [.state/fleet.star]
