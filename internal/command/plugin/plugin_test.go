@@ -88,24 +88,7 @@ func TestMain(m *testing.M) {
 	})
 }
 
-const site = `
-REQUIRES = requires(sidera = "[0.1.0,)", plugins = {"say": "[0.1.0,0.2.0)"})
-
-load("@op//say", "say")
-load("@op//cmd", "cmd")
-
-PARAMS = params(text = param.string(default = "hello"))
-
-def main(ctx):
-    r = say.say(text = ctx.params.text, token = secret("env:SR_TEST_TOKEN"))
-    return {"hosts": [h.name for h in ctx.fleet.all()], "text": r.out.text}
-
-def word(ctx):
-    return say.say(text = "w", token = secret("say:w")).out.text
-
-def reach(ctx):
-    cmd.run(ctx.fleet.host("listed"), argv = ["true"])
-`
+var mainSrc = testFile("main.star")
 
 // TestCommands walks through a project: install, list, show, run.
 func TestCommands(t *testing.T) {
@@ -181,7 +164,7 @@ func TestCommands(t *testing.T) {
 	show.Args.Name = "nope"
 	fails(show, exitcode.Failed, "no operation")
 
-	if err := os.WriteFile("site.star", []byte(site), 0o600); err != nil {
+	if err := os.WriteFile("main.star", []byte(mainSrc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// the plugin needs a setting: installing it did not, running it does
@@ -199,7 +182,7 @@ func TestCommands(t *testing.T) {
 		c.Args.Course = target
 		return c
 	}
-	ok(run("site.star"), `"hosts":["listed"]`, `"text":"no *** hello ***"`, `"op_timeout":"1m0s"`)
+	ok(run("main.star"), `"hosts":["listed"]`, `"text":"no *** hello ***"`, `"op_timeout":"1m0s"`)
 	if strings.Contains(b.String(), "t0k3n-value") || strings.Contains(b.String(), "k3y-value") {
 		t.Errorf("the token is in the output:\n%s", b.String())
 	}
@@ -209,21 +192,21 @@ func TestCommands(t *testing.T) {
 		t.Errorf("plugins.json: %s, %v", p, err)
 	}
 	// a plugin's secret, masked like the others
-	ok(run("site.star:word"), `"no *** w ***"`)
+	ok(run("main.star:word"), `"no *** w ***"`)
 	if strings.Contains(b.String(), "w0rd-w") {
 		t.Errorf("the secret is in the output:\n%s", b.String())
 	}
 	// the error goes to the terminal, not through the event bus
-	fails(run("site.star", "text=fail"), exitcode.Failed, "bad token ***")
-	fails(run("site.star:reach"), exitcode.Failed, "host listed: cmd.run: dial tcp 127.0.0.1:1")
+	fails(run("main.star", "text=fail"), exitcode.Failed, "bad token ***")
+	fails(run("main.star:reach"), exitcode.Failed, "host listed: cmd.run: dial tcp 127.0.0.1:1")
 	lint := &course.Preflight{}
-	lint.Args.Course = "site.star"
+	lint.Args.Course = "main.star"
 	ok(lint, "ok", "@op//say")
 
 	// Versions that do not fit (.specs/sidera-versions.md §4): each command
 	// says all that is wrong, and the plugin gets no settings: the key that
 	// they need is not even looked up.
-	if err := os.WriteFile("old.star", []byte(strings.Replace(site, "[0.1.0,0.2.0)", "[0.2.0,)", 1)), 0o600); err != nil {
+	if err := os.WriteFile("old.star", []byte(strings.Replace(mainSrc, "[0.1.0,0.2.0)", "[0.2.0,)", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("old_test.star", []byte("load(\"//old.star\", \"main\")\n\ndef test_x(ctx):\n    pass\n"), 0o600); err != nil {
@@ -265,7 +248,7 @@ func TestCommands(t *testing.T) {
 	ok(&List{}, "does not work with this sidera", "[0.1.0,)")
 	metadata.Version = "0.1.0"
 	t.Setenv("SR_TEST_KEY", "k3y-value")
-	ok(run("site.star"), `"hosts":["listed"]`)
+	ok(run("main.star"), `"hosts":["listed"]`)
 	metadata.Version = "0.0.0"
 	inv := &fleet.Show{Fleet: []string{"plugin:say"}}
 	ok(inv, "listed")
@@ -302,7 +285,7 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	fails(&showconfig.Show{}, exitcode.Usage, "want settings")
-	fails(run("site.star"), exitcode.Usage, "want settings")
+	fails(run("main.star"), exitcode.Usage, "want settings")
 	fails(inv, exitcode.Usage, "want settings")
 	if err := os.Remove(config.File); err != nil {
 		t.Fatal(err)
@@ -314,7 +297,7 @@ func TestCommands(t *testing.T) {
 	fails(&List{}, exitcode.Usage, plugin.Lockfile)
 	fails(&operation.List{}, exitcode.Usage, plugin.Lockfile)
 	fails(show, exitcode.Usage, plugin.Lockfile)
-	fails(run("site.star"), exitcode.Usage, plugin.Lockfile)
+	fails(run("main.star"), exitcode.Usage, plugin.Lockfile)
 	fails(lint, exitcode.Usage, plugin.Lockfile)
 	fails(inv, exitcode.Usage, plugin.Lockfile)
 }

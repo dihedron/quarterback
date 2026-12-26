@@ -103,7 +103,7 @@ func run(t *testing.T, tr Transport, src string) (starlark.Value, *sink, error) 
 func runSet(t *testing.T, set *Set, bus *event.Bus, red *redact.Redactor, src string) (starlark.Value, error) {
 	t.Helper()
 	dir := t.TempDir()
-	file := filepath.Join(dir, "site.star")
+	file := filepath.Join(dir, "main.star")
 	if err := os.WriteFile(file, []byte("load(\"@op//demo\", \"demo\")\nload(\"@op//cloud\", \"cloud\")\n"+src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -135,15 +135,7 @@ func runSet(t *testing.T, set *Set, bus *event.Bus, red *redact.Redactor, src st
 
 func TestOperations(t *testing.T) {
 	tr := &files{m: map[string]string{}}
-	v, out, err := run(t, tr, `
-def main(ctx):
-    a = ctx.fleet.host("a")
-    r = [demo.content(a, path = "/etc//x", data = "hi", _name = "label", _become = "www") for _ in range(2)]
-    fan = parallel(ctx.fleet.all(), lambda h: demo.content(h, path = "/y-" + h.name, data = "" if h.name == "b" else "1"))
-    cond = demo.keypair()
-    return [(x.ok, x.changed, x.skipped, x.out.size, x.diff, x.host.name, x.op) for x in r] + [
-        fan.any_changed, fan.changed().names(), cond.changed, cond.host, type(cond.out.private), cond.out.private.ref]
-`)
+	v, out, err := run(t, tr, testFile("operations.star"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,14 +172,7 @@ def main(ctx):
 // Acceptance: a plugin never receives an unresolved secret, and what it
 // receives is redacted wherever it shows up again.
 func TestSecrets(t *testing.T) {
-	v, out, err := run(t, &files{m: map[string]string{}}, `
-def main(ctx):
-    pw = secret("env:PW")
-    r = demo.echo(ctx.fleet.host("a"), path = "/p", token = pw, auth = struct(user = "u", key = pw), keys = {"k": pw}, tags = ["x", "y"], wait = "90s")
-    demo.say(secret = demo.keypair().out.private)
-    e = attempt(demo.fails, secret = pw).error
-    return [r.out.text, e.kind, e.op, e.message, demo.say(secret = pw).out.text]
-`)
+	v, out, err := run(t, &files{m: map[string]string{}}, testFile("secrets.star"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,12 +248,7 @@ func TestRefused(t *testing.T) {
 }
 
 func TestErrorKinds(t *testing.T) {
-	v, out, err := run(t, nil, `
-def main(ctx):
-    h = ctx.fleet.host("a")
-    es = [attempt(f).error for f in [demo.liar, demo.panics, lambda: demo.content(h, path = "/x"), lambda: demo.hangs(_timeout = "20ms")]]
-    return [(e.kind, e.host, e.op) for e in es]
-`)
+	v, out, err := run(t, nil, testFile("error-kinds.star"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,14 +261,7 @@ def main(ctx):
 }
 
 func TestEndpoints(t *testing.T) {
-	v, out, err := run(t, nil, `
-def main(ctx):
-    ep = cloud.connect(url = "sticky", password = secret("env:PW"), _name = "prod")
-    fan = parallel(ctx.fleet.all(), lambda h: cloud.item(ep, name = "x"))
-    bad = cloud.connect(url = "u", password = secret("env:BAD"))
-    e = attempt(cloud.item, bad, name = "x").error
-    return [ep, ep.name, ep.plugin, sorted([r.value.out.connects for _, r in fan.items()]), len(fan.changed()), e.kind, attempt(cloud.item, bad, name = "x").ok]
-`)
+	v, out, err := run(t, nil, testFile("endpoints.star"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,14 +315,7 @@ func TestInstallAndRun(t *testing.T) {
 	if i := set.Info(); len(i) != 2 || i[0].Name != "std" || i[1].Version != "1.2.3" || i[1].SHA256 == "" {
 		t.Fatalf("info %v", i)
 	}
-	v, err := runSet(t, set, bus, red, `
-def main(ctx):
-    ep = cloud.connect(url = "u", password = secret("env:PW"))
-    r = demo.content(ctx.fleet.host("a"), path = "/x", data = "z" * 300000)
-    item = cloud.item(ep, name = "x").changed
-    dead = attempt(demo.dies).error
-    return [r.changed, r.out.size, item, dead.kind, attempt(demo.keypair).ok]
-`)
+	v, err := runSet(t, set, bus, red, testFile("process.star"))
 	if err != nil {
 		t.Fatal(err)
 	}

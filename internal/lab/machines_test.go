@@ -130,12 +130,7 @@ func TestMachines(t *testing.T) {
 }
 
 // gnuStat gives the BSDs the two formats of GNU's "stat -c" that the checks use.
-const gnuStat = `case $(uname -s) in *BSD)
-	stat() {
-		command stat -f "$(printf %s "$2" | sed 's/%U/%Su/; s/%a/%Mp%Lp/')" "$3" | sed -E 's/(^| )0([0-7]{3})$/\1\2/'
-	} ;;
-esac
-`
+var gnuStat = testFile("gnustat.sh")
 
 // labels: a file keeps the SELinux label the policy has for its name, whether
 // it is new or replaced. What mv brings along is the label of the directory.

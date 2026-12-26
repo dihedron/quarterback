@@ -16,31 +16,15 @@ import (
 	"github.com/dihedron/sidera/internal/secret"
 )
 
-const paramsSrc = `
-PARAMS = params(
-    env = param.string(enum = ["staging", "prod"], default = "staging", doc = "where"),
-    count = param.int(default = 2),
-    ratio = param.float(default = 1),
-    dry = param.bool(default = False),
-    tags = param.list(of = "string", default = []),
-    wait = param.duration(default = "90s"),
-    dest = param.path(default = "/opt//app/"),
-    token = param.secret(default = "env:TOKEN"),
-    name = param.string(),
-)
-
-def main(ctx):
-    p = ctx.params
-    return [p.env, p.count, p.ratio, p.dry, p.tags, p.wait, p.dest, p.token.ref, p.name]
-`
+var paramsSrc = testFile("params.star")
 
 func TestParams(t *testing.T) {
-	v, _ := mustRun(t, runCase{files: siteFiles(paramsSrc), opts: RunOptions{Params: map[string]string{"name": "x"}}})
+	v, _ := mustRun(t, runCase{files: courseFiles(paramsSrc), opts: RunOptions{Params: map[string]string{"name": "x"}}})
 	if v.String() != `["staging", 2, 1.0, False, [], "1m30s", "/opt/app", "env:TOKEN", "x"]` {
 		t.Fatalf("defaults: %s", v)
 	}
 	given := map[string]string{"env": "prod", "count": "5", "ratio": "0.5", "dry": "true", "tags": `["a","b"]`, "wait": "5m", "dest": "/srv", "token": "vault:kv/t", "name": "y"}
-	v, _ = mustRun(t, runCase{files: siteFiles(paramsSrc), opts: RunOptions{Params: given}})
+	v, _ = mustRun(t, runCase{files: courseFiles(paramsSrc), opts: RunOptions{Params: given}})
 	if v.String() != `["prod", 5, 0.5, True, ["a", "b"], "5m0s", "/srv", "vault:kv/t", "y"]` {
 		t.Fatalf("given: %s", v)
 	}
@@ -57,15 +41,15 @@ func TestParams(t *testing.T) {
 	} {
 		k, val, _ := strings.Cut(kv, "=")
 		p := map[string]string{"name": "x", k: val}
-		_, _, err := course(t, runCase{files: siteFiles(paramsSrc), opts: RunOptions{Params: p}})
+		_, _, err := course(t, runCase{files: courseFiles(paramsSrc), opts: RunOptions{Params: p}})
 		if !errors.Is(err, ErrParams) {
 			t.Fatalf("%s: not a parameter error: %v", kv, err)
 		}
 		wantErr(t, err, want)
 	}
-	_, _, err := course(t, runCase{files: siteFiles(paramsSrc)})
+	_, _, err := course(t, runCase{files: courseFiles(paramsSrc)})
 	wantErr(t, err, `parameter name is required (string)`)
-	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    pass\n"), opts: RunOptions{Params: map[string]string{"x": "1"}}})
+	_, _, err = course(t, runCase{files: courseFiles("def main(ctx):\n    pass\n"), opts: RunOptions{Params: map[string]string{"x": "1"}}})
 	wantErr(t, err, "none are declared")
 
 	for src, want := range map[string]string{
@@ -80,17 +64,17 @@ func TestParams(t *testing.T) {
 		`param.secret(default = 1)`:       "want secret, got int",
 		`param.string(nope = 1)`:          "unexpected keyword",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("PARAMS = params(a = " + src + ")\ndef main(ctx):\n    pass\n")})
+		_, _, err := course(t, runCase{files: courseFiles("PARAMS = params(a = " + src + ")\ndef main(ctx):\n    pass\n")})
 		if strings.HasPrefix(src, "params(") {
-			_, _, err = course(t, runCase{files: siteFiles("PARAMS = " + src + "\ndef main(ctx):\n    pass\n")})
+			_, _, err = course(t, runCase{files: courseFiles("PARAMS = " + src + "\ndef main(ctx):\n    pass\n")})
 		}
 		wantErr(t, err, want)
 	}
 
-	dir := project(t, siteFiles(paramsSrc))
+	dir := project(t, courseFiles(paramsSrc))
 	l, _ := NewLoader(LoaderOptions{Root: dir})
 	defer func() { _ = l.Close() }()
-	p, err := Load(l, filepath.Join(dir, "site.star"), "")
+	p, err := Load(l, filepath.Join(dir, "main.star"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,16 +106,8 @@ func TestParseParamOptional(t *testing.T) {
 }
 
 func TestRecords(t *testing.T) {
-	src := `
-Endpoint = record("Endpoint", host = "string", port = "int", tls = "optional[bool]")
-Server = record("Server", ep = Endpoint, tags = "list[string]", weights = "map[string,float]", mode = "enum{a,b}", timeout = "duration", root = "path", key = "secret", raw = "bytes")
-
-def main(ctx):
-    ep = Endpoint(host = "db", port = 5432)
-    s = Server(ep = ep, tags = ("x",), weights = {"a": 1}, mode = "a", timeout = "1h", root = "/a/../b", key = secret("env:K"), raw = b"x")
-    return [ep.tls, str(ep), s.weights, s.timeout, s.root, s.tags, ep == Endpoint(host = "db", port = 5432), ep != Endpoint(host = "db", port = 1), type(ep), dir(ep), Endpoint, Endpoint.name if hasattr(Endpoint, "name") else "-"]
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src)})
+	src := testFile("records.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src)})
 	want := `[None, "Endpoint(host = \"db\", port = 5432, tls = None)", {"a": 1.0}, "1h0m0s", "/b", ["x"], True, True, "Endpoint", ["host", "port", "tls"], record_type(Endpoint), "-"]`
 	if v.String() != want {
 		t.Fatalf("v = %s\nwant %s", v, want)
@@ -152,7 +128,7 @@ def main(ctx):
 		`F(e = 1, g = G(a = 1))`:                            "F.e: want E, got int",
 	} {
 		prelude := "E = record(\"E\", host = \"string\", port = \"int\")\nG = record(\"G\", a = \"int\")\nF = record(\"F\", e = E, g = G)\n"
-		_, _, err := course(t, runCase{files: siteFiles(prelude + "def main(ctx):\n    return " + src + "\n")})
+		_, _, err := course(t, runCase{files: courseFiles(prelude + "def main(ctx):\n    return " + src + "\n")})
 		if want == "" {
 			if err != nil {
 				t.Fatalf("%s: %v", src, err)

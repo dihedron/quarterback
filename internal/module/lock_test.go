@@ -29,7 +29,7 @@ func TestRelock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("site.star", "load(\"@git//"+testRepo+":app/a.star@v1\", \"a\")\n")
+	write("main.star", "load(\"@git//"+testRepo+":app/a.star@v1\", \"a\")\n")
 	write("vendor/x.star", "load(\"@git//"+testRepo+":app/a.star@nope\", \"a\")\n") // not scanned
 	write(".hidden/x.star", "load(\"@git//"+testRepo+":app/a.star@nope\", \"a\")\n")
 	ctx := context.Background()
@@ -75,7 +75,7 @@ func TestRelock(t *testing.T) {
 	}
 
 	// A branch is pinned with a warning; --prune drops what no label uses.
-	write("site.star", "load(\"@git//"+testRepo+":lib/c.star@main\", \"b\")\n")
+	write("main.star", "load(\"@git//"+testRepo+":lib/c.star@main\", \"b\")\n")
 	out, warn, err = relock(LockOptions{Prune: true})
 	if err != nil || !strings.Contains(out, "pinned "+testRepo+" main ") || !strings.Contains(out, "unpinned "+testRepo+" v1\n") || !strings.Contains(warn, "is a branch") {
 		t.Errorf("branch and prune: %q %q %v", out, warn, err)
@@ -123,13 +123,13 @@ func TestRelockVersions(t *testing.T) {
 		"fits":              {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \"[1.0.0,)\"})\n", "0.4.1", ""},
 		"no plugin yet":     {"load(\"@git//%:a.star@v1.0.0\", \"a\")\n", "", ""},
 		"old plugin":        {"load(\"@git//%:a.star@v1.0.0\", \"a\")\n", "0.3.0", "%:a.star@v1.0.0 needs plugin lxd [0.4.0,): sidera.lock has 0.3.0"},
-		"module's range":    {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \"[1.1.0,)\"})\n", "0.4.0", "site.star needs % [1.1.0,): it loads v1.0.0"},
+		"module's range":    {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \"[1.1.0,)\"})\n", "0.4.0", "main.star needs % [1.1.0,): it loads v1.0.0"},
 		"says nothing":      {"load(\"@git//%:none.star@v1.0.0\", \"a\")\n", "", "%:none.star@v1.0.0 does not say which versions of sidera"},
 		"reached by // too": {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nload(\"@git//%:b.star@v1.0.0\", \"b\")\n", "0.4.0", "%:b.star@v1.0.0 does not say which versions of sidera"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			if err := os.WriteFile(filepath.Join(root, "site.star"), []byte(strings.ReplaceAll(c.src, "%", testRepo)), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(root, "main.star"), []byte(strings.ReplaceAll(c.src, "%", testRepo)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			s, err := Open(root, &config.Config{}, false, nil)

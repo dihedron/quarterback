@@ -20,7 +20,7 @@ func project(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, src := range files {
-		if name == "site.star" && !strings.Contains(src, "REQUIRES") {
+		if name == "main.star" && !strings.Contains(src, "REQUIRES") {
 			src += "\nREQUIRES = requires(sidera = \"[0.1.0,)\")\n" // at the end: findings keep their lines
 		}
 		p := filepath.Join(dir, filepath.FromSlash(name))
@@ -34,35 +34,15 @@ func project(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-const fleetSrc = `
-group("web", vars = {"env": "prod"})
-host("web-01", address = "10.0.0.1", groups = ["web"])
-host("web-02", address = "10.0.0.2", groups = ["web"])
-host("db-01", vars = {"pw": secret("env:PW")})
-`
+var fleetSrc = testFile("fleet.star")
 
-const siteSrc = `
-load("//lib/x.star", "double")
-
-PARAMS = params(n = param.int(default = 1, doc = "how many"), who = param.string())
-
-def main(ctx):
-    print("hello " + ctx.params.who)
-    return parallel(ctx.fleet.all(), lambda h: double(ctx.params.n)).values()
-
-def broken(ctx):
-    fail("on purpose")
-
-def spin(ctx):
-    for i in range(1000 * 1000 * 1000 * 1000):
-        pass
-`
+var mainSrc = testFile("main.star")
 
 func files() map[string]string {
 	return map[string]string{
 		"sidera.lock": "",
 		"fleet.star":  fleetSrc,
-		"site.star":   siteSrc,
+		"main.star":   mainSrc,
 		"lib/x.star":  "def double(n):\n    return 2 * n\n",
 	}
 }
@@ -94,13 +74,13 @@ func onlyRun(t *testing.T, dir string) logbook.Summary {
 func TestRunOK(t *testing.T) {
 	dir := project(t, files())
 	out := capture(t)
-	c := newRun(dir, filepath.Join(dir, "site.star"), "n=21", "who=you")
+	c := newRun(dir, filepath.Join(dir, "main.star"), "n=21", "who=you")
 	c.Limit = "group:web"
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}
 	s := onlyRun(t, dir)
-	if s.Status != logbook.StatusOK || s.Course != filepath.Join(dir, "site.star")+":main" || s.Mode != "apply" {
+	if s.Status != logbook.StatusOK || s.Course != filepath.Join(dir, "main.star")+":main" || s.Mode != "apply" {
 		t.Fatalf("summary %+v", s)
 	}
 	for _, want := range []string{`"type":"run.start"`, `"msg":"hello you"`, `"main":[42,42]`, `"type":"fleet.built"`, `"limit":"group:web"`} {
@@ -123,21 +103,11 @@ func TestRunOK(t *testing.T) {
 
 func TestSnapshotRedactsSecrets(t *testing.T) {
 	fs := files()
-	fs["fleet.star"] = `
-host("web-01", vars = {
-    "db_password": "plain-password-123",
-    "ref_password": secret("env:PW"),
-    "nested": {"api_token": "tok-secret-456", "ok": "visible"},
-})
-`
-	fs["site.star"] = `
-PARAMS = params(api_token = param.string(), env = param.string())
-def main(ctx):
-    return ctx.params.env
-`
+	fs["fleet.star"] = testFile("secrets-fleet.star")
+	fs["main.star"] = testFile("secrets.star")
 	dir := project(t, fs)
 	capture(t)
-	c := newRun(dir, filepath.Join(dir, "site.star"), "api_token=ghp_supersecret", "env=prod")
+	c := newRun(dir, filepath.Join(dir, "main.star"), "api_token=ghp_supersecret", "env=prod")
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -174,21 +144,21 @@ func TestRunExitCodes(t *testing.T) {
 		code   int
 		msg    string
 	}{
-		"fail":        {target: "site.star:broken", params: []string{"who=x"}, code: exitcode.Failed, msg: "on purpose"},
-		"timeout":     {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.Timeout = "50ms"; c.MaxSteps = 1 << 62 }, code: exitcode.Aborted, msg: "run stopped (context deadline exceeded)"},
-		"budget":      {target: "site.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.MaxSteps = 10000 }, code: exitcode.Aborted, msg: "step budget exhausted"},
-		"params":      {target: "site.star", code: exitcode.Usage, msg: "parameter who is required"},
-		"no entry":    {target: "site.star:nope", params: []string{"who=x"}, code: exitcode.Usage, msg: "no function nope"},
-		"bad module":  {target: "site.star", params: []string{"who=x"}, files: map[string]string{"lib/x.star": "def double(\n"}, code: exitcode.Usage, msg: "lib/x.star:2"},
-		"fleet":       {target: "site.star", params: []string{"who=x"}, files: map[string]string{"fleet.star": "host(1)\n"}, code: exitcode.Usage, msg: "fleet"},
-		"limit":       {target: "site.star", params: []string{"who=x"}, mod: func(c *Apply) { c.Limit = "(" }, code: exitcode.Usage, msg: "--limit"},
-		"param form":  {target: "site.star", params: []string{"who"}, code: exitcode.Usage, msg: "want name=value"},
-		"param twice": {target: "site.star", params: []string{"who=a", "who=b"}, code: exitcode.Usage, msg: "given twice"},
-		"timeout arg": {target: "site.star", mod: func(c *Apply) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
-		"op-timeout":  {target: "site.star", mod: func(c *Apply) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
-		"forks":       {target: "site.star", mod: func(c *Apply) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
-		"output":      {target: "site.star", mod: func(c *Apply) { c.Output = "xml" }, code: exitcode.Usage, msg: "xml"},
-		"inv file":    {target: "site.star", mod: func(c *Apply) { c.Fleet = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "fleet: open"},
+		"fail":        {target: "main.star:broken", params: []string{"who=x"}, code: exitcode.Failed, msg: "on purpose"},
+		"timeout":     {target: "main.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.Timeout = "50ms"; c.MaxSteps = 1 << 62 }, code: exitcode.Aborted, msg: "run stopped (context deadline exceeded)"},
+		"budget":      {target: "main.star:spin", params: []string{"who=x"}, mod: func(c *Apply) { c.MaxSteps = 10000 }, code: exitcode.Aborted, msg: "step budget exhausted"},
+		"params":      {target: "main.star", code: exitcode.Usage, msg: "parameter who is required"},
+		"no entry":    {target: "main.star:nope", params: []string{"who=x"}, code: exitcode.Usage, msg: "no function nope"},
+		"bad module":  {target: "main.star", params: []string{"who=x"}, files: map[string]string{"lib/x.star": "def double(\n"}, code: exitcode.Usage, msg: "lib/x.star:2"},
+		"fleet":       {target: "main.star", params: []string{"who=x"}, files: map[string]string{"fleet.star": "host(1)\n"}, code: exitcode.Usage, msg: "fleet"},
+		"limit":       {target: "main.star", params: []string{"who=x"}, mod: func(c *Apply) { c.Limit = "(" }, code: exitcode.Usage, msg: "--limit"},
+		"param form":  {target: "main.star", params: []string{"who"}, code: exitcode.Usage, msg: "want name=value"},
+		"param twice": {target: "main.star", params: []string{"who=a", "who=b"}, code: exitcode.Usage, msg: "given twice"},
+		"timeout arg": {target: "main.star", mod: func(c *Apply) { c.Timeout = "x" }, code: exitcode.Usage, msg: "--timeout"},
+		"op-timeout":  {target: "main.star", mod: func(c *Apply) { c.OpTimeout = "0s" }, code: exitcode.Usage, msg: "--op-timeout"},
+		"forks":       {target: "main.star", mod: func(c *Apply) { c.Forks = new(int) }, code: exitcode.Usage, msg: "--forks 0"},
+		"output":      {target: "main.star", mod: func(c *Apply) { c.Output = "xml" }, code: exitcode.Usage, msg: "xml"},
+		"inv file":    {target: "main.star", mod: func(c *Apply) { c.Fleet = []string{"/nonexistent/inv.star"} }, code: exitcode.Usage, msg: "fleet: open"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fs := files()
@@ -212,8 +182,8 @@ func TestRunExitCodes(t *testing.T) {
 func TestRunRecordDir(t *testing.T) {
 	dir := project(t, files())
 	capture(t)
-	c := newRun(dir, filepath.Join(dir, "site.star"), "who=x")
-	c.Dir = filepath.Join(dir, "site.star") // a file
+	c := newRun(dir, filepath.Join(dir, "main.star"), "who=x")
+	c.Dir = filepath.Join(dir, "main.star") // a file
 	if err := c.Execute(nil); err == nil {
 		t.Fatal("record under a file accepted")
 	}
@@ -221,11 +191,11 @@ func TestRunRecordDir(t *testing.T) {
 
 func TestSplit(t *testing.T) {
 	for in, want := range map[string][2]string{
-		"site.star":           {"site.star", "main"},
-		"site.star:deploy":    {"site.star", "deploy"},
-		`C:\x\site.star`:      {`C:\x\site.star`, "main"},
-		"site.star:1x":        {"site.star:1x", "main"},
-		"a:b/site.star:entry": {"a:b/site.star", "entry"},
+		"main.star":           {"main.star", "main"},
+		"main.star:deploy":    {"main.star", "deploy"},
+		`C:\x\main.star`:      {`C:\x\main.star`, "main"},
+		"main.star:1x":        {"main.star:1x", "main"},
+		"a:b/main.star:entry": {"a:b/main.star", "entry"},
 	} {
 		var tg Target
 		tg.Args.Course = in
@@ -240,19 +210,19 @@ func TestLint(t *testing.T) {
 	dir := project(t, files())
 	out := capture(t)
 	c := &Preflight{}
-	c.Args.Course = filepath.Join(dir, "site.star")
+	c.Args.Course = filepath.Join(dir, "main.star")
 	if err := c.Execute(nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "//site.star:main: ok\nmodules: //lib/x.star, //site.star\nparam n: int, default 1 (how many)\nparam who: string, required\n"
+	want := "//main.star:main: ok\nmodules: //lib/x.star, //main.star\nparam n: int, default 1 (how many)\nparam who: string, required\n"
 	if out.String() != want {
 		t.Fatalf("lint:\n%s", out)
 	}
-	c.Args.Course = filepath.Join(dir, "site.star:nope")
+	c.Args.Course = filepath.Join(dir, "main.star:nope")
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
 		t.Fatalf("err = %v", err)
 	}
-	c.Args.Course = filepath.Join(dir, "site.star:PARAMS")
+	c.Args.Course = filepath.Join(dir, "main.star:PARAMS")
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage || !strings.Contains(err.Error(), "one parameter") {
 		t.Fatalf("err = %v", err)
 	}
@@ -261,26 +231,14 @@ func TestLint(t *testing.T) {
 // Lint finds the files that operations name.
 func TestLintSources(t *testing.T) {
 	fs := files()
-	fs["site.star"] = `load("@op//cmd", "cmd")
-load("@op//file", "file")
-load("@op//local", "local")
-
-def main(ctx):
-    local.read(src = "missing.yaml")
-    for h in ctx.fleet.select("host:*"):
-        cmd.sh(h, src = "there.sh")
-        cmd.ensure(h, src = "lost.sh")
-        file.copy(h, src = "gone", dest = "/tmp/x")
-        cmd.sh(h, src = "` + filepath.ToSlash(filepath.Join(t.TempDir(), "outside.sh")) + `")
-        cmd.sh(h, src = h.name + ".sh")
-`
+	fs["main.star"] = strings.Replace(testFile("sources.star"), "OUTSIDE", filepath.ToSlash(filepath.Join(t.TempDir(), "outside.sh")), 1)
 	fs["there.sh"] = "true\n"
 	dir := project(t, fs)
 	capture(t)
 	c := &Preflight{}
-	c.Args.Course = filepath.Join(dir, "site.star")
+	c.Args.Course = filepath.Join(dir, "main.star")
 	err := c.Execute(nil)
-	want := "site.star:6:22: src \"missing.yaml\": no such file in the project\nsite.star:9:29: src \"lost.sh\": no such file in the project\nsite.star:10:28: src \"gone\": no such file in the project\nsite.star:12:13: cmd.sh: src is not a literal, so sidera cannot read the commands it runs"
+	want := "main.star:6:22: src \"missing.yaml\": no such file in the project\nmain.star:9:29: src \"lost.sh\": no such file in the project\nmain.star:10:28: src \"gone\": no such file in the project\nmain.star:12:13: cmd.sh: src is not a literal, so sidera cannot read the commands it runs"
 	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
 		t.Fatalf("err = %v", err)
 	}
@@ -289,20 +247,13 @@ def main(ctx):
 // Lint finds a misspelled argument without running anything (M9).
 func TestLintCalls(t *testing.T) {
 	fs := files()
-	fs["site.star"] = `load("@op//cmd", "cmd")
-
-def main(ctx):
-    for h in ctx.fleet.select("host:*"):
-        cmd.sh(h, scirpt = "true")
-        cmd.shh(h, script = "true")
-        f = spawn(cmd.sh, h, script = "true")
-`
+	fs["main.star"] = testFile("misspelled.star")
 	dir := project(t, fs)
 	capture(t)
 	c := &Preflight{}
-	c.Args.Course = filepath.Join(dir, "site.star")
+	c.Args.Course = filepath.Join(dir, "main.star")
 	err := c.Execute(nil)
-	want := "site.star:5:19: cmd.sh: no argument scirpt (did you mean script?)\nsite.star:6:13: cmd has no operation shh (did you mean sh?)\nsite.star:7:9: the future f is never joined"
+	want := "main.star:5:19: cmd.sh: no argument scirpt (did you mean script?)\nmain.star:6:13: cmd has no operation shh (did you mean sh?)\nmain.star:7:9: the future f is never joined"
 	if exitcode.Of(err) != exitcode.Usage || err.Error() != want {
 		t.Fatalf("err = %v", err)
 	}
@@ -311,53 +262,10 @@ def main(ctx):
 // course test runs the tests of spec sidera-course-test.md §2: one fails
 // until the course stops on a failed install (§9, 1).
 func TestCourseTest(t *testing.T) {
-	const tests = `load("//web.star", "deploy")
-load("@op//service", "service")
-load("@op//local", "local")
-
-def test_deploy_installs_then_restarts(ctx):
-    web = [host("web1"), host("web2")]
-    mock.op("pkg.package", returns = {"version": "1.25.3"}, changed = True)
-    mock.op("service.restart")
-    deploy(ctx, web)
-    assert.eq(len(mock.calls("pkg.package")), 2)
-    assert.eq(mock.calls("service.restart")[0].host, "web1")
-
-def test_deploy_stops_on_a_failed_install(ctx):
-    mock.op("pkg.package", fails = "precondition", message = "no repository")
-    mock.op("service.restart")
-    print("before")
-    assert.fails(lambda: deploy(ctx, [host("web1")]), "no repository")
-    assert.eq(mock.calls("service.restart"), [])
-
-def test_waits_and_retries_at_once(ctx):
-    wait_for(host("web1"))
-    mock.op("service.restart", fails = "unreachable")
-    r = attempt(retry, lambda: service.restart(host("web1"), name = "nginx"), attempts = 3, delay = "1h")
-    assert.eq(r.ok, False)
-    assert.eq(len(mock.calls("service.restart")), 3)
-
-def test_reads_the_project(ctx):
-    assert.eq(local.read(src = "lib/hello.txt").out.content, "hello {{.who}}\n")
-    assert.eq(template.render(local.read(src = "lib/hello.txt").out.content, who = "web1"), "hello web1\n")
-    assert.fails(lambda: local.read(src = "../outside.txt"))
-    mock.op("local.read", returns = {"content": "mocked"})
-    assert.eq(local.read(src = "lib/hello.txt").out.content, "mocked")
-    assert.eq(len(mock.calls("local.read")), 4)
-`
-	course := func(body string) string {
-		return `load("@op//pkg", "pkg")
-load("@op//service", "service")
-
-TOOLS = tools(provides = provides(packages = ["nginx"]))
-
-def deploy(ctx, hosts):
-    for h in hosts:
-` + body
-	}
+	tests := testFile("web_test.star")
 	// the bug: a failed install is ignored, and the service restarted anyway
 	fs := files()
-	fs["web.star"] = course("        attempt(pkg.package, h, name = \"nginx\")\n        service.restart(h, name = \"nginx\")\n")
+	fs["web.star"] = testFile("web-ignores-failure.star")
 	fs["lib/web_test.star"] = tests
 	fs["lib/hello.txt"] = "hello {{.who}}\n"
 	fs[".hidden/x_test.star"] = "def test_x(ctx):\n    fail(\"hidden\")\n"
@@ -380,7 +288,7 @@ def deploy(ctx, hosts):
 		}
 	}
 	// the course fixed: both pass; -run and -v
-	if err := os.WriteFile(filepath.Join(dir, "web.star"), []byte(course("        if pkg.package(h, name = \"nginx\").changed:\n            service.restart(h, name = \"nginx\")\n")), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "web.star"), []byte(testFile("web.star")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
@@ -425,7 +333,7 @@ func TestLateSnapshot(t *testing.T) {
 	fs := files()
 	fs["fleet.star"] = `host("web", vars = {"note": "late-value"})`
 	dir := project(t, fs)
-	c := newRun(dir, filepath.Join(dir, "site.star"))
+	c := newRun(dir, filepath.Join(dir, "main.star"))
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -457,14 +365,9 @@ func TestLateSnapshot(t *testing.T) {
 }
 
 func TestSimulate(t *testing.T) {
-	const site = `load("@op//local", "local")
-def main(ctx):
-    w = local.write(dest = ".state/x", content = "x\n")
-    return w.changed
-`
-	dir := project(t, map[string]string{"site.star": site})
+	dir := project(t, map[string]string{"main.star": testFile("simulate.star")})
 	out := capture(t)
-	s := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "site.star"))}
+	s := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "main.star"))}
 	s.Detailed = true
 	if err := s.Execute(nil); exitcode.Of(err) != exitcode.Changed {
 		t.Fatalf("simulate: %v", err)
@@ -475,12 +378,12 @@ def main(ctx):
 	if !strings.Contains(out.String(), `"mode":"check"`) {
 		t.Errorf("no check mode in run.start:\n%s", out)
 	}
-	a := newRun(dir, filepath.Join(dir, "site.star"))
+	a := newRun(dir, filepath.Join(dir, "main.star"))
 	a.Detailed = true
 	if err := a.Execute(nil); exitcode.Of(err) != exitcode.Changed {
 		t.Fatalf("apply: %v", err)
 	}
-	again := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "site.star"))}
+	again := &Simulate{Apply: *newRun(dir, filepath.Join(dir, "main.star"))}
 	again.Detailed = true
 	if err := again.Execute(nil); err != nil {
 		t.Fatalf("simulate after apply: %v", err)

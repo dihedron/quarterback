@@ -60,13 +60,7 @@ func (r *recEvents) of(typ event.Type) []event.Event {
 	return out
 }
 
-const testFleet = `
-group("web", vars = {"env": "prod", "port": 80})
-group("db", vars = {"env": "prod"})
-for i in range(3):
-    host("web-0%d" % i, address = "10.0.1.%d" % i, groups = ["web"])
-host("db-01", address = "10.0.2.1", groups = ["db"], vars = {"role": "primary", "pw": secret("env:DB_PW")})
-`
+var testFleet = testFile("fleet.star")
 
 func testInv(t testing.TB) *fleet.Fleet {
 	t.Helper()
@@ -85,7 +79,7 @@ type runCase struct {
 	loader LoaderOptions
 }
 
-// course loads site.star from files and runs it.
+// course loads main.star from files and runs it.
 func course(t testing.TB, c runCase) (starlark.Value, *recEvents, error) {
 	t.Helper()
 	dir := project(t, c.files)
@@ -95,7 +89,7 @@ func course(t testing.TB, c runCase) (starlark.Value, *recEvents, error) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	p, err := Load(l, filepath.Join(dir, "site.star"), c.entry)
+	p, err := Load(l, filepath.Join(dir, "main.star"), c.entry)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -108,7 +102,7 @@ func course(t testing.TB, c runCase) (starlark.Value, *recEvents, error) {
 	return v, ev, err
 }
 
-func siteFiles(src string) map[string]string { return map[string]string{"site.star": src} }
+func courseFiles(src string) map[string]string { return map[string]string{"main.star": src} }
 
 func mustRun(t *testing.T, c runCase) (starlark.Value, *recEvents) {
 	t.Helper()
@@ -129,49 +123,40 @@ func wantErr(t *testing.T, err error, want string) {
 // --- Termination (spec §3): each mechanism has a test. ---
 
 func TestNoWhile(t *testing.T) {
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    while True:\n        pass\n")})
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    while True:\n        pass\n")})
 	wantErr(t, err, "while")
 }
 
 func TestNoRecursion(t *testing.T) {
-	_, _, err := course(t, runCase{files: siteFiles("def f(n):\n    return f(n - 1)\n\ndef main(ctx):\n    return f(3)\n")})
+	_, _, err := course(t, runCase{files: courseFiles(testFile("recursion.star"))})
 	wantErr(t, err, "called recursively")
-	_, _, err = course(t, runCase{files: siteFiles("def f(n):\n    return g(n)\n\ndef g(n):\n    return f(n)\n\ndef main(ctx):\n    return f(3)\n")})
+	_, _, err = course(t, runCase{files: courseFiles(testFile("mutual-recursion.star"))})
 	wantErr(t, err, "called recursively")
 }
 
 func TestStepBudget(t *testing.T) {
-	src := "def main(ctx):\n    n = 0\n    for i in range(10 * 1000 * 1000 * 1000):\n        n += i\n    return n\n"
-	_, _, err := course(t, runCase{files: siteFiles(src), opts: RunOptions{MaxSteps: 10_000}})
+	src := testFile("long-sum.star")
+	_, _, err := course(t, runCase{files: courseFiles(src), opts: RunOptions{MaxSteps: 10_000}})
 	wantErr(t, err, "step budget exhausted (10000 steps)")
 	// attempt and retry do not hide it.
-	src = "def spin():\n    for i in range(10 * 1000 * 1000 * 1000):\n        pass\n\ndef main(ctx):\n    o = attempt(spin)\n    return retry(spin, attempts = 2)\n"
-	_, _, err = course(t, runCase{files: siteFiles(src), opts: RunOptions{MaxSteps: 10_000}})
+	src = testFile("hidden-budget.star")
+	_, _, err = course(t, runCase{files: courseFiles(src), opts: RunOptions{MaxSteps: 10_000}})
 	wantErr(t, err, "step budget exhausted")
 	// Each task has its own budget: three bodies of 6000 steps fit a budget of 10000 each.
-	src = `
-def body(h):
-    n = 0
-    for i in range(800):
-        n += i
-    return n
-
-def main(ctx):
-    return parallel(ctx.fleet.group("web"), body).values()
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{MaxSteps: 10_000, Fleet: testInv(t)}})
+	src = testFile("step-budget.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{MaxSteps: 10_000, Fleet: testInv(t)}})
 	if v.String() != "[319600, 319600, 319600]" {
 		t.Fatalf("v = %s", v)
 	}
 	// Module top levels have a budget too.
-	_, _, err = course(t, runCase{files: siteFiles("X = [i for i in range(10 * 1000 * 1000)]\ndef main(ctx):\n    pass\n"), loader: LoaderOptions{MaxSteps: 1000}})
+	_, _, err = course(t, runCase{files: courseFiles("X = [i for i in range(10 * 1000 * 1000)]\ndef main(ctx):\n    pass\n"), loader: LoaderOptions{MaxSteps: 1000}})
 	wantErr(t, err, "too many steps")
 }
 
 func TestRunDeadlineStopsComputation(t *testing.T) {
 	src := "def main(ctx):\n    for i in range(1000 * 1000 * 1000 * 1000):\n        pass\n"
 	start := time.Now()
-	_, _, err := course(t, runCase{files: siteFiles(src), opts: RunOptions{MaxSteps: 1 << 62, Sched: sched.Options{RunTimeout: 50 * time.Millisecond}}})
+	_, _, err := course(t, runCase{files: courseFiles(src), opts: RunOptions{MaxSteps: 1 << 62, Sched: sched.Options{RunTimeout: 50 * time.Millisecond}}})
 	wantErr(t, err, "deadline exceeded")
 	if time.Since(start) > 5*time.Second {
 		t.Fatalf("took %s", time.Since(start))
@@ -182,7 +167,7 @@ func TestRunDeadlineStopsComputation(t *testing.T) {
 
 func TestNothingAmbient(t *testing.T) {
 	for _, name := range []string{"time", "random", "os", "env", "getenv", "open", "now", "sleep", "exec", "http", "math"} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + name + "\n")})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + name + "\n")})
 		wantErr(t, err, "undefined: "+name)
 	}
 	got := slices.Sorted(func(yield func(string) bool) {
@@ -197,7 +182,7 @@ func TestNothingAmbient(t *testing.T) {
 		t.Fatalf("builtins %v: review every addition against spec §3 (determinism)", got)
 	}
 	// The only time is the run's start, through ctx.
-	v, _ := mustRun(t, runCase{files: siteFiles("def main(ctx):\n    return ctx.now\n"), opts: RunOptions{Now: time.Date(2026, 12, 19, 8, 0, 0, 0, time.FixedZone("CET", 3600))}})
+	v, _ := mustRun(t, runCase{files: courseFiles("def main(ctx):\n    return ctx.now\n"), opts: RunOptions{Now: time.Date(2026, 12, 19, 8, 0, 0, 0, time.FixedZone("CET", 3600))}})
 	if v.String() != `"2026-12-19T07:00:00Z"` {
 		t.Fatalf("now = %s", v)
 	}
@@ -207,7 +192,7 @@ func TestNothingAmbient(t *testing.T) {
 
 func TestLoader(t *testing.T) {
 	files := map[string]string{
-		"site.star":       "load(\"//lib/a.star\", \"a\")\nload(\"@std//dicts.star\", \"merge\")\ndef main(ctx):\n    return merge(a, {\"z\": 1})\n",
+		"main.star":       "load(\"//lib/a.star\", \"a\")\nload(\"@std//dicts.star\", \"merge\")\ndef main(ctx):\n    return merge(a, {\"z\": 1})\n",
 		"lib/a.star":      "load(\"//lib/b.star\", \"b\")\na = {\"a\": b}\n",
 		"lib/b.star":      "b = [1, 2]\n",
 		"cycle/x.star":    "load(\"//cycle/y.star\", \"y\")\nx = 1\n",
@@ -223,14 +208,14 @@ func TestLoader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	p, err := Load(l, filepath.Join(dir, "site.star"), "")
+	p, err := Load(l, filepath.Join(dir, "main.star"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Label != "//site.star" || p.Entry != "main" || l.Dir() == "" {
+	if p.Label != "//main.star" || p.Entry != "main" || l.Dir() == "" {
 		t.Fatalf("program %+v", p)
 	}
-	if got := l.Modules(); !slices.Equal(got, []string{"//lib/b.star", "//lib/a.star", "@std//dicts.star", "//site.star"}) {
+	if got := l.Modules(); !slices.Equal(got, []string{"//lib/b.star", "//lib/a.star", "@std//dicts.star", "//main.star"}) {
 		t.Fatalf("modules %v", got)
 	}
 	v, err := p.Run(context.Background(), RunOptions{})
@@ -276,7 +261,7 @@ func TestLoader(t *testing.T) {
 
 func TestLoaderSymlinkEscape(t *testing.T) {
 	outside := project(t, map[string]string{"evil.star": "x = 1\n"})
-	dir := project(t, siteFiles("def main(ctx):\n    pass\n"))
+	dir := project(t, courseFiles("def main(ctx):\n    pass\n"))
 	if err := os.Symlink(filepath.Join(outside, "evil.star"), filepath.Join(dir, "evil.star")); err != nil {
 		t.Skip("no symlinks:", err)
 	}
@@ -297,17 +282,17 @@ func TestLoaderOps(t *testing.T) {
 		}
 		return starlark.StringDict{"pkg": starlark.String("pkg-module")}, nil
 	}
-	v, _ := mustRun(t, runCase{files: siteFiles("load(\"@op//pkg\", \"pkg\")\ndef main(ctx):\n    return pkg\n"), loader: LoaderOptions{Ops: ops}})
+	v, _ := mustRun(t, runCase{files: courseFiles("load(\"@op//pkg\", \"pkg\")\ndef main(ctx):\n    return pkg\n"), loader: LoaderOptions{Ops: ops}})
 	if v.String() != `"pkg-module"` {
 		t.Fatalf("v = %s", v)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("load(\"@op//cmd\", \"cmd\")\ndef main(ctx):\n    pass\n"), loader: LoaderOptions{Ops: ops}})
+	_, _, err := course(t, runCase{files: courseFiles("load(\"@op//cmd\", \"cmd\")\ndef main(ctx):\n    pass\n"), loader: LoaderOptions{Ops: ops}})
 	wantErr(t, err, "unknown namespace \"cmd\"")
 }
 
 func TestModuleTooBig(t *testing.T) {
 	_, _, err := course(t, runCase{files: map[string]string{
-		"site.star": "load(\"//big.star\", \"x\")\ndef main(ctx):\n    pass\n",
+		"main.star": "load(\"//big.star\", \"x\")\ndef main(ctx):\n    pass\n",
 		"big.star":  "x = 1\n" + strings.Repeat("#", MaxModuleSize),
 	}})
 	wantErr(t, err, "larger than")
@@ -321,17 +306,17 @@ func TestEntry(t *testing.T) {
 		"def main(ctx, *a):\n    pass\n":         "must be a function of one parameter",
 		"PARAMS = 1\ndef main(ctx):\n    pass\n": "PARAMS must be made by params",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles(src)})
+		_, _, err := course(t, runCase{files: courseFiles(src)})
 		wantErr(t, err, want)
 	}
-	v, _ := mustRun(t, runCase{files: siteFiles("def other(ctx):\n    return ctx.mode\n"), entry: "other"})
+	v, _ := mustRun(t, runCase{files: courseFiles("def other(ctx):\n    return ctx.mode\n"), entry: "other"})
 	if v.String() != `"apply"` {
 		t.Fatalf("v = %s", v)
 	}
-	dir := project(t, siteFiles("def main(ctx):\n    pass\n"))
+	dir := project(t, courseFiles("def main(ctx):\n    pass\n"))
 	l, _ := NewLoader(LoaderOptions{Root: dir})
 	defer func() { _ = l.Close() }()
-	if _, err := Lint(l, filepath.Join(dir, "site.star"), "", nil); err != nil {
+	if _, err := Lint(l, filepath.Join(dir, "main.star"), "", nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -339,32 +324,8 @@ func TestEntry(t *testing.T) {
 // --- Context and fleet ---
 
 func TestContextAndFleet(t *testing.T) {
-	src := `
-def main(ctx):
-    inv = ctx.fleet
-    web = inv.group("web")
-    db = inv.select("group:db")
-    h = inv.host("db-01")
-    both = web | db
-    return struct(
-        run_id = ctx.run_id,
-        groups = inv.groups,
-        limit = inv.limit,
-        web = web.names(),
-        all = len(inv.all()),
-        both = [x.name for x in both],
-        inter = len(both & db),
-        minus = (both - db).names(),
-        has = h in db and not (h in web),
-        attrs = [h.name, h.address, h.port, h.user, h.become, h.groups, h.vars["role"], h.runtime, h.transport],
-        pw = h.vars["pw"].ref,
-        same = inv.host("db-01") == h,
-        truth = [bool(web), bool(inv.select("var:nope exists"))],
-        index = web[1].name,
-        str = str(db),
-    )
-`
-	v, ev := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{RunID: "run-7", Fleet: testInv(t)}})
+	src := testFile("fleet-access.star")
+	v, ev := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{RunID: "run-7", Fleet: testInv(t)}})
 	for _, want := range []string{
 		`run_id = "run-7"`, `groups = ("web", "db")`, `limit = ""`, `web = ["web-00", "web-01", "web-02"]`, "all = 4",
 		`both = ["web-00", "web-01", "web-02", "db-01"]`, "inter = 1", `minus = ["web-00", "web-01", "web-02"]`, "has = True",
@@ -376,7 +337,7 @@ def main(ctx):
 		}
 	}
 	w := ev.of(event.Warn)
-	if len(w) != 1 || w[0].Attrs["selection"] != "var:nope exists" || w[0].Attrs["site"] != "site.star:21" {
+	if len(w) != 1 || w[0].Attrs["selection"] != "var:nope exists" || w[0].Attrs["site"] != "main.star:20" {
 		t.Fatalf("warnings %+v", w)
 	}
 	for src, want := range map[string]string{
@@ -389,7 +350,7 @@ def main(ctx):
 		`ctx.fleet.host("db-01") < ctx.fleet.host("db-01")`: "cannot be ordered",
 		`ctx.fleet.host("db-01").vars["pw"] == 1`:           "",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
 		if want == "" {
 			continue
 		}
@@ -403,33 +364,23 @@ func TestLimitedFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := "def main(ctx):\n    return [ctx.fleet.limit, len(ctx.fleet.all()), len(ctx.fleet.select(\"group:db\"))]\n"
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: inv}})
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: inv}})
 	if v.String() != `["group:web", 3, 0]` {
 		t.Fatalf("v = %s", v)
 	}
-	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    return ctx.fleet.host(\"db-01\")\n"), opts: RunOptions{Fleet: inv}})
+	_, _, err = course(t, runCase{files: courseFiles("def main(ctx):\n    return ctx.fleet.host(\"db-01\")\n"), opts: RunOptions{Fleet: inv}})
 	wantErr(t, err, "outside --limit")
 }
 
 func TestRuntimeHosts(t *testing.T) {
-	src := `
-def main(ctx):
-    new = host("web-09", address = "10.0.1.9", user = "debian", groups = ["web"], vars = {"k": secret("env:K")})
-    web = ctx.fleet.group("web") | hostset([new])
-    return [new.runtime, new.port, web.names(), len(hostset()), new.vars["k"].ref]
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t)}})
+	src := testFile("runtime-hosts.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t)}})
 	if v.String() != `[True, 22, ["web-00", "web-01", "web-02", "web-09"], 0, "env:K"]` {
 		t.Fatalf("v = %s", v)
 	}
 	// jump: a host of the fleet by name, or a host value made at run time
-	chain := `
-def main(ctx):
-    vm = host("vm", address = "10.0.0.20", jump = "web-00")
-    ct = host("ct", address = "10.60.1.10", jump = vm)
-    return [vm.jump, ct.jump, host("direct").jump]
-`
-	if v, _ := mustRun(t, runCase{files: siteFiles(chain), opts: RunOptions{Fleet: testInv(t)}}); v.String() != `["web-00", "vm", ""]` {
+	chain := testFile("jump-chain.star")
+	if v, _ := mustRun(t, runCase{files: courseFiles(chain), opts: RunOptions{Fleet: testInv(t)}}); v.String() != `["web-00", "vm", ""]` {
 		t.Fatalf("jump: %s", v)
 	}
 	for src, want := range map[string]string{
@@ -440,38 +391,18 @@ def main(ctx):
 		`hostset([1])`:                         "want a host",
 		`host("bad name")`:                     "bad name",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
 		wantErr(t, err, want)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("X = host(\"a\")\ndef main(ctx):\n    pass\n")})
+	_, _, err := course(t, runCase{files: courseFiles("X = host(\"a\")\ndef main(ctx):\n    pass\n")})
 	wantErr(t, err, "only available while the course applys")
 }
 
 // --- Concurrency builtins ---
 
 func TestParallelAndPerHost(t *testing.T) {
-	src := `
-def main(ctx):
-    seen = []
-    def body(h):
-        if h.name == "web-01":
-            fail("broken " + h.name)
-        return h.name.upper()
-    res = parallel(ctx.fleet.group("web"), body, max_fail = 1)
-    o = res[ctx.fleet.host("web-01")]
-    return struct(
-        values = res.values(),
-        ok = res.ok().names(),
-        failed = res.failed().names(),
-        all_ok = res.all_ok,
-        n = len(res),
-        err = [o.ok, o.error.kind, o.error.message],
-        items = [(h.name, out.ok) for h, out in res.items()],
-        keys = [h.name for h in res],
-        missing = ctx.fleet.host("db-01") in res,
-    )
-`
-	v, ev := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t)}})
+	src := testFile("parallel.star")
+	v, ev := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t)}})
 	for _, want := range []string{
 		`values = ["WEB-00", "WEB-02"]`, `ok = ["web-00", "web-02"]`, `failed = ["web-01"]`, "all_ok = False", "n = 3",
 		`err = [False, "fail", "broken web-01"]`, `items = [("web-00", True), ("web-01", False), ("web-02", True)]`,
@@ -485,10 +416,10 @@ def main(ctx):
 	for _, e := range ev.of(event.TaskStart) {
 		ids[e.TaskID] = true
 	}
-	if !ids["main/parallel@site.star:8/web-01"] {
+	if !ids["main/parallel@main.star:7/web-01"] {
 		t.Fatalf("task ids %v", ids)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return parallel(ctx.fleet.group(\"web\"), lambda h: fail(\"x\"))\n"), opts: RunOptions{Fleet: testInv(t)}})
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return parallel(ctx.fleet.group(\"web\"), lambda h: fail(\"x\"))\n"), opts: RunOptions{Fleet: testInv(t)}})
 	var fe *sched.FailError
 	if !errors.As(err, &fe) || fe.Failed != 3 {
 		t.Fatalf("err = %v", err)
@@ -496,49 +427,23 @@ def main(ctx):
 }
 
 func TestFreezing(t *testing.T) {
-	src := `
-def main(ctx):
-    acc = []
-    def body(h):
-        acc.append(h.name)
-    return parallel(ctx.fleet.group("web"), body, max_fail = "100%").failed().names()
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t)}})
+	src := testFile("freeze-shared.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t)}})
 	if v.String() != `["web-00", "web-01", "web-02"]` {
 		t.Fatalf("bodies mutated a shared list: %s", v)
 	}
-	src = `
-def main(ctx):
-    def body(h):
-        mine = [h.name]
-        mine.append("x")
-        return mine
-    out = parallel(ctx.fleet.group("web"), body).values()
-    attempt(lambda: out[0].append(1))
-    return attempt(lambda: out[0].append(1)).error.message
-`
-	v, _ = mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t)}})
+	src = testFile("freeze-returned.star")
+	v, _ = mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t)}})
 	if !strings.Contains(v.String(), "frozen") {
 		t.Fatalf("returned values not frozen: %s", v)
 	}
 }
 
 func TestSerialSpawnJoin(t *testing.T) {
-	src := `
-def tier(name, n = 1):
-    return "%s x%d" % (name, n)
-
-def main(ctx):
-    order = serial(ctx.fleet.group("web"), lambda h: h.name, batch = [1, "50%"], pause = "1s", max_fail = 0)
-    a = spawn(tier, "db")
-    b = spawn(tier, "web", n = 3)
-    c = spawn(fail, "no")
-    got = join([a, b, c], max_fail = 1)
-    return [order.values(), got[0], got[1], got[2].ok, got[2].error.message]
-`
+	src := testFile("serial-spawn-join.star")
 	var slept []time.Duration
 	sleep := func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t), Sched: sched.Options{Sleep: sleep}}})
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t), Sched: sched.Options{Sleep: sleep}}})
 	if v.String() != `[["web-00", "web-01", "web-02"], "db x1", "web x3", False, "no"]` {
 		t.Fatalf("v = %s", v)
 	}
@@ -564,16 +469,16 @@ def main(ctx):
 		`serial(ctx.fleet.all(), lambda h: h, max_fail = "1")`:   "invalid percentage",
 		`join([], max_fail = "x")`:                               "invalid percentage",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Fleet: testInv(t)}})
 		wantErr(t, err, want)
 	}
 	// A single host is a set of one.
-	v, _ = mustRun(t, runCase{files: siteFiles("def main(ctx):\n    return parallel(ctx.fleet.host(\"db-01\"), lambda h: h.name).values()\n"), opts: RunOptions{Fleet: testInv(t)}})
+	v, _ = mustRun(t, runCase{files: courseFiles("def main(ctx):\n    return parallel(ctx.fleet.host(\"db-01\"), lambda h: h.name).values()\n"), opts: RunOptions{Fleet: testInv(t)}})
 	if v.String() != `["db-01"]` {
 		t.Fatalf("v = %s", v)
 	}
 	for _, name := range []string{"parallel(hostset(), len)", "serial(hostset(), len)", "spawn(len)", "join([])"} {
-		_, _, err := course(t, runCase{files: siteFiles("X = " + name + "\ndef main(ctx):\n    pass\n")})
+		_, _, err := course(t, runCase{files: courseFiles("X = " + name + "\ndef main(ctx):\n    pass\n")})
 		wantErr(t, err, "only available while the course applys")
 	}
 }
@@ -581,21 +486,10 @@ def main(ctx):
 // --- Data and error builtins ---
 
 func TestAttemptRetry(t *testing.T) {
-	src := `
-def main(ctx):
-    calls = {"n": 0}
-    def flaky():
-        calls["n"] += 1
-        if calls["n"] < 3:
-            fail("try %d" % calls["n"])
-        return calls["n"]
-    ok = attempt(lambda x, y = 1: x + y, 1, y = 2)
-    bad = attempt(fail, "boom")
-    return [ok.ok, ok.value, ok.error, bad.ok, bad.value, bad.error.kind, bad.error.message, retry(flaky, attempts = 3, delay = "2s", backoff = 2.0)]
-`
+	src := testFile("attempt-retry.star")
 	var slept []time.Duration
 	sleep := func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Sleep: sleep}})
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Sleep: sleep}})
 	if v.String() != `[True, 3, None, False, None, "fail", "boom", 3]` {
 		t.Fatalf("v = %s", v)
 	}
@@ -621,31 +515,25 @@ def main(ctx):
 		`assert_(1 == 2, "math")`:                                            "math",
 		`assert_(False)`:                                                     "assertion failed",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Sleep: sleep}})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n"), opts: RunOptions{Sleep: sleep}})
 		wantErr(t, err, want)
 	}
-	if _, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return assert_(True)\n")}); err != nil {
+	if _, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return assert_(True)\n")}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("X = retry(len)\ndef main(ctx):\n    pass\n")})
+	_, _, err := course(t, runCase{files: courseFiles("X = retry(len)\ndef main(ctx):\n    pass\n")})
 	wantErr(t, err, "only available while the course applys")
 	// A retry pause stops when the run does.
 	ctxSleep := func(context.Context, time.Duration) error { return context.Canceled }
-	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    return retry(lambda: fail(\"x\"))\n"), opts: RunOptions{Sleep: ctxSleep}})
+	_, _, err = course(t, runCase{files: courseFiles("def main(ctx):\n    return retry(lambda: fail(\"x\"))\n"), opts: RunOptions{Sleep: ctxSleep}})
 	wantErr(t, err, "canceled")
 }
 
 func TestLogAndPrint(t *testing.T) {
-	src := `
-def main(ctx):
-    print("hi")
-    log.info("started", n = 1, tags = ["a"], pw = secret("env:X"), fn = len)
-    log.warn("careful")
-    log.debug("detail")
-`
-	_, ev := mustRun(t, runCase{files: siteFiles(src)})
+	src := testFile("log.star")
+	_, ev := mustRun(t, runCase{files: courseFiles(src)})
 	logs := ev.of(event.Log)
-	if len(logs) != 3 || logs[0].Attrs["msg"] != "hi" || logs[0].Attrs["site"] != "site.star:3" || logs[0].TaskID != "main" {
+	if len(logs) != 3 || logs[0].Attrs["msg"] != "hi" || logs[0].Attrs["site"] != "main.star:2" || logs[0].TaskID != "main" {
 		t.Fatalf("logs %+v", logs)
 	}
 	a := logs[1].Attrs
@@ -655,19 +543,15 @@ def main(ctx):
 	if w := ev.of(event.Warn); len(w) != 1 || w[0].Attrs["msg"] != "careful" {
 		t.Fatalf("warn %+v", w)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    log.info(\"x\", msg = 1)\n")})
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    log.info(\"x\", msg = 1)\n")})
 	wantErr(t, err, "reserved")
-	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    log.info()\n")})
+	_, _, err = course(t, runCase{files: courseFiles("def main(ctx):\n    log.info()\n")})
 	wantErr(t, err, "got 0 arguments")
 }
 
 func TestSecretValue(t *testing.T) {
-	src := `
-def main(ctx):
-    s = secret("vault:kv/db#password")
-    return [str(s), s.ref, type(s), bool(s), dir(s)]
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src)})
+	src := testFile("secret.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src)})
 	if v.String() != `["<secret>", "vault:kv/db#password", "secret", True, ["ref"]]` {
 		t.Fatalf("v = %s", v)
 	}
@@ -679,24 +563,14 @@ def main(ctx):
 		`json.encode(secret("env:A"))`:                         "a secret cannot be encoded",
 		`template.render("{{.s}}", s = secret("env:A")) + "x"`: "unknown binary op",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n")})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n")})
 		wantErr(t, err, want)
 	}
 }
 
 func TestDataBuiltins(t *testing.T) {
-	src := `
-def main(ctx):
-    doc = yaml.decode("a: 1\nb: [x, 2.5, true, null]\nc: {d: '08'}\n")
-    return [
-        doc,
-        json.decode(json.encode({"k": [1, 2]})),
-        template.render("{{.name}} on {{.port}}{{range .xs}} {{.}}{{end}}", name = "web", port = 80, xs = ["a", "b"]),
-        struct(a = 1).a,
-        yaml.decode(""),
-    ]
-`
-	v, _ := mustRun(t, runCase{files: siteFiles(src)})
+	src := testFile("data.star")
+	v, _ := mustRun(t, runCase{files: courseFiles(src)})
 	if v.String() != `[{"a": 1, "b": ["x", 2.5, True, None], "c": {"d": "08"}}, {"k": [1, 2]}, "web on 80 a b", 1, None]` {
 		t.Fatalf("v = %s", v)
 	}
@@ -713,7 +587,7 @@ def main(ctx):
 		`template.render("x", f = len)`:   "cannot use a value of type builtin_function_or_method",
 		`template.render("{{range .n}}{{.}}{{end}}", n = list(range(300000)))`: "larger than",
 	} {
-		_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return " + src + "\n")})
+		_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return " + src + "\n")})
 		wantErr(t, err, want)
 	}
 	deep := strings.Repeat("[", maxDepth+2) + strings.Repeat("]", maxDepth+2)
@@ -726,15 +600,7 @@ def main(ctx):
 }
 
 func TestWaitFor(t *testing.T) {
-	src := `
-def main(ctx):
-    up = wait_for(host("up"))
-    down = attempt(wait_for, host("down"), timeout = "10ms")
-    key = attempt(wait_for, host("key"))
-    wait_for(host("down"), condition = "port", port = 80)
-    wait_for(host("down"), condition = "regex", path = "/log", regex = "^ready$")
-    return [up, down.ok, down.error.kind, down.error.host, down.error.message, key.error.kind]
-`
+	src := testFile("wait-for.star")
 	reach := func(ctx context.Context, h *fleet.Host, c Condition) error {
 		if c.Kind == "port" && c.Port == 80 || c.Kind == "regex" && c.Regex.MatchString("a\nready") {
 			return nil
@@ -748,12 +614,12 @@ def main(ctx):
 		<-ctx.Done()
 		return &OpError{Kind: "unreachable", Message: "gave up"}
 	}
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Reach: reach}})
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Reach: reach}})
 	if v.String() != `[None, False, "unreachable", "down", "wait_for: down: gave up", "unreachable"]` {
 		t.Errorf("%s", v)
 	}
 	// the end of the run is not a host that does not answer
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    return attempt(wait_for, host(\"down\"))\n"),
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    return attempt(wait_for, host(\"down\"))\n"),
 		opts: RunOptions{Reach: reach, Sched: sched.Options{RunTimeout: 50 * time.Millisecond}}})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("%v", err)
@@ -769,12 +635,7 @@ func TestFleetAccess(t *testing.T) {
 		}
 		return LoadFleet([]string{file}, 0)
 	}
-	inv, err := load(`
-group("dmz", jump = "bastion", become_password = secret("env:SUDO"))
-host("bastion", groups = ["dmz"])
-host("web", groups = ["dmz"], password = secret("env:PW"),
-     host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE5i3JjDUaFwYb/wsfX2e/7oPtvcZMzxoQ+NyO4Y53UT root@web\n")
-`)
+	inv, err := load(testFile("fleet-secrets.star"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +659,7 @@ host("web", groups = ["dmz"], password = secret("env:PW"),
 
 func TestHostSetFilter(t *testing.T) {
 	src := "def main(ctx):\n    return ctx.fleet.all().filter(lambda h: h.name != \"web-01\").names()\n"
-	v, _ := mustRun(t, runCase{files: siteFiles(src), opts: RunOptions{Fleet: testInv(t)}})
+	v, _ := mustRun(t, runCase{files: courseFiles(src), opts: RunOptions{Fleet: testInv(t)}})
 	if strings.Contains(v.String(), "web-01") || !strings.Contains(v.String(), "web-02") {
 		t.Errorf("%s", v)
 	}

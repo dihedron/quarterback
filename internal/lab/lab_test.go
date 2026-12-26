@@ -221,39 +221,15 @@ func TestCourse(t *testing.T) {
 		"sidera.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\n",
 		"fleet.star":  inv.String(),
 		// .specs/sidera-module-tools.md: what each family has, and a missing tool
-		"tools.star": `load("@op//facts", "facts")
-
-REQUIRES = requires(sidera = "[0.13.0,)")
-
-TOOLS = tools(required = ["uname"], optional = ["no-such-tool"])
-def main(ctx):
-    return sorted(parallel(ctx.fleet.all(), lambda h: (h.name, facts.tools(h, names = ["sh", "uname", "no-such-tool"]).out.missing)).values())
-`,
-		"missing.star": `load("@op//facts", "facts")
-
-REQUIRES = requires(sidera = "[0.13.0,)")
-
-TOOLS = tools(required = ["no-such-tool"])
-def main(ctx):
-    return parallel(ctx.fleet.all(), lambda h: facts.tools(h, names = ["no-such-tool"]).out.missing).values()
-`,
-		"site.star": `load("@op//cmd", "cmd")
-
-REQUIRES = requires(sidera = "[0.13.0,)")
-
-TOOLS = tools(required = ["uname"])
-def main(ctx):
-    hosts = ctx.fleet.all()
-    for h in hosts:
-        wait_for(h, timeout = "30s")
-    return parallel(hosts, lambda h: cmd.run(h, argv = ["uname", "-s"]).out.stdout).values()
-`} {
+		"tools.star":   testFile("tools.star"),
+		"missing.star": testFile("missing.star"),
+		"main.star":    testFile("main.star")} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	course := func(args ...string) (string, error) {
-		c := exec.Command(bin, append([]string{"course", "apply", "site.star"}, args...)...)
+		c := exec.Command(bin, append([]string{"course", "apply", "main.star"}, args...)...)
 		c.Dir = dir
 		out, err := c.CombinedOutput()
 		return string(out), err

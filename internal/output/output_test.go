@@ -18,8 +18,8 @@ var at = time.Date(2026, 12, 19, 8, 0, 0, 123456789, time.UTC)
 
 func sample() []event.Event {
 	return []event.Event{
-		{Schema: 1, Seq: 1, TS: at, RunID: "20261219T080000Z-abcdef", Type: event.RunStart, Attrs: map[string]any{"course": "site.star", "mode": "apply"}},
-		{Schema: 1, Seq: 2, TS: at, RunID: "20261219T080000Z-abcdef", TaskID: "main/parallel@site.star:4/web-01", Type: event.OpEnd,
+		{Schema: 1, Seq: 1, TS: at, RunID: "20261219T080000Z-abcdef", Type: event.RunStart, Attrs: map[string]any{"course": "main.star", "mode": "apply"}},
+		{Schema: 1, Seq: 2, TS: at, RunID: "20261219T080000Z-abcdef", TaskID: "main/parallel@main.star:4/web-01", Type: event.OpEnd,
 			Attrs: map[string]any{"host": "web-01", "op": "pkg.package", "changed": true, "duration_ms": int64(1200), "out": map[string]any{"installed_version": "1.26.2"}}},
 		{Schema: 1, Seq: 3, TS: at, RunID: "20261219T080000Z-abcdef", Type: event.Log, Attrs: map[string]any{"message": "line one\nline two \"quoted\""}},
 		{Schema: 1, Seq: 4, TS: at, RunID: "20261219T080000Z-abcdef", Type: event.RunEnd},
@@ -40,8 +40,8 @@ func TestPlain(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := `2026-12-19T08:00:00.123Z run.start       course=site.star mode=apply
-2026-12-19T08:00:00.123Z op.end          task=main/parallel@site.star:4/web-01 changed=true duration_ms=1200 host=web-01 op=pkg.package out={"installed_version":"1.26.2"}
+	want := `2026-12-19T08:00:00.123Z run.start       course=main.star mode=apply
+2026-12-19T08:00:00.123Z op.end          task=main/parallel@main.star:4/web-01 changed=true duration_ms=1200 host=web-01 op=pkg.package out={"installed_version":"1.26.2"}
 2026-12-19T08:00:00.123Z log             message="line one\nline two \"quoted\""
 2026-12-19T08:00:00.123Z run.end
 `

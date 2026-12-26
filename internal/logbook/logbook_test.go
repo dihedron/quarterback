@@ -28,12 +28,12 @@ func emit(t *testing.T, b *event.Bus, end bool) {
 			t.Fatal(err)
 		}
 	}
-	must(b.Emit("", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"}))
-	must(b.Emit("main/parallel@site.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "pkg.package", "ok": true, "changed": true}))
-	must(b.Emit("main/parallel@site.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "file.content", "ok": true, "changed": false}))
-	must(b.Emit("main/parallel@site.star:4/web-02", event.OpEnd, map[string]any{"host": "web-02", "op": "pkg.package", "ok": false, "error_kind": "timeout"}))
-	must(b.Emit("main/parallel@site.star:4/web-03", event.OpEnd, map[string]any{"host": "web-03", "op": "pkg.package", "ok": false, "error_kind": "unreachable"}))
-	must(b.Emit("main/parallel@site.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "service.restart", "ok": true, "skipped": true}))
+	must(b.Emit("", event.RunStart, map[string]any{"course": "main.star:main", "mode": "apply"}))
+	must(b.Emit("main/parallel@main.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "pkg.package", "ok": true, "changed": true}))
+	must(b.Emit("main/parallel@main.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "file.content", "ok": true, "changed": false}))
+	must(b.Emit("main/parallel@main.star:4/web-02", event.OpEnd, map[string]any{"host": "web-02", "op": "pkg.package", "ok": false, "error_kind": "timeout"}))
+	must(b.Emit("main/parallel@main.star:4/web-03", event.OpEnd, map[string]any{"host": "web-03", "op": "pkg.package", "ok": false, "error_kind": "unreachable"}))
+	must(b.Emit("main/parallel@main.star:4/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "service.restart", "ok": true, "skipped": true}))
 	if end {
 		must(b.Emit("", event.RunEnd, map[string]any{"exit_code": 1}))
 	}
@@ -59,7 +59,7 @@ func TestWriteAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.RunID != id || s.Course != "site.star:main" || s.Mode != "apply" || s.Status != StatusFailed || s.ExitCode != 1 || s.Events != 7 {
+	if s.RunID != id || s.Course != "main.star:main" || s.Mode != "apply" || s.Status != StatusFailed || s.ExitCode != 1 || s.Events != 7 {
 		t.Errorf("%+v", s)
 	}
 	if s.DurationMS != 6000 {

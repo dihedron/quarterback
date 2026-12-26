@@ -60,23 +60,9 @@ func TestExecEveryShell(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tg := &Target{Run: local(), shell: sh}
 			r, err := tg.Exec(t.Context(), "", &pluginv1.ExecRequest{
-				Script: `
-printf 'raw \303\251'
-sr_emit out args "$#|$1|$2|$3"
-sr_emit out env "$V"
-x=$(sr_emit out captured "è
-two lines"; echo sub)
-sr_emit out sub "$x"
-sr_changed
-sr_diff "- a
-+ b"
-sr_warn careful
-if sr_have sh; then echo tail; fi
-echo err >&2
-read -r nothing || :
-exit 7`,
-				Args: []string{"a 'q' $HOME", "", "line\nbreak \\ é"},
-				Env:  map[string]string{"V": "it's"},
+				Script: testFile("every-shell.sh"),
+				Args:   []string{"a 'q' $HOME", "", "line\nbreak \\ é"},
+				Env:    map[string]string{"V": "it's"},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -272,25 +258,7 @@ func TestPutGet(t *testing.T) {
 
 // fakeSudo is a sudo that asks for a password unless told not to, and a doas
 // that never does.
-const fakeSudo = `#!/bin/sh
-log=${0##*/} pass=
-while [ $# -gt 0 ]; do
-	case $1 in
-	--) shift; break ;;
-	-u) log="$log -u $2"; shift 2 ;;
-	-p) shift 2 ;;
-	-S) pass=1; log="$log -S"; shift ;;
-	-*) log="$log $1"; shift ;;
-	*) break ;;
-	esac
-done
-echo "$log" >>"$LOG"
-if [ -n "$pass" ] && [ -z "$NOPASSWD" ]; then
-	IFS= read -r p
-	[ "$p" = "p 'w" ] || { echo "Sorry, try again." >&2; exit 1; }
-fi
-exec "$@"
-`
+var fakeSudo = testFile("fake-sudo.sh")
 
 func TestBecome(t *testing.T) {
 	for name, sh := range shells(t) {

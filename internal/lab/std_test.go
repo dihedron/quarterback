@@ -239,13 +239,7 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 				}
 				// systemd has loaded a package's unit when one of the same name
 				// comes in /etc: it does not say that it needs a reload
-				in(`u=$(printf '[Service]\nExecStart=/bin/sleep 9999\n[Install]\nWantedBy=multi-user.target\n')
-					mkdir -p /usr/lib/systemd/system
-					if [ ! -f /usr/lib/systemd/system/packaged.service ]; then
-						echo "$u" >/usr/lib/systemd/system/packaged.service
-						systemctl enable packaged && systemctl daemon-reload && systemctl start packaged
-						echo "$u" >/etc/systemd/system/packaged.service
-					fi`)
+				in(testFile("packaged-unit.sh"))
 				in("echo '# new' >>/etc/systemd/system/lab.service")
 			}
 			sdktest.Idempotent(t, f.std, target, c.call)
@@ -367,40 +361,8 @@ func gathered(t *testing.T, p *sdk.Plugin, target sdktest.Target, root string) s
 func evaluate(t *testing.T, p *sdk.Plugin, target sdktest.Target, root, expr string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	src := `
-load("@op//conn", "conn")
-load("@op//facts", "facts")
-load("@op//file", "file")
-load("@op//pkg", "pkg")
-load("@op//service", "service")
-load("@op//system", "system")
-load("@op//user", "user")
-
-TOOLS = tools(provides = provides(packages = ["rsync", "no-such-package-at-all"]))
-
-def look(h):
-    version = pkg.package(h, name = "rsync").out.version.split("-")[0]
-    f = facts.gather(h, subsets = ["os", "hardware", "net", "mounts", "packages", "services"]).out
-    assert_(not pkg.package(h, name = "rsync", version = version).changed, "version")
-    assert_("rsync" in f.packages, "packages")
-    assert_("lab" in f.services, "services: " + str(f.services))
-    assert_("ipv4" in [a.family for a in f.net.addresses], "addresses")
-    assert_(f.hardware.cpus > 0, "cpus")
-    assert_(len(f.mounts) > 0 and f.mounts[0].type != "", "mounts")
-    assert_(attempt(pkg.package, h, name = "no-such-package-at-all").error != None, "a package that does not exist")
-    assert_(attempt(service.service, h, name = "nope", state = "started").error.kind == "precondition", "a service that does not exist")
-    service.service(h, name = "lab", state = "started")
-    service.restart(h, name = "lab")
-    service.reload(h, name = "lab")
-    assert_(service.service(h, name = "lab").out.active, "active")
-    service.service(h, name = "lab", state = "stopped")
-    assert_(facts.getent(h, db = "services", key = "ssh").out.fields[:1] != ["x"], "getent")
-    return [f.os, conn.ping(h).out.user, len(f.packages)]
-
-def main(ctx):
-    h = host("a")
-    return ` + expr + "\n"
-	file := filepath.Join(dir, "site.star")
+	src := strings.Replace(testFile("evaluate.star"), "EXPR", expr, 1)
+	file := filepath.Join(dir, "main.star")
 	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

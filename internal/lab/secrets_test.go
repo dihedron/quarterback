@@ -35,23 +35,8 @@ func TestSecretSource(t *testing.T) {
 	for name, src := range map[string]string{
 		"sidera.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\nplugins:\n  toy:\n    log: " + log + "\n",
 		"fleet.star":  fleet,
-		"site.star": `load("@op//cmd", "cmd")
-
-REQUIRES = requires(sidera = "[0.13.0,)")
-
-TOOLS = tools(required = ["sha256sum"])
-def hash(h):
-    return [cmd.sh(h, script = 'printf %s "$V" | sha256sum', secret_env = {"V": secret("toy:a")}).out.stdout.split(" ")[0] for _ in range(2)]
-def main(ctx):
-    return parallel(ctx.fleet.all(), hash).values()
-`,
-		"fail.star": `load("@op//cmd", "cmd")
-
-REQUIRES = requires(sidera = "[0.13.0,)")
-
-def main(ctx):
-    cmd.sh(ctx.fleet.host("debian"), script = "exit 3", secret_env = {"V": secret("toy:b")})
-`} {
+		"main.star":   testFile("secrets.star"),
+		"fail.star":   testFile("secrets-fail.star")} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -69,12 +54,12 @@ def main(ctx):
 	if out, err := sidera("plugin", "list"); err != nil || !regexp.MustCompile(`toy\s+0\.1\.0\s+ok\s+\[0\.1\.0,\)\s+toy\n`).MatchString(out) {
 		t.Errorf("plugin list: %v\n%s", err, out)
 	}
-	if out, err := sidera("course", "preflight", "site.star"); err != nil {
+	if out, err := sidera("course", "preflight", "main.star"); err != nil {
 		t.Errorf("preflight: %v\n%s", err, out)
 	}
 	sum := sha256.Sum256([]byte("toy-value-a"))
 	h := hex.EncodeToString(sum[:])
-	out, err := sidera("course", "apply", "site.star", "--accept-new-hostkeys", "-o", "plain", "--dir", "runs")
+	out, err := sidera("course", "apply", "main.star", "--accept-new-hostkeys", "-o", "plain", "--dir", "runs")
 	if err != nil || !strings.Contains(out, "main=["+strings.Repeat(`["`+h+`","`+h+`"],`, 2)+`["`+h+`","`+h+`"]]`) {
 		t.Errorf("apply: %v\n%s", err, out)
 	}

@@ -29,7 +29,7 @@ func TestRun(t *testing.T) {
 		{[]string{"logbook", "show", "--dir", os.TempDir(), "20261219T080000Z-000000"}, 1},
 		{[]string{"logbook", "list", "--dir", os.TempDir()}, 0},
 		{[]string{"course", "apply"}, 3},
-		{[]string{"course", "preflight", "/nonexistent/site.star"}, 3},
+		{[]string{"course", "preflight", "/nonexistent/main.star"}, 3},
 		{[]string{"fleet", "show", "-f", "/nonexistent/fleet.star"}, 3},
 	} {
 		os.Args = append([]string{"sidera"}, c.args...)

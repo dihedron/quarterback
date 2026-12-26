@@ -46,7 +46,7 @@ func makeRun(t *testing.T, root, id string, web02 map[string]any) string {
 	r.Add("hunter22-secret")
 	clock := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
 	b := event.NewBus(id, r, func() time.Time { clock = clock.Add(time.Second); return clock }, plain, w)
-	_ = b.Emit("", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"})
+	_ = b.Emit("", event.RunStart, map[string]any{"course": "main.star:main", "mode": "apply"})
 	_ = b.Emit("main/web-01", event.OpEnd, map[string]any{"host": "web-01", "op": "pkg.package", "ok": true, "changed": true, "stderr": "using hunter22-secret"})
 	_ = b.Emit("main/web-02", event.OpEnd, web02)
 	_ = b.Emit("", event.RunEnd, map[string]any{"exit_code": 0})
@@ -100,7 +100,7 @@ func TestList(t *testing.T) {
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "RUN ID") {
 		t.Fatalf("%q", got)
 	}
-	for _, want := range []string{runA, "2026-12-19T08:00:01Z", "3s", "ok", "apply", "site.star:main"} {
+	for _, want := range []string{runA, "2026-12-19T08:00:01Z", "3s", "ok", "apply", "main.star:main"} {
 		if !strings.Contains(lines[1], want) {
 			t.Errorf("no %q in %q", want, lines[1])
 		}
