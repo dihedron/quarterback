@@ -1,6 +1,6 @@
 # Modules made of modules
 
-- **Status:** Draft, for approval
+- **Status:** Approved, 2026-12-26
 - **Backlog:** B-41
 - **Repository:** `sidera-module-library`; the engine needs no change
 - **Related specs:** `sidera-module-platforms.md`, `sidera-versions.md`, `sidera-bsd.md`
