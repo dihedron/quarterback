@@ -8,7 +8,18 @@ sidera reaches every host over SSH, with its own client: it needs no OpenSSH on 
 * `sudo` or `doas`, for the operations that run as another user.
 * What a given operation needs besides, such as a package manager or `systemctl`. sidera tests for it first; when a host lacks it, the operation fails with the error kind `missing_tool`, naming what it looked for.
 
-sidera is tested against Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux.
+sidera is tested against Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, and against FreeBSD, OpenBSD and NetBSD.
+
+=== FreeBSD, OpenBSD and NetBSD
+
+The operations are the same as on Linux, and `facts` gives the family `freebsd`, `openbsd` or `netbsd`. What differs:
+
+* *Becoming root.* FreeBSD and NetBSD have neither `sudo` nor `doas` until a package brings it; OpenBSD has `doas`, which does nothing without an `/etc/doas.conf` (`permit nopass deploy`). To install the package with sidera, log in as root once. In the fleet, `become = "doas"`.
+* *Packages.* `pkg.package` uses `pkg` on FreeBSD, `pkg_add` on OpenBSD and `pkgin` on NetBSD. They install the version their repository has, so a `version` that is not installed yet is refused. OpenBSD has some packages in several flavours: `rsync--` is the plain one.
+* *`pkgin`* is not part of NetBSD. sidera installs it when it first needs it, over HTTPS from the project's servers; packages there have no signature to check. Use an image that has it if that is not enough.
+* *Services.* `service.service` starts a service whether it is enabled or not. On NetBSD it enables one in `/etc/rc.conf.d`, not in `/etc/rc.conf`. A package's rc.d script on NetBSD is an example only, in `/usr/pkg/share/examples/rc.d`: copy it to `/etc/rc.d` in the course.
+* *Passwords.* The kind of hash must be one the system knows: OpenBSD takes bcrypt (`$2b$`) only, NetBSD bcrypt and argon2, FreeBSD also `$6$`. sidera refuses another, which would lock the account.
+* *Groups.* NetBSD has no tool that takes a user out of a group, so `user.user` refuses it.
 
 === Logging in
 

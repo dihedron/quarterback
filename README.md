@@ -177,7 +177,7 @@ Known limits:
 - `vault:` and `sops:` references need their plugins, [sidera-vault-plugin](https://github.com/dihedron/sidera-vault-plugin) and [sidera-sops-plugin](https://github.com/dihedron/sidera-sops-plugin) (both 0.1.0). Fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
-- Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, not yet on a BSD (B-10).
+- Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, and on FreeBSD, OpenBSD and NetBSD (amd64). NetBSD cannot take a user out of a group.
 - As root, file operations refuse directories that another account can change, such as a home directory: use `_become = "user"` there.
 
 ## Verify a release

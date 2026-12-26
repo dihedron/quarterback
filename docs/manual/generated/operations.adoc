@@ -1329,7 +1329,7 @@ the version installed; empty if it is not
 
 | `manager`
 | `string` +
-the package manager: apt, dnf, yum, apk, zypper or pacman
+the package manager: apt, dnf, yum, apk, zypper or pacman; pkg, pkg_add or pkgin on the BSDs
 |===
 
 === service.reload

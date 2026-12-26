@@ -11,11 +11,13 @@ $(uname -n)"
 		fi
 		;;
 	hardware)
-		sr_emit out cpus "$(getconf _NPROCESSORS_ONLN 2>/dev/null || getconf NPROCESSORS_ONLN 2>/dev/null || echo 0)"
+		sr_emit out cpus "$(getconf _NPROCESSORS_ONLN 2>/dev/null || getconf NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)"
 		if [ -r /proc/meminfo ]; then
 			sr_emit out memory_kb "$(awk '$1 == "MemTotal:" { print $2; exit }' /proc/meminfo)"
 		else
-			sr_emit out memory_kb "$(($(sysctl -n hw.physmem 2>/dev/null || echo 0) / 1024))"
+			m=$(sysctl -n hw.physmem64 2>/dev/null) || m= # NetBSD
+			[ -n "$m" ] || m=$(sysctl -n hw.physmem 2>/dev/null) || m=0
+			sr_emit out memory_kb "$((m / 1024))"
 		fi
 		;;
 	net)
@@ -34,11 +36,19 @@ $(uname -n)"
 		sr_emit out df "$(df -kP 2>/dev/null || :)"
 		if [ -r /proc/mounts ]; then
 			sr_emit out mounts "$(cat /proc/mounts)"
+		else # "DEVICE on PATH type TYPE (...)", or "DEVICE on PATH (TYPE, ...)"
+			sr_emit out mounts "$(mount 2>/dev/null | sed -n -e 's/^\(.*\) on \(.*\) type \([^ ]*\) *(.*$/\1 \2 \3/p' -e 's/^\(.*\) on \(.*\) (\([a-z0-9]*\)[,)].*$/\1 \2 \3/p')"
 		fi
 		;;
 	packages)
 		# shellcheck disable=SC2016 # the braces are for dpkg-query
-		if sr_have dpkg-query; then
+		if [ "$(sr_os)" = FreeBSD ]; then
+			sr_emit out packages "$(ASSUME_ALWAYS_YES=no pkg query '%n %v' </dev/null)"
+		elif [ "$(sr_os)" = OpenBSD ]; then
+			sr_emit out packages "$(pkg_info -q -A | sed 's/-\([0-9][^-]*\(-[a-z][a-z0-9_-]*\)\{0,1\}\)$/ \1/')"
+		elif [ "$(sr_os)" = NetBSD ]; then
+			sr_emit out packages "$(pkg_info -a | sed 's/ .*//; s/-\([^-]*\)$/ \1/')"
+		elif sr_have dpkg-query; then
 			sr_emit out packages "$(dpkg-query -W -f '${Status}\t${Package} ${Version}\n' | sed -n 's/^[a-z-]* ok installed\t//p')"
 		elif sr_have rpm; then
 			sr_emit out packages "$(rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n')"
@@ -61,8 +71,18 @@ $(uname -n)"
 			sr_emit out services "$(for s in $(rc-service -l); do
 				if rc-service "$s" status >/dev/null 2>&1 3>&-; then echo "$s started"; else echo "$s stopped"; fi
 			done)"
+		elif [ "$(sr_os)" = OpenBSD ]; then
+			sr_emit out services "$({
+				rcctl ls all | sed 's/$/ stopped/'
+				rcctl ls started | sed 's/$/ started/'
+			})"
+		elif [ -f /etc/rc.subr ]; then
+			# the others in there are no services, and may not know "status"
+			sr_emit out services "$(grep -l '^[[:space:]]*run_rc_command' /etc/rc.d/* /usr/local/etc/rc.d/* 2>/dev/null | while read -r s; do
+				if "$s" onestatus </dev/null >/dev/null 2>&1 3>&-; then echo "${s##*/} started"; else echo "${s##*/} stopped"; fi
+			done)"
 		else
-			sr_warn "facts: services are listed for systemd and OpenRC only"
+			sr_warn "facts: services are listed for systemd, OpenRC and the BSDs only"
 		fi
 		;;
 	esac

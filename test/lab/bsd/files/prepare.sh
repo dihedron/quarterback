@@ -38,7 +38,7 @@ if [ "$(uname -s)" = OpenBSD ]; then
 		daemon_flags="999999"
 		. /etc/rc.d/rc.subr
 		rc_bg=YES
-		rc_reload=NO
+		rc_reload() { true; }
 		rc_cmd $1
 	EOF
 else
@@ -52,6 +52,8 @@ else
 		pidfile=/var/run/lab.pid
 		procname=/bin/sleep
 		start_cmd="lab_start"
+		extra_commands="reload"
+		reload_cmd="true"
 		lab_start() {
 			/bin/sleep 999999 </dev/null >/dev/null 2>&1 &
 			echo $! >"$pidfile"

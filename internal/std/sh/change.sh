@@ -65,6 +65,12 @@ need_group() {
 # in_file FILE NAME: the line of passwd or group for a name.
 in_file() { awk -F: -v n="$2" '$1 == n { print; exit }' "$1"; }
 
+# spare_id prints a number for an account of the system that neither a user nor a
+# group has: the tools of the BSDs do not choose one.
+spare_id() {
+	cat /etc/passwd /etc/group | awk -F: '{ used[$3] = 1 } END { for (i = 999; i >= 100; i--) if (!(i in used)) { print i; exit } }'
+}
+
 # gid_of GROUP: its number; nothing if there is no such group.
 gid_of() {
 	case $1 in

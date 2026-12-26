@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-
-	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -36,7 +34,7 @@ func race(tree, links, victim string) error {
 		for i := range n {
 			name := strconv.Itoa(i)
 			// fails once the directory is gone, or no longer ours
-			_ = unix.Renameat2(unix.AT_FDCWD, filepath.Join(tree, name), unix.AT_FDCWD, filepath.Join(links, name), unix.RENAME_EXCHANGE)
+			exchange(filepath.Join(tree, name), filepath.Join(links, name))
 		}
 	}
 }

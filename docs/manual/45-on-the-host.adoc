@@ -98,6 +98,9 @@ The exit status says how it ended: 0 success, 1 failure, 3 a missing tool, 4 a f
 | `+sr_missing TOOL...+`
 | ends it with `missing_tool`, naming the tools it looked for
 
+| `sr_os`
+| the kernel, as `uname -s` has it: for the tools that have one name and different options, such as `useradd`
+
 | `sr_have CMD`
 | succeeds if the command is there
 
@@ -129,13 +132,13 @@ The exit status says how it ended: 0 success, 1 failure, 3 a missing tool, 4 a f
 | replaces a file with standard input; readers see the old content or the new one
 
 | `sr_fetch URL DEST [SHA256]`
-| downloads a file, with `curl` or `wget`; HTTPS without a checksum needs `curl`
+| downloads a file, with `curl`, `wget`, or what the BSDs have; HTTPS without a checksum needs `curl`
 
 | `sr_service NAME ACTION`
 | `start`, `stop`, `restart`, `reload` or `status`, with whichever service manager the host has
 
 | `sr_pkg_manager`
-| the name of the package manager: `apt-get`, `dnf`, `yum`, `apk`, `zypper` or `pacman`
+| the name of the package manager: `apt-get`, `dnf`, `yum`, `apk`, `zypper` or `pacman`, or on the BSDs `pkg`, `pkg_add` or `pkgin`
 |===
 
 Names that start with `sr_` belong to `srlib`; do not define your own. Functions that start with `sr__` are its internals.

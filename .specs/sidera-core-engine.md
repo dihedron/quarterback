@@ -354,9 +354,9 @@ The binary embeds a `std` plugin (same protocol, in-process) so a fresh install 
 | --- | --- | --- |
 | `cmd` | `run` (a list of arguments, no shell), `sh` (a script), `raw` (a command line for the login shell, without `srlib`), `query` (a script that only looks: never a change, and it runs in check mode), `ensure` (a script that runs only if a check fails, and the check must succeed after it: idempotent); `sh`, `query` and `ensure` take the script as text or as a file of the project | none |
 | `file` | `content`, `copy`, `directory`, `link`, `absent`, `attrs`, `stat`, `read`, `fetch`, `find`, `line`, `block`, `replace`, `tempdir`, `download`, `unpack` | a checksum tool; `tar` or `unzip`, and the decompressor, for `unpack` |
-| `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod` |
-| `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman |
-| `service` | `service`, `restart`, `reload` | systemd, OpenRC, SysV init or runit |
+| `user` | `user`, `group` | `useradd` or BusyBox `adduser`; changing a user needs `usermod`; FreeBSD has `pw` |
+| `pkg` | `package` | one of apt, dnf, yum, apk, zypper, pacman; pkg, pkg_add, pkgin |
+| `service` | `service`, `restart`, `reload` | systemd, OpenRC, SysV init, runit, or the rc.d of FreeBSD, OpenBSD and NetBSD |
 | `facts` | `gather` (`os`, `hardware`, `net`, `mounts`, `packages`, `services`), `getent`, `tools` (which of the tools a module declares a host has) | none |
 | `conn` | `ping` | none |
 | `system` | `hostname`, `reboot` | none |
@@ -658,15 +658,16 @@ Neither the script nor its arguments and environment appear in argv (no leaks vi
 | Function | Preferred | Fallbacks |
 | --- | --- | --- |
 | `sr_have cmd` | `command -v` | — |
+| `sr_os` | `uname -s` | — |
 | `sr_sha256 file` | `sha256sum` | `shasum -a 256`, `openssl dgst -sha256`, `busybox sha256sum`; else `missing_tool` |
 | `sr_stat file` (mode, uid, gid, size) | GNU `stat -c` | BSD `stat -f`, parse `ls -ln` |
 | `sr_mktemp [-d]` | `mktemp` | `mkdir` with a nonce-based name and `0700` (atomic) |
 | `sr_replace new path` | `mv`, after `new` got the SELinux label of `path`, or the one the policy has for it (`chcon`, `matchpathcon`) | without SELinux, `mv` only |
 | `sr_trusted_parent path [owner [new]]` | `stat` on every directory of the path, when root runs it (threat model) | `ls -ldn`; `readlink` or `ls -ld` for links |
 | `sr_write_atomic path mode` | temp file + `sr_replace` in the same directory | — |
-| `sr_fetch url dest [sha256]` | `curl`, with HTTPS-only redirects for an HTTPS URL | `wget`, BusyBox `wget`; not for HTTPS without a checksum, because `wget` cannot refuse a redirect to HTTP: `missing_tool` |
-| `sr_service name action` | `systemctl` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
-| `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman` | — |
+| `sr_fetch url dest [sha256]` | `curl`, with HTTPS-only redirects for an HTTPS URL | `wget`, BusyBox `wget`, `fetch` (FreeBSD), `ftp` (OpenBSD, NetBSD); not for HTTPS without a checksum, because `wget` cannot refuse a redirect to HTTP: `missing_tool` |
+| `sr_service name action` | `systemctl`; on the BSDs `service`, `rcctl` or `/etc/rc.d/<name>` | `rc-service`, `service`, `/etc/init.d/<name>`, `sv` |
+| `sr_pkg_manager` | detects `apt-get`, `dnf`, `yum`, `apk`, `zypper`, `pacman`; `pkg`, `pkg_add`, `pkgin` by the kernel | — |
 | `sr_emit`, `sr_changed`, `sr_diff`, `sr_fail` | protocol output (below) | — |
 
 Feature tests run on request (a single probe scriptlet for all the names asked), and are visible to plugins through `Executor.Features`. What a host has is remembered for the run; what it lacks is tested again, because an operation may have installed it. `srlib` is versioned and content-hashed; the hash appears in every `exec` event so a run is reproducible.

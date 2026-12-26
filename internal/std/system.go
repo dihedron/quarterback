@@ -147,7 +147,7 @@ type packageIn struct {
 
 type packageOut struct {
 	Version string `sidera:"version,known_after_apply" doc:"the version installed; empty if it is not"`
-	Manager string `sidera:"manager" doc:"the package manager: apt, dnf, yum, apk, zypper or pacman"`
+	Manager string `sidera:"manager" doc:"the package manager: apt, dnf, yum, apk, zypper or pacman; pkg, pkg_add or pkgin on the BSDs"`
 }
 
 var packagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~@-]*$`)
@@ -549,6 +549,9 @@ func osOf(uname, release string) *osFacts {
 			f.Family = fam
 			break
 		}
+	}
+	if f.Version == "" && strings.HasSuffix(f.Family, "bsd") {
+		f.Version, _, _ = strings.Cut(f.Release, "-") // no os-release
 	}
 	return f
 }
