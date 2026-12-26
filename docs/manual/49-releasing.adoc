@@ -6,7 +6,7 @@ A plugin's version is `MAJOR.MINOR.PATCH`, written without a leading `v` in `sdk
 
 Courses depend on a plugin's operations, their arguments and their outputs: renaming or removing one, adding a required argument, or changing a type breaks the courses that use it, and is a new major version. Adding an operation, an optional argument or an output is a new minor version.
 
-A plugin says which versions of sidera it works with, in `sdk.Plugin.Sidera`: a range such as `">=0.12.0"`. The SDK refuses to serve a plugin without it, and sidera refuses to install or start one that does not work with it. Its lower bound is the version of the SDK the plugin is built with, or an older one it was tested with; give an upper bound only for a version you know does not work.
+A plugin says which versions of sidera it works with, in `sdk.Plugin.Sidera`: a range such as `+"[0.13.0,)"+`. The SDK refuses to serve a plugin without it, and sidera refuses to install or start one that does not work with it. Its lower bound is the version of the SDK the plugin is built with, or an older one it was tested with; give an upper bound only for a version you know does not work.
 
 The protocol has its own version, `1`, which the SDK sets: a plugin built for another version of the protocol is refused, so rebuild a plugin with the SDK of the sidera it is for when the protocol changes.
 

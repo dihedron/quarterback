@@ -4,7 +4,7 @@ that must run out of steps."""
 
 load("@op//cmd", "cmd")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(required = ["head", "tr"])
 

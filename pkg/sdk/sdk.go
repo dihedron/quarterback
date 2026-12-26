@@ -9,7 +9,7 @@
 //	}
 //
 //	func main() {
-//		sdk.Serve(&sdk.Plugin{Name: "pkg", Version: "1.0.0", Sidera: ">=0.12.0", Namespaces: []sdk.Namespace{{
+//		sdk.Serve(&sdk.Plugin{Name: "pkg", Version: "1.0.0", Sidera: "[0.13.0,)", Namespaces: []sdk.Namespace{{
 //			Name:       "pkg",
 //			Operations: []sdk.Operation{sdk.TargetOp[PackageIn, PackageOut]{Name: "package", ...}},
 //		}}})
@@ -36,7 +36,7 @@ type Plugin struct {
 	Name    string
 	Version string // MAJOR.MINOR.PATCH
 	// Sidera is the range of sidera versions the plugin works with, such as
-	// ">=0.12.0" or ">=0.12.0 <0.15.0" (.specs/sidera-versions.md §2). It
+	// "[0.13.0,)" or "[0.13.0,0.15.0)" (.specs/sidera-versions.md §2). It
 	// is required: sidera refuses a plugin that does not fit, before it
 	// sends its settings.
 	Sidera string

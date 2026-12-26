@@ -16,9 +16,9 @@ import (
 func TestRelock(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{
-		"app/a.star": "REQUIRES = requires(sidera = \">=0.1.0\")\nload(\"//lib/b.star\", \"b\")\nload(\"@op//lxd\", \"lxd\")\nload(\"@op//std\", \"cmd\")\na = b\n",
+		"app/a.star": "REQUIRES = requires(sidera = \"[0.1.0,)\")\nload(\"//lib/b.star\", \"b\")\nload(\"@op//lxd\", \"lxd\")\nload(\"@op//std\", \"cmd\")\na = b\n",
 		"lib/b.star": "b = 1\n",
-		"lib/c.star": "REQUIRES = requires(sidera = \">=0.1.0\")\nload(\"//lib/b.star\", \"b\")\n",
+		"lib/c.star": "REQUIRES = requires(sidera = \"[0.1.0,)\")\nload(\"//lib/b.star\", \"b\")\n",
 	})
 	r.git("tag", "v1")
 	root := t.TempDir()
@@ -114,16 +114,16 @@ func TestRelock(t *testing.T) {
 func TestRelockVersions(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{
-		"a.star":    "load(\"@op//lxd\", \"lxd\")\nload(\"//b.star\", \"b\")\nREQUIRES = requires(sidera = \">=0.1.0\", plugins = {\"lxd\": \">=0.4.0\"})\na = 1\n",
+		"a.star":    "load(\"@op//lxd\", \"lxd\")\nload(\"//b.star\", \"b\")\nREQUIRES = requires(sidera = \"[0.1.0,)\", plugins = {\"lxd\": \"[0.4.0,)\"})\na = 1\n",
 		"b.star":    "b = 1\n",
 		"none.star": "a = 1\n",
 	})
 	r.git("tag", "v1.0.0")
 	for name, c := range map[string]struct{ src, lxd, want string }{
-		"fits":              {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \">=1.0.0\"})\n", "0.4.1", ""},
+		"fits":              {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \"[1.0.0,)\"})\n", "0.4.1", ""},
 		"no plugin yet":     {"load(\"@git//%:a.star@v1.0.0\", \"a\")\n", "", ""},
-		"old plugin":        {"load(\"@git//%:a.star@v1.0.0\", \"a\")\n", "0.3.0", "%:a.star@v1.0.0 needs plugin lxd >=0.4.0: sidera.lock has 0.3.0"},
-		"module's range":    {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \">=1.1.0\"})\n", "0.4.0", "site.star needs % >=1.1.0: it loads v1.0.0"},
+		"old plugin":        {"load(\"@git//%:a.star@v1.0.0\", \"a\")\n", "0.3.0", "%:a.star@v1.0.0 needs plugin lxd [0.4.0,): sidera.lock has 0.3.0"},
+		"module's range":    {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(modules = {\"%\": \"[1.1.0,)\"})\n", "0.4.0", "site.star needs % [1.1.0,): it loads v1.0.0"},
 		"says nothing":      {"load(\"@git//%:none.star@v1.0.0\", \"a\")\n", "", "%:none.star@v1.0.0 does not say which versions of sidera"},
 		"reached by // too": {"load(\"@git//%:a.star@v1.0.0\", \"a\")\nload(\"@git//%:b.star@v1.0.0\", \"b\")\n", "0.4.0", "%:b.star@v1.0.0 does not say which versions of sidera"},
 	} {

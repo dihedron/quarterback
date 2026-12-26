@@ -33,13 +33,13 @@ load("@op//lxd", "lxd")
 load("@git//example.org/ops/modules:web.star@v1.2.0", "deploy")
 
 REQUIRES = requires(
-    sidera = ">=0.12.0",
-    plugins = {"lxd": ">=0.5.0 <0.7.0"},
-    modules = {"example.org/ops/modules": ">=1.2.0"},
+    sidera = "[0.13.0,)",
+    plugins = {"lxd": "[0.6.0,0.8.0)"},
+    modules = {"example.org/ops/modules": "[1.2.0,)"},
 )
 ----
 
-* A range is one or more comparisons (`>=`, `>`, `\<=`, `<`, `=`) with a version of three numbers, with spaces between; all must hold. Give an upper bound only for a version you know does not work.
+* A range is two versions of three numbers between brackets, with a comma: a square bracket includes the version next to it, a round one excludes it. `+[0.6.0,0.8.0)+` is 0.6.0 and later, before 0.8.0. An end left empty is open, with a round bracket: `+[0.6.0,)+` is 0.6.0 and later. Give an upper end only for a version you know does not work.
 * `sidera` is required in the module a run starts from, and in each module that another repository loads.
 * `plugins` names, by the plugin and not by the namespace, each plugin whose operations the file loads with `@op//`, but for the built-in ones. It may also name a plugin that serves the secrets the course refers to.
 * `modules` names each repository the file loads with `@git//`, unless the ref is a branch, a commit or another name that is not a version.
@@ -50,8 +50,8 @@ REQUIRES = requires(
 
 ----
 versions that do not fit together:
-  example.org/ops/modules:web.star@v1.2.0 needs sidera >=0.13.0: this is 0.12.0
-  site.star needs plugin lxd >=0.5.0 <0.7.0: sidera.lock has 0.4.2
+  example.org/ops/modules:web.star@v1.2.0 needs sidera [0.14.0,): this is 0.13.0
+  site.star needs plugin lxd [0.6.0,0.8.0): sidera.lock has 0.4.2
 ----
 
 The ranges never choose a version: `sidera.lock` pins what runs, and the ranges say whether the pins fit together. `preflight` also reports what `REQUIRES` names and the file does not load. A sidera made with `go build` has no version: it satisfies every range, with a warning.

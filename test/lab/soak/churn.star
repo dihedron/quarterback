@@ -3,7 +3,7 @@ soak-x-* made, then removed, through the LXD plugin."""
 
 load("@op//lxd", "lxd")
 
-REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
+REQUIRES = requires(sidera = "[0.13.0,)", plugins = {"lxd": "[0.6.0,)"})
 
 PARAMS = params(
     project = param.string(default = "sidera-lab"),

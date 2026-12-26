@@ -11,12 +11,12 @@ func TestRange(t *testing.T) {
 		inside  []string // satisfy it
 		outside []string
 	}{
-		{">=0.10.3", []string{"0.10.3", "0.11.0", "1.0.0"}, []string{"0.10.2", "0.9.9"}},
-		{">=0.10.3 <0.12.0", []string{"0.10.3", "0.11.9"}, []string{"0.10.2", "0.12.0"}},
-		{">0.1.0  <=0.2.0", []string{"0.1.1", "0.2.0"}, []string{"0.1.0", "0.2.1"}},
-		{"=1.2.3", []string{"1.2.3"}, []string{"1.2.2", "1.2.4"}},
-		{"<1.0.0", []string{"0.0.0", "0.9.0"}, []string{"1.0.0"}},
-		{">=1.0.0 <=1.0.0", []string{"1.0.0"}, []string{"1.0.1"}},
+		{"[0.10.3,)", []string{"0.10.3", "0.11.0", "1.0.0"}, []string{"0.10.2", "0.9.9"}},
+		{"[0.10.3,0.12.0)", []string{"0.10.3", "0.11.9"}, []string{"0.10.2", "0.12.0"}},
+		{"(0.1.0,0.2.0]", []string{"0.1.1", "0.2.0"}, []string{"0.1.0", "0.2.1"}},
+		{"[1.2.3,1.2.3]", []string{"1.2.3"}, []string{"1.2.2", "1.2.4"}},
+		{"(,1.0.0)", []string{"0.0.0", "0.9.0"}, []string{"1.0.0"}},
+		{"[1.0.0,1.0.0]", []string{"1.0.0"}, []string{"1.0.1"}},
 	} {
 		r, err := ParseRange(c.in)
 		if err != nil {
@@ -35,20 +35,21 @@ func TestRange(t *testing.T) {
 			}
 		}
 	}
-	r, err := ParseRange(" >=1.2.3   <2.0.0 ")
-	if err != nil || r.String() != ">=1.2.3 <2.0.0" || r.IsZero() || !(Range{}).IsZero() {
+	r, err := ParseRange(" [ 1.2.3 , 2.0.0 ) ")
+	if err != nil || r.String() != "[1.2.3,2.0.0)" || r.IsZero() || !(Range{}).IsZero() {
 		t.Errorf("got %q, %v", r, err)
 	}
-	if b, err := r.MarshalText(); err != nil || string(b) != ">=1.2.3 <2.0.0" {
+	if b, err := r.MarshalText(); err != nil || string(b) != "[1.2.3,2.0.0)" {
 		t.Errorf("text: %q, %v", b, err)
 	}
 }
 
 func TestInvalidRange(t *testing.T) {
 	for _, in := range []string{
-		"", "  ", "1.2.3", "^1.2.3", "~1.2.3", "==1.2.3", "=>1.2.3", "!=1.2.3", ">= 1.2.3", ">=1.2", ">=1.2.3 || <1.0.0",
-		">=1.2.3,<2.0.0", ">=2.0.0 <1.0.0", ">1.0.0 <1.0.1", "<0.0.0", "=1.0.0 =1.0.1", ">=1.0.0 =0.9.0",
-		strings.Repeat(">=1.0.0 ", 9), ">=1.0.0" + strings.Repeat(" ", 256),
+		"", "  ", "1.2.3", "[1.2.3]", "[1.2.3", "1.2.3,2.0.0", "[1.2.3 2.0.0)", "[1.2,)", "[1.2.3,2.0.0,3.0.0)", "{1.2.3,2.0.0}",
+		"[", "]", ",", "(", "[,", ",)", "(,)", "[,]", "[1.2.3,]", "[,1.2.3)", "[1.0.0,2.0.0)[3.0.0,)",
+		"[2.0.0,1.0.0)", "[1.0.0,1.0.0)", "(1.0.0,1.0.0]", "(1.0.0,1.0.1)", "(,0.0.0)", ">=1.2.3", ">=1.2.3 <2.0.0", "^1.2.3",
+		"[1.0.0," + strings.Repeat(" ", 256) + ")",
 	} {
 		if r, err := ParseRange(in); err == nil {
 			t.Errorf("%q: got %v, want an error", in, r)
@@ -59,7 +60,7 @@ func TestInvalidRange(t *testing.T) {
 // FuzzParseRange checks that a range that parses can be satisfied, and prints
 // back to an equal one.
 func FuzzParseRange(f *testing.F) {
-	for _, s := range []string{">=1.2.3", ">=0.10.3 <0.12.0", "=1.0.0", ">1.0.0 <1.0.1", "", "^1.0.0", ">=999999999.999999999.999999999"} {
+	for _, s := range []string{"[1.2.3,)", "[0.10.3,0.12.0)", "[1.0.0,1.0.0]", "(1.0.0,1.0.1)", "", "^1.0.0", "[999999999.999999999.999999999,)"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

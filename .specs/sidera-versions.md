@@ -20,14 +20,17 @@ An example of today's gap: version 0.4.1 of the module library needs sidera 0.10
 
 ## 2. Ranges
 
-Comparisons with spaces between, all of which must hold:
+An interval between two versions, as in mathematics (since 0.13.0; 0.12.0 had comparisons, `>=` and `<`):
 
 ```
->=0.10.3
->=0.10.3 <0.12.0
+[0.10.3,)         0.10.3 and later
+[0.10.3,0.12.0)   0.10.3 and later, before 0.12.0
+(,0.12.0]         0.12.0 and earlier
+[0.10.3,0.10.3]   0.10.3 only
 ```
 
-- The operators are `>=`, `>`, `<=`, `<` and `=`. The versions have three numbers, as `pkg/semver` reads them. There is no `^`, `~` or `||`: before 1.0.0 people read them in different ways.
+- A square bracket includes the version next to it, a round one excludes it. An end without a version is open and takes a round bracket; one of the two has a version.
+- Spaces around the versions do not count. The versions have three numbers, as `pkg/semver` reads them. There is one interval, not a list of them, and no `^` or `~`: before 1.0.0 people read them in different ways.
 - An empty range, or one that nothing can satisfy, is an error.
 - An upper bound is for a version known not to work. Without one, a new release of sidera does not break every module that nobody has touched yet.
 
@@ -39,9 +42,9 @@ A global next to `TOOLS`, made of literals only, so that it is read without runn
 
 ```python
 REQUIRES = requires(
-    sidera = ">=0.10.3",
-    plugins = {"lxd": ">=0.4.0"},
-    modules = {"github.com/dihedron/sidera-module-library": ">=0.4.1 <0.6.0"},
+    sidera = "[0.10.3,)",
+    plugins = {"lxd": "[0.4.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.4.1,0.6.0)"},
 )
 ```
 
@@ -72,8 +75,8 @@ One function checks the whole project, on these inputs: the version of sidera, t
 
 ```
 versions that do not fit together:
-  github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.4.1 needs sidera >=0.10.3: this is 0.10.2
-  site.star needs plugin lxd >=0.4.0: sidera.lock has 0.3.0
+  github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.4.1 needs sidera [0.10.3,): this is 0.10.2
+  site.star needs plugin lxd [0.4.0,): sidera.lock has 0.3.0
 ```
 
 - The error kind is `incompatible`, and the exit status is that of an invalid course.
@@ -91,7 +94,7 @@ A project may load a repository at two refs, directly or through another module,
 | Threat | Mitigation |
 |---|---|
 | A module or plugin declares a range that is not true | A range is a statement of its author, not a proof. The hashes of the lockfile stay the protection against changed code |
-| A declaration runs code, or is made to exhaust the engine | Literals only; at most 256 characters a range and 8 comparisons; a fuzz target for the parser |
+| A declaration runs code, or is made to exhaust the engine | Literals only; at most 256 characters a range; a fuzz target for the parser |
 | A plugin that does not fit gets the project's secrets | It is checked before its settings are sent |
 | A newer plugin hides its range | An empty range is refused |
 

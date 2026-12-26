@@ -736,7 +736,7 @@ type Manifest struct {
 	// the backends of secret references the plugin resolves, such as "vault";
 	// set if the plugin implements SecretSource
 	SecretBackends []string `protobuf:"bytes,7,rep,name=secret_backends,json=secretBackends,proto3" json:"secret_backends,omitempty"`
-	// the versions of sidera the plugin works with, such as ">=0.12.0"; required
+	// the versions of sidera the plugin works with, such as "[0.13.0,)"; required
 	Sidera        string `protobuf:"bytes,8,opt,name=sidera,proto3" json:"sidera,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

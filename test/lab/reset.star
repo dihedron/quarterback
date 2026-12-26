@@ -6,7 +6,7 @@ load("@op//local", "local")
 load("@op//lxd", "lxd")
 load("//machines.star", "OWNER", "SNAPSHOT", "chosen", "instance", "lab_params")
 
-REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
+REQUIRES = requires(sidera = "[0.13.0,)", plugins = {"lxd": "[0.6.0,)"})
 
 PARAMS = lab_params()
 

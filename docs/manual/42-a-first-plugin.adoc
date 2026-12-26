@@ -90,7 +90,7 @@ A course loads the namespace from `@op//` and calls the operation as it calls a 
 ----
 load("@op//example", "example")
 
-REQUIRES = requires(sidera = ">=0.12.0", plugins = {"example": ">=1.0.0"})
+REQUIRES = requires(sidera = "[0.13.0,)", plugins = {"example": "[1.0.0,)"})
 
 def main(ctx):
     web1 = ctx.fleet.host("web1")

@@ -223,7 +223,7 @@ func TestCourse(t *testing.T) {
 		// .specs/sidera-module-tools.md: what each family has, and a missing tool
 		"tools.star": `load("@op//facts", "facts")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(required = ["uname"], optional = ["no-such-tool"])
 def main(ctx):
@@ -231,7 +231,7 @@ def main(ctx):
 `,
 		"missing.star": `load("@op//facts", "facts")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(required = ["no-such-tool"])
 def main(ctx):
@@ -239,7 +239,7 @@ def main(ctx):
 `,
 		"site.star": `load("@op//cmd", "cmd")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(required = ["uname"])
 def main(ctx):
