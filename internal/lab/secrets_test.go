@@ -36,6 +36,9 @@ func TestSecretSource(t *testing.T) {
 		"sidera.yaml": "ssh:\n  identities: [" + l.key + "]\n  known_hosts: [" + l.known + "]\nplugins:\n  toy:\n    log: " + log + "\n",
 		"fleet.star":  fleet,
 		"site.star": `load("@op//cmd", "cmd")
+
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["sha256sum"])
 def hash(h):
     return [cmd.sh(h, script = 'printf %s "$V" | sha256sum', secret_env = {"V": secret("toy:a")}).out.stdout.split(" ")[0] for _ in range(2)]
@@ -43,6 +46,9 @@ def main(ctx):
     return parallel(ctx.fleet.all(), hash).values()
 `,
 		"fail.star": `load("@op//cmd", "cmd")
+
+REQUIRES = requires(sidera = ">=0.12.0")
+
 def main(ctx):
     cmd.sh(ctx.fleet.host("debian"), script = "exit 3", secret_env = {"V": secret("toy:b")})
 `} {
@@ -60,7 +66,7 @@ def main(ctx):
 	if out, err := sidera("plugin", "install", "toy@0.1.0", toy); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if out, err := sidera("plugin", "list"); err != nil || !regexp.MustCompile(`toy\s+0\.1\.0\s+ok\s+toy\n`).MatchString(out) {
+	if out, err := sidera("plugin", "list"); err != nil || !regexp.MustCompile(`toy\s+0\.1\.0\s+ok\s+>=0\.1\.0\s+toy\n`).MatchString(out) {
 		t.Errorf("plugin list: %v\n%s", err, out)
 	}
 	if out, err := sidera("course", "preflight", "site.star"); err != nil {
