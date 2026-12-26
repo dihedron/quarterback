@@ -10,7 +10,17 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.10.3, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.11.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.11.0:
+
+- **FreeBSD, OpenBSD and NetBSD hosts** ([spec](.specs/sidera-bsd.md)): every built-in operation works on FreeBSD 15, OpenBSD 8.0 and NetBSD 11 (amd64), or refuses with the reason before it changes anything. Packages come from `pkg`, `pkg_add` and `pkgin`, services from each system's rc.d. The manual says what differs on each. `make lab-bsd` runs the engine against virtual machines of the three.
+- **Fixed on those systems**: a host name that was lost at the next boot, `user.user` that never ended on FreeBSD, and `system = True`, which made an ordinary user on NetBSD.
+- **The showcases are gone** from this repository: they are modules of [sidera-module-library](https://github.com/dihedron/sidera-module-library).
+
+Before upgrading:
+
+- Nothing to change.
 
 New in 0.10.3:
 
@@ -177,7 +187,7 @@ Known limits:
 - `vault:` and `sops:` references need their plugins, [sidera-vault-plugin](https://github.com/dihedron/sidera-vault-plugin) and [sidera-sops-plugin](https://github.com/dihedron/sidera-sops-plugin) (both 0.1.0). Fleet plugins cannot set jump hosts or passwords (B-9).
 - `file.attrs` has no `recurse` yet (B-14); there is no operation for debconf answers (a `debian` plugin is the plan): `cmd.ensure` with `secret_env` sets them meanwhile.
 - On Alpine, changing an existing user needs the `shadow` package (B-15); removing a user with `remove_home = True` may not be safe against another account that races it (B-29).
-- Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, and on FreeBSD, OpenBSD and NetBSD (amd64). NetBSD cannot take a user out of a group.
+- Targets are tested on Debian, Ubuntu, AlmaLinux, Rocky Linux, Alpine, openSUSE and Arch Linux, and on FreeBSD, OpenBSD and NetBSD (amd64). NetBSD cannot take a user out of a group. On those three, `state = "latest"` has not been tested on an outdated package.
 - As root, file operations refuse directories that another account can change, such as a home directory: use `_become = "user"` there.
 
 ## Verify a release
