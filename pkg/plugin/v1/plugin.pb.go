@@ -736,8 +736,10 @@ type Manifest struct {
 	// the backends of secret references the plugin resolves, such as "vault";
 	// set if the plugin implements SecretSource
 	SecretBackends []string `protobuf:"bytes,7,rep,name=secret_backends,json=secretBackends,proto3" json:"secret_backends,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// the versions of sidera the plugin works with, such as ">=0.12.0"; required
+	Sidera        string `protobuf:"bytes,8,opt,name=sidera,proto3" json:"sidera,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Manifest) Reset() {
@@ -817,6 +819,13 @@ func (x *Manifest) GetSecretBackends() []string {
 		return x.SecretBackends
 	}
 	return nil
+}
+
+func (x *Manifest) GetSidera() string {
+	if x != nil {
+		return x.Sidera
+	}
+	return ""
 }
 
 type ResolveRequest struct {
@@ -2770,7 +2779,7 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x11known_after_apply\x18\x05 \x01(\bR\x0fknownAfterApply\x12\x10\n" +
 	"\x03doc\x18\x06 \x01(\tR\x03doc\x12!\n" +
 	"\fproject_file\x18\a \x01(\bR\vprojectFile\"\x14\n" +
-	"\x12GetManifestRequest\"\x92\x02\n" +
+	"\x12GetManifestRequest\"\xaa\x02\n" +
 	"\bManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x10\n" +
@@ -2780,7 +2789,8 @@ const file_pkg_plugin_v1_plugin_proto_rawDesc = "" +
 	"operations\x120\n" +
 	"\x06config\x18\x05 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x06config\x12.\n" +
 	"\x05fleet\x18\x06 \x01(\v2\x18.sidera.plugin.v1.SchemaR\x05fleet\x12'\n" +
-	"\x0fsecret_backends\x18\a \x03(\tR\x0esecretBackends\"]\n" +
+	"\x0fsecret_backends\x18\a \x03(\tR\x0esecretBackends\x12\x16\n" +
+	"\x06sidera\x18\b \x01(\tR\x06sidera\"]\n" +
 	"\x0eResolveRequest\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12\x1a\n" +
 	"\blocation\x18\x02 \x01(\tR\blocation\x12\x15\n" +

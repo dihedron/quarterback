@@ -24,7 +24,7 @@ type out struct {
 
 // content writes a file; broken makes it report a change every time.
 func content(broken bool) *sdk.Plugin {
-	return &sdk.Plugin{Name: "t", Version: "1.0.0", Namespaces: []sdk.Namespace{{Name: "t", Operations: []sdk.Operation{
+	return &sdk.Plugin{Name: "t", Version: "1.0.0", Sidera: ">=0.1.0", Namespaces: []sdk.Namespace{{Name: "t", Operations: []sdk.Operation{
 		sdk.TargetOp[in, out]{
 			Name: "content", Idempotent: true,
 			Check: func(ctx sdk.Ctx, h sdk.Host, i in) (sdk.Plan[out], error) {

@@ -4,6 +4,8 @@ stopped, so that the snapshot is clean. lab.star starts them again."""
 load("@op//lxd", "lxd")
 load("//machines.star", "OWNER", "SNAPSHOT", "chosen", "lab_params")
 
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
+
 PARAMS = lab_params()
 
 def main(ctx):

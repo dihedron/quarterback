@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
+	"github.com/dihedron/sidera/pkg/semver"
 )
 
 // Handshake is how the engine and a plugin recognise each other. The cookie
@@ -133,8 +134,11 @@ type session struct {
 
 func newProvider(p *Plugin) (*provider, error) {
 	pr := &provider{p: p, ops: map[string]*operation{}, connectors: map[string]*connector{}, sessions: map[string]session{}}
-	pr.manifest = &pluginv1.Manifest{Name: p.Name, Version: p.Version, Doc: p.Doc}
-	var err error
+	pr.manifest = &pluginv1.Manifest{Name: p.Name, Version: p.Version, Sidera: p.Sidera, Doc: p.Doc}
+	_, err := semver.ParseRange(p.Sidera)
+	if err != nil {
+		return nil, fmt.Errorf("the versions of sidera it works with (Plugin.Sidera): %w", err)
+	}
 	if p.Config != nil {
 		if pr.manifest.Config, err = p.Config.schema(); err != nil {
 			return nil, fmt.Errorf("config: %w", err)

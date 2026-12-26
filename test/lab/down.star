@@ -5,6 +5,8 @@ the owner key keeps the plugin from removing what the lab did not make."""
 load("@op//lxd", "lxd")
 load("//machines.star", "MACHINES", "OWNER", "lab_params")
 
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
+
 PARAMS = lab_params(destroy = param.string())
 
 def main(ctx):

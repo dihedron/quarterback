@@ -30,6 +30,8 @@ A course makes an endpoint with the namespace's `connect` operation and passes i
 ----
 load("@op//cloud", "cloud")
 
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"cloud": ">=1.0.0"})
+
 def main(ctx):
     api = cloud.connect(
         url = "https://cloud.example.org:8443",
@@ -58,7 +60,7 @@ type settings struct {
 var cfg settings
 
 var plugin = &sdk.Plugin{
-    Name: "cloud", Version: "1.0.0",
+    Name: "cloud", Version: "1.0.0", Sidera: ">=0.12.0",
     Config: sdk.Settings[settings](func(_ context.Context, in settings) error {
         cfg = in
         return nil

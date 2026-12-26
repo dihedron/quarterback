@@ -39,7 +39,7 @@ func TestFleetSourceKeys(t *testing.T) {
 		keys[family] = docker(t, "exec", id, "sh", "-c", "cat /etc/ssh/ssh_host_*_key.pub")
 	}
 	type none struct{}
-	src := &sdk.Plugin{Name: "keys", Version: "0.0.1",
+	src := &sdk.Plugin{Name: "keys", Version: "0.0.1", Sidera: ">=0.1.0",
 		Fleet: sdk.FleetList[none](func(context.Context, none) (*sdk.Fleet, error) {
 			f := &sdk.Fleet{}
 			for family := range l.names {

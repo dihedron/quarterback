@@ -6,6 +6,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -66,6 +67,14 @@ type Options struct {
 	// Configure names the plugins configured all the same with Manifests:
 	// course test reads the project through std.
 	Configure []string
+	// Check compares what is about to run with the versions of the plugins,
+	// before any of them gets its settings (.specs/sidera-versions.md §4).
+	Check func(lang.Versions) error
+	// AnyVersion starts plugins that do not work with this sidera too, to
+	// show them.
+	AnyVersion bool
+	// Warn hears that versions cannot be compared, as this sidera has none.
+	Warn func(msg string)
 }
 
 // Set is the running plugins and the registry of their operations.
@@ -97,12 +106,29 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 		return nil, err
 	}
 	s.plugins = append(s.plugins, p)
+	var misfits error
 	for _, pin := range lock.Plugins {
 		p, err := start(ctx, pin, o)
 		if err != nil {
 			return nil, err
 		}
 		s.plugins = append(s.plugins, p)
+		if !o.AnyVersion {
+			misfits = lang.JoinIncompatible(misfits, p.fits())
+		}
+	}
+	if err := s.register(); err != nil {
+		// a manifest made for another sidera may not read: say that first
+		return nil, cmp.Or(misfits, err)
+	}
+	if o.Check != nil {
+		misfits = lang.JoinIncompatible(misfits, o.Check(s.Versions()))
+	}
+	if misfits != nil {
+		return nil, misfits
+	}
+	if o.Warn != nil && !lang.Released() {
+		o.Warn("this sidera has no version (it is not a release), so the ranges of sidera versions are not checked")
 	}
 	if o.Config != nil {
 		var names []string
@@ -113,10 +139,23 @@ func Open(ctx context.Context, o Options) (_ *Set, err error) {
 			return nil, err
 		}
 	}
-	if err := s.register(); err != nil {
-		return nil, err
+	for _, p := range s.plugins {
+		if err := p.configure(ctx, o); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+// Versions are those of the plugins, to compare the ranges of modules with.
+func (s *Set) Versions() lang.Versions {
+	v := lang.Versions{Plugins: map[string]string{}, PluginOf: s.PluginOf}
+	for _, i := range s.Info() {
+		if i.Version != "" {
+			v.Plugins[i.Name] = i.Version
+		}
+	}
+	return v
 }
 
 // Embed runs p alone, over memory; the conformance harness of the SDK
@@ -127,7 +166,11 @@ func Embed(ctx context.Context, p *sdk.Plugin, o Options) (*Set, error) {
 		return nil, err
 	}
 	s := &Set{o: o, plugins: []*Plugin{pl}}
-	if err := s.register(); err != nil {
+	err = s.register()
+	if err == nil {
+		err = pl.configure(ctx, o)
+	}
+	if err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -168,6 +211,7 @@ type Info struct {
 	Name    string `json:"name"`
 	Version string `json:"version,omitempty"`
 	SHA256  string `json:"sha256,omitempty"`
+	Sidera  string `json:"sidera,omitempty"` // the versions of sidera it works with
 }
 
 // Info lists the plugins; the embedded one has no version or hash of its own.
@@ -176,7 +220,7 @@ func (s *Set) Info() []Info {
 	for i, p := range s.plugins {
 		out[i] = Info{Name: p.manifest.GetName(), SHA256: p.hash}
 		if p.hash != "" {
-			out[i].Version = p.manifest.GetVersion()
+			out[i].Version, out[i].Sidera = p.manifest.GetVersion(), p.manifest.GetSidera()
 		}
 	}
 	return out
@@ -244,10 +288,13 @@ func (s *Set) List(ctx context.Context, b *fleet.Builder, name string) error {
 // Plugin is a running plugin.
 type Plugin struct {
 	manifest *pluginv1.Manifest
+	pin      string // name and version, for errors
+	callback uint32 // of the callbacks on the broker
 	hash     string
 	conn     grpc.ClientConnInterface
 	client   pluginv1.ProviderClient
 	back     *callbacks
+	stderr   *lastBytes // nil for one over memory
 	stop     func()
 }
 
@@ -268,8 +315,8 @@ func embedded(ctx context.Context, p *sdk.Plugin, o Options) (*Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &Plugin{conn: conn, client: pluginv1.NewProviderClient(conn), back: back, stop: stop}
-	if err := pl.setUp(ctx, o, 0); err != nil {
+	pl := &Plugin{pin: p.Name, conn: conn, client: pluginv1.NewProviderClient(conn), back: back, stop: stop}
+	if err := pl.describe(ctx); err != nil {
 		stop()
 		return nil, fmt.Errorf("plugin %s: %w", p.Name, err)
 	}
@@ -324,8 +371,8 @@ func (l *lastBytes) String() string {
 	return strings.TrimSpace(string(l.b))
 }
 
-// start runs a pinned plugin. The binary must match its hash, and its
-// manifest the name and version of the pin.
+// start runs a pinned plugin as far as its manifest. The binary must match its
+// hash, and its manifest the name and version of the pin.
 func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 	fail := func(err error) (*Plugin, error) {
 		return nil, fmt.Errorf("plugin %s %s: %w", pin.Name, pin.Version, err)
@@ -383,8 +430,8 @@ func start(ctx context.Context, pin Pin, o Options) (*Plugin, error) {
 		return failed(err)
 	}
 	l := raw.(*link) // made by wired
-	p := &Plugin{hash: want, conn: l.conn, client: pluginv1.NewProviderClient(l.conn), back: back, stop: client.Kill}
-	if err := p.setUp(ctx, o, l.id); err != nil {
+	p := &Plugin{pin: pin.Name + " " + pin.Version, callback: l.id, hash: want, conn: l.conn, client: pluginv1.NewProviderClient(l.conn), back: back, stderr: stderr, stop: client.Kill}
+	if err := p.describe(ctx); err != nil {
 		return failed(err)
 	}
 	if n, v := p.manifest.GetName(), p.manifest.GetVersion(); n != pin.Name || v != pin.Version {
@@ -409,17 +456,41 @@ func (o Options) reveal(ctx context.Context, refs map[string]secret.Ref) (map[st
 	return out, nil
 }
 
-// setUp reads the manifest and configures the plugin.
-func (p *Plugin) setUp(ctx context.Context, o Options, callback uint32) error {
+// describe reads the manifest.
+func (p *Plugin) describe(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	var err error
-	if p.manifest, err = p.client.GetManifest(ctx, &pluginv1.GetManifestRequest{}); err != nil {
-		return rpc(err)
-	}
+	p.manifest, err = p.client.GetManifest(ctx, &pluginv1.GetManifestRequest{})
+	return rpc(err)
+}
+
+// fits checks that the plugin works with this version of sidera.
+func (p *Plugin) fits() error {
+	return lang.CheckPlugin(p.manifest.GetName(), p.manifest.GetVersion(), p.manifest.GetSidera())
+}
+
+// configure sends the plugin its settings, which may hold secrets: only once
+// its name and its versions are checked.
+func (p *Plugin) configure(ctx context.Context, o Options) error {
 	if o.Manifests && !slices.Contains(o.Configure, p.manifest.GetName()) {
 		return nil
 	}
+	err := p.sendSettings(ctx, o)
+	if err == nil {
+		return nil
+	}
+	if p.stderr != nil {
+		if s := p.stderr.String(); s != "" {
+			err = fmt.Errorf("%w; it said: %s", err, s)
+		}
+	}
+	return fmt.Errorf("plugin %s: %w", p.pin, err)
+}
+
+func (p *Plugin) sendSettings(ctx context.Context, o Options) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
 	settings, refs, err := o.Config.Plugin(p.manifest.GetName(), p.manifest.GetConfig())
 	if err != nil {
 		return err
@@ -428,7 +499,7 @@ func (p *Plugin) setUp(ctx context.Context, o Options, callback uint32) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.client.Configure(ctx, &pluginv1.ConfigureRequest{RunId: o.RunID, CallbackId: callback, Config: settings, Secrets: secrets})
+	_, err = p.client.Configure(ctx, &pluginv1.ConfigureRequest{RunId: o.RunID, CallbackId: p.callback, Config: settings, Secrets: secrets})
 	return rpc(err)
 }
 

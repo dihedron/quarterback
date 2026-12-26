@@ -10,7 +10,7 @@ This chapter follows `sidera course apply site.star` from the command line to it
 . *Signals and deadlines.* The run's context ends at an interrupt, at `SIGTERM` or at `--timeout`.
 . *Secrets.* The resolver of `internal/secret` reads each reference when it is first needed, and registers the value with the redactor before handing it on.
 . *Hosts.* `remote.New` makes the pool of SSH connections; it connects to nothing yet.
-. *Plugins.* `plugin.Open` starts `std` in the process and every plugin that `sidera.lock` pins, checks their pins, configures them with their settings and builds the operation registry from their manifests.
+. *Plugins.* `plugin.Open` starts `std` in the process and every plugin that `sidera.lock` pins, checks their pins and builds the operation registry from their manifests. Then `Loader.CheckVersions` reads the `REQUIRES` of the course and of all it loads, and a run whose versions do not fit ends here. After that, the plugins get their settings.
 . *The fleet.* The sources (fleet files, `plugin:NAME`) are read and merged into a frozen `fleet.Fleet`, and `--limit` is applied; the bus emits `fleet.built`.
 . *The course.* `lang.NewLoader` makes the loader, with the plugins' namespaces and, for `@git//` labels, the modules that `internal/module` pins; `lang.Load` compiles the entry module and everything it loads, and freezes them.
 

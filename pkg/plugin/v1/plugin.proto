@@ -151,6 +151,8 @@ message Manifest {
   // the backends of secret references the plugin resolves, such as "vault";
   // set if the plugin implements SecretSource
   repeated string secret_backends = 7;
+  // the versions of sidera the plugin works with, such as ">=0.12.0"; required
+  string sidera = 8;
 }
 
 // ---- Secret sources ----

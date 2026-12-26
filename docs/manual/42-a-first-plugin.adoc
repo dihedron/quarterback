@@ -22,7 +22,7 @@ The operation runs two scriptlets on the host: one to look, one to write. Both a
 include::../example/plugin/main.go[tag=code]
 ----
 
-`LineIn` and `LineOut` are the operation's arguments and outputs: the SDK reads their struct tags and gives the engine a schema, which the engine checks every call against before the plugin sees it (<<Schemas>>). `line` is idempotent: its `Check` finds out whether the line is there, and its `Apply`, which the engine calls only when `Check` found a change, adds it (<<Writing operations>>). `main` hands the plugin to `sdk.Serve`, which answers the engine until it stops the plugin.
+`LineIn` and `LineOut` are the operation's arguments and outputs: the SDK reads their struct tags and gives the engine a schema, which the engine checks every call against before the plugin sees it (<<Schemas>>). `line` is idempotent: its `Check` finds out whether the line is there, and its `Apply`, which the engine calls only when `Check` found a change, adds it (<<Writing operations>>). `Sidera` says which versions of sidera the plugin works with. `main` hands the plugin to `sdk.Serve`, which answers the engine until it stops the plugin.
 
 The scriptlet that looks reports a change and its diff, or the file's checksum:
 
@@ -89,6 +89,8 @@ A course loads the namespace from `@op//` and calls the operation as it calls a 
 [source,python]
 ----
 load("@op//example", "example")
+
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"example": ">=1.0.0"})
 
 def main(ctx):
     web1 = ctx.fleet.host("web1")

@@ -5,6 +5,11 @@ A course loads the modules of its own project with `//` labels, `load("//lib/web
 [source,python]
 ----
 load("@git//example.org/ops/modules:nginx/site.star@v1.2.0", "site")
+
+REQUIRES = requires(
+    sidera = ">=0.12.0",
+    modules = {"example.org/ops/modules": ">=1.2.0 <2.0.0"},
+)
 ----
 
 The label names the repository (`HOST/OWNER/REPO`, fetched from `+https://HOST/OWNER/REPO.git+`), the `.star` file in it, and a ref: a tag such as `v1.2.0`, which is the norm, a branch, or a commit of 40 hex digits. Inside such a module, `//` labels and the files it names in `src` are those of its own repository, at its own commit: a module cannot read the project that loads it, except what the project passes it as arguments.
@@ -22,7 +27,9 @@ sidera module lock --prune            # drop the pins no label uses
 sidera module list                    # the pins, and whether their files match
 ----
 
-A plain `module lock` changes no pin that exists. A tag moved upstream therefore changes nothing for a locked project, and `--update` shows the change of each pin. `module lock` warns about a ref that is a branch, since what it names moves, and names any `@op//` namespace a module needs that no plugin of the project provides.
+A plain `module lock` changes no pin that exists. A tag moved upstream therefore changes nothing for a locked project, and `--update` shows the change of each pin. `module lock` warns about a ref that is a branch, since what it names moves, and names any `@op//` namespace a module needs that no plugin of the project provides. It warns too about a ref that is not a version, such as a commit: no range applies to it.
+
+`module lock` also compares the versions that the modules and the project declare (<<Which versions a module works with: `REQUIRES`>>): when a module does not work with this sidera or with a pinned plugin, it says so and writes no pin at all. To move to a module that needs a newer plugin, install the plugin first.
 
 Fetching needs `git` on the controller. sidera runs it with HTTPS and SSH only, without hooks, submodules or a checkout, so no code of the repository runs on the controller; credentials stay with Git and the SSH agent. The fetched files go into `.sidera/modules/`, read-only.
 

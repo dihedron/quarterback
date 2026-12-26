@@ -23,6 +23,39 @@
 
 Operations are not predeclared: a module loads every namespace it uses. The globals of a module are frozen once it has run, so a module cannot hold state that changes. Top-level `if` and `for` are allowed. Nothing outside the project root can be loaded, through links either.
 
+=== Which versions a module works with: `REQUIRES`
+
+A module says which versions of sidera, of the plugins and of other modules it works with, with `requires()` assigned to `REQUIRES`:
+
+[source,python]
+----
+load("@op//lxd", "lxd")
+load("@git//example.org/ops/modules:web.star@v1.2.0", "deploy")
+
+REQUIRES = requires(
+    sidera = ">=0.12.0",
+    plugins = {"lxd": ">=0.5.0 <0.7.0"},
+    modules = {"example.org/ops/modules": ">=1.2.0"},
+)
+----
+
+* A range is one or more comparisons (`>=`, `>`, `\<=`, `<`, `=`) with a version of three numbers, with spaces between; all must hold. Give an upper bound only for a version you know does not work.
+* `sidera` is required in the module a run starts from, and in each module that another repository loads.
+* `plugins` names, by the plugin and not by the namespace, each plugin whose operations the file loads with `@op//`, but for the built-in ones. It may also name a plugin that serves the secrets the course refers to.
+* `modules` names each repository the file loads with `@git//`, unless the ref is a branch, a commit or another name that is not a version.
+* Each file answers for its own loads, those loaded with `//` too. Test files (`*_test.star`) and the `@std//` library need no `REQUIRES`.
+* `REQUIRES` is written with literals only, so that sidera reads it without running the module.
+
+`course apply`, `simulate`, `test` and `preflight` compare all of it with this sidera and with `sidera.lock` before anything runs: before a plugin gets its settings, and before any host is reached. A run with versions that do not fit stops with exit status 3 and the whole list of what is wrong:
+
+----
+versions that do not fit together:
+  example.org/ops/modules:web.star@v1.2.0 needs sidera >=0.13.0: this is 0.12.0
+  site.star needs plugin lxd >=0.5.0 <0.7.0: sidera.lock has 0.4.2
+----
+
+The ranges never choose a version: `sidera.lock` pins what runs, and the ranges say whether the pins fit together. `preflight` also reports what `REQUIRES` names and the file does not load. A sidera made with `go build` has no version: it satisfies every range, with a warning.
+
 === What a module needs: `TOOLS`
 
 A module runs on a host that has `sshd`, a POSIX `sh` and the utilities every target has (<<Remote execution>>): `cat printf mkdir rmdir mv rm chmod chown ls sed awk od dd cut id date`, the builtins of its shell and the functions of `srlib` (`sr_*`). Anything else it runs, or installs, it declares in its first lines, with `tools()` assigned to `TOOLS`:
@@ -46,7 +79,7 @@ TOOLS = tools(
 * `packages` are the names `pkg.package` installs: exact, with one `*` at the end (`postgresql-*`), or `*` alone for a module that installs what its parameters name. A module installs nothing it does not declare.
 * `TOOLS` is written with literals only, so that it reads as written. A module without it declares nothing. Each module answers for its own calls: a course that calls the Patroni module needs no `psql` of its own. Test files (`*_test.star`) and the `@std//` library answer for none.
 
-`sidera module show MODULE` prints what a module declares (`-o json` for tools), for a file of the project or a label `@git//...` pinned in `sidera.lock`.
+`sidera module show MODULE` prints what a module declares, `REQUIRES` and `TOOLS` (`-o json` for tools), for a file of the project or a label `@git//...` pinned in `sidera.lock`.
 
 What a module runs is read from its scripts, without a host:
 

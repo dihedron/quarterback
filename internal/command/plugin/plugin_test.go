@@ -18,6 +18,7 @@ import (
 	"github.com/dihedron/sidera/internal/config"
 	"github.com/dihedron/sidera/internal/exitcode"
 	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/pkg/metadata"
 	"github.com/dihedron/sidera/pkg/sdk"
 	"golang.org/x/crypto/ssh"
 )
@@ -69,7 +70,7 @@ func TestMain(m *testing.M) {
 			prefix = s.Prefix + " " + string(s.Key) + " "
 			return nil
 		}),
-		Name: "say", Version: "0.1.0",
+		Name: "say", Version: "0.1.0", Sidera: ">=0.1.0",
 		Secrets: words{},
 		Fleet: sdk.FleetList[source](func(_ context.Context, s source) (*sdk.Fleet, error) {
 			return &sdk.Fleet{Hosts: []sdk.FleetHost{{Name: s.Host, Address: "127.0.0.1", Port: 1, HostKeys: s.HostKey}}}, nil
@@ -88,6 +89,8 @@ func TestMain(m *testing.M) {
 }
 
 const site = `
+REQUIRES = requires(sidera = ">=0.1.0", plugins = {"say": ">=0.1.0 <0.2.0"})
+
 load("@op//say", "say")
 load("@op//cmd", "cmd")
 
@@ -150,7 +153,7 @@ func TestCommands(t *testing.T) {
 	fails(install("say@9.9.9", exe), exitcode.Failed, "says it is say 0.1.0")
 	ok(install("say@0.1.0", exe), "installed say 0.1.0")
 	ok(&List{}, "say", "0.1.0", "ok", "env, file")
-	if !regexp.MustCompile(`say\s+0\.1\.0\s+ok\s+say\n`).MatchString(b.String()) {
+	if !regexp.MustCompile(`say\s+0\.1\.0\s+ok\s+>=0\.1\.0\s+say\n`).MatchString(b.String()) {
 		t.Errorf("no backend say in\n%s", b.String())
 	}
 	ok(&Lock{}, "nothing to pin")
@@ -216,6 +219,54 @@ func TestCommands(t *testing.T) {
 	lint := &course.Preflight{}
 	lint.Args.Course = "site.star"
 	ok(lint, "ok", "@op//say")
+
+	// Versions that do not fit (.specs/sidera-versions.md §4): each command
+	// says all that is wrong, and the plugin gets no settings: the key that
+	// they need is not even looked up.
+	if err := os.WriteFile("old.star", []byte(strings.Replace(site, ">=0.1.0 <0.2.0", ">=0.2.0", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("old_test.star", []byte("load(\"//old.star\", \"main\")\n\ndef test_x(ctx):\n    pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const needs = "old.star needs plugin say >=0.2.0: sidera.lock has 0.1.0"
+	old := &course.Preflight{}
+	old.Args.Course = "old.star"
+	tests := &course.Test{Timeout: "1m"}
+	sim := &course.Simulate{Apply: *run("old.star")}
+	for _, c := range []command{run("old.star"), sim, old, tests} {
+		fails(c, exitcode.Usage, needs)
+	}
+	metadata.Version = "0.0.9"
+	t.Cleanup(func() { metadata.Version = "0.0.0" })
+	if err := os.Unsetenv("SR_TEST_KEY"); err != nil {
+		t.Fatal(err)
+	}
+	const both = "versions that do not fit together:\n  plugin say 0.1.0 needs sidera >=0.1.0: this is 0.0.9\n  old.star needs sidera >=0.1.0: this is 0.0.9\n  " + needs
+	for _, c := range []command{run("old.star"), sim, old, tests} {
+		fails(c, exitcode.Usage, both)
+	}
+	fails(run("old.star"), exitcode.Usage, both)
+	if !strings.Contains(b.String(), `"error_kind":"incompatible"`) {
+		t.Errorf("no kind in\n%s", b.String())
+	}
+	before, err := os.ReadFile(plugin.Lockfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relock := &Lock{}
+	relock.Args.Plugins = []string{"say@0.1.0"}
+	for _, c := range []command{&fleet.Show{}, install("say@0.1.0", exe), relock} {
+		fails(c, exitcode.Usage, "plugin say 0.1.0 needs sidera >=0.1.0: this is 0.0.9")
+	}
+	if after, err := os.ReadFile(plugin.Lockfile); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the lockfile changed: %s, %v", after, err)
+	}
+	ok(&List{}, "does not work with this sidera", ">=0.1.0")
+	metadata.Version = "0.1.0"
+	t.Setenv("SR_TEST_KEY", "k3y-value")
+	ok(run("site.star"), `"hosts":["listed"]`)
+	metadata.Version = "0.0.0"
 	inv := &fleet.Show{Fleet: []string{"plugin:say"}}
 	ok(inv, "listed")
 	inv.Fleet = []string{"plugin:nope"}

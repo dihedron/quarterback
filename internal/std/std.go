@@ -49,7 +49,7 @@ func text(names ...string) string {
 // Plugin returns the std plugin.
 func Plugin(e Env) *sdk.Plugin {
 	return &sdk.Plugin{
-		Name: Name, Version: e.Version, Doc: "The operations built into sidera",
+		Name: Name, Version: e.Version, Sidera: ">=0.0.0", Doc: "The operations built into sidera",
 		Namespaces: []sdk.Namespace{
 			{Name: "cmd", Operations: cmdOps(e)},
 			{Name: "file", Operations: fileOps(e)},

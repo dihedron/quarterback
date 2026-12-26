@@ -62,7 +62,7 @@ var line = sdk.TargetOp[LineIn, LineOut]{
 // plugin is what the binary exports.
 func plugin() *sdk.Plugin {
 	return &sdk.Plugin{
-		Name: "example", Version: "1.0.0", Doc: "The example of the sidera Manual",
+		Name: "example", Version: "1.0.0", Sidera: ">=0.12.0", Doc: "The example of the sidera Manual",
 		Namespaces: []sdk.Namespace{{Name: "example", Operations: []sdk.Operation{line}}},
 	}
 }

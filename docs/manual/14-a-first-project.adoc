@@ -45,6 +45,8 @@ sidera logs in with the keys in `~/.ssh`, those named in `sidera.yaml`, or the s
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 def main(ctx):
     def web(h):
         pkg.package(h, name = "nginx", _become = True)
@@ -53,7 +55,7 @@ def main(ctx):
     parallel(ctx.fleet.group("web"), web)
 ----
 
-`main(ctx)` is where a course starts. `ctx.fleet.group("web")` is the hosts of the group, and `parallel` calls `web` for each of them at once. Each operation takes the host first; `_become = True` runs it as root through the host's `become`.
+`REQUIRES` says which versions of sidera the course works with; a course that does not say it is refused (<<Which versions a module works with: `REQUIRES`>>). `main(ctx)` is where a course starts. `ctx.fleet.group("web")` is the hosts of the group, and `parallel` calls `web` for each of them at once. Each operation takes the host first; `_become = True` runs it as root through the host's `become`.
 
 === Checking, simulating and applying
 

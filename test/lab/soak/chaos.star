@@ -8,6 +8,8 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(drift = param.list(of = "string", default = []))
 
 def main(ctx):

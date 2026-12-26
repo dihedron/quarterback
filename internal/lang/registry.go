@@ -214,6 +214,15 @@ func (r *Registry) Operation(name string) *Operation {
 	return r.namespaces[ns][n]
 }
 
+// PluginOf names the plugin that provides the operation namespace ns, "" if
+// none does.
+func (r *Registry) PluginOf(ns string) string {
+	for _, o := range r.namespaces[ns] {
+		return o.Plugin // all of one plugin
+	}
+	return ""
+}
+
 // Ops is what load("@op//ns", "ns") gives: a module of the operations.
 func (r *Registry) Ops(ns string) (starlark.StringDict, error) {
 	ops := r.namespaces[ns]
