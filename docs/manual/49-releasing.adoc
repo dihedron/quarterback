@@ -6,6 +6,8 @@ A plugin's version is `MAJOR.MINOR.PATCH`, written without a leading `v` in `sdk
 
 Courses depend on a plugin's operations, their arguments and their outputs: renaming or removing one, adding a required argument, or changing a type breaks the courses that use it, and is a new major version. Adding an operation, an optional argument or an output is a new minor version.
 
+A plugin says which versions of sidera it works with, in `sdk.Plugin.Sidera`: a range such as `">=0.12.0"`. The SDK refuses to serve a plugin without it, and sidera refuses to install or start one that does not work with it. Its lower bound is the version of the SDK the plugin is built with, or an older one it was tested with; give an upper bound only for a version you know does not work.
+
 The protocol has its own version, `1`, which the SDK sets: a plugin built for another version of the protocol is refused, so rebuild a plugin with the SDK of the sidera it is for when the protocol changes.
 
 === Binaries
@@ -29,4 +31,4 @@ A plugin in another language implements `pkg/plugin/v1/plugin.proto` and go-plug
 * it registers the service under the plugin key `sidera`, and accepts messages of up to 64 MiB;
 * it reaches `Executor` and `Events` through the go-plugin broker, at the ID that `Configure` gives.
 
-The Go SDK keeps these values as `sdk.Handshake`, `sdk.PluginKey` and `sdk.MaxMessage`. Values travel as a generic `Value`, checked against the schemas of the manifest; secrets travel apart, in a map keyed by the path of their field. The Go SDK is the reference: what it does, from the schemas to the leaving out of the outputs known after apply, a plugin in another language must do too.
+The Go SDK keeps these values as `sdk.Handshake`, `sdk.PluginKey` and `sdk.MaxMessage`. The manifest must have `sidera`, the versions of sidera the plugin works with. Values travel as a generic `Value`, checked against the schemas of the manifest; secrets travel apart, in a map keyed by the path of their field. The Go SDK is the reference: what it does, from the schemas to the leaving out of the outputs known after apply, a plugin in another language must do too.

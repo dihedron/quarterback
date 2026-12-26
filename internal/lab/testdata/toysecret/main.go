@@ -52,7 +52,7 @@ func (s *source) note(line string) error {
 func main() {
 	s := &source{}
 	sdk.Serve(&sdk.Plugin{
-		Name: "toy", Version: "0.1.0",
+		Name: "toy", Version: "0.1.0", Sidera: ">=0.1.0",
 		Config: sdk.Settings[settings](func(_ context.Context, c settings) error {
 			s.log = c.Log
 			return nil

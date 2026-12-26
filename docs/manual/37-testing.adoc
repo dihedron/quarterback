@@ -25,6 +25,8 @@ def test_stops_on_a_failed_install(ctx):
     assert.eq(mock.calls("service.restart"), [])
 ----
 
+A test file needs no `REQUIRES`: the modules it loads have theirs, which are checked before any test runs.
+
 Test files get two more names, `mock` and `assert`; a course does not, so it cannot mock itself.
 
 === `mock`

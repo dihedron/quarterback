@@ -17,13 +17,17 @@ sidera plugin install lxd@VERSION ./sidera-lxd
 [source,python]
 ----
 load("@op//lxd", "lxd")
+
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
 ----
+
+A plugin says which versions of sidera it works with, and a course which versions of the plugin. `plugin install` refuses, and does not pin, a plugin that does not work with this sidera; a run checks both again before it sends the plugin its settings (<<Which versions a module works with: `REQUIRES`>>).
 
 === Pinning and checking
 
 [source,bash]
 ----
-sidera plugin list            # the locked plugins, and whether each can start
+sidera plugin list            # the locked plugins, what each works with, and whether it can start
 sidera plugin lock            # pins installed plugins for this platform
 sidera plugin lock lxd@VERSION
 sidera operation list         # every operation, the plugins' too

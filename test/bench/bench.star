@@ -5,6 +5,8 @@ load("@op//file", "file")
 load("@op//service", "service")
 load("@op//user", "user")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(n = param.int(default = 20, doc = "rounds of the five operations"))
 
 def work(h, n):

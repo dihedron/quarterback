@@ -3,13 +3,16 @@
 package module
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/module"
 	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/pkg/semver"
 )
 
 // Stdout and Stderr are where the commands print; tests replace them.
@@ -31,7 +35,7 @@ type Module struct {
 	Lock   Lock   `command:"lock" description:"Pin in sidera.lock the modules from Git that the project loads"`
 	Vendor Vendor `command:"vendor" description:"Copy the pinned modules into vendor/modules, for offline runs"`
 	List   List   `command:"list" description:"List the pinned modules and whether their files are here and match"`
-	Show   Show   `command:"show" description:"Show what a module needs and provides on its hosts: its TOOLS"`
+	Show   Show   `command:"show" description:"Show what a module needs and provides: its REQUIRES and its TOOLS"`
 }
 
 // open makes the store of the project of the current directory.
@@ -73,14 +77,14 @@ func (c *Lock) Execute([]string) error {
 		return err
 	}
 	ctx := context.Background()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: s.Root, Manifests: true})
+	plugins, err := plugin.Open(ctx, plugin.Options{Root: s.Root, Manifests: true, Warn: func(msg string) { _, _ = fmt.Fprintln(Stderr, "warning: "+msg) }})
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
 	defer plugins.Close()
 	return s.Relock(ctx, module.LockOptions{
 		Update: c.Update, Repos: c.Args.Repos, Prune: c.Prune, Out: Stdout, Warn: Stderr,
-		Provides: func(ns string) bool { _, err := plugins.Ops(ns); return err == nil },
+		Versions: plugins.Versions(),
 	})
 }
 
@@ -126,7 +130,8 @@ func (c *List) Execute([]string) error {
 	return w.Flush()
 }
 
-// Show prints the TOOLS of a module (.specs/sidera-module-tools.md §2).
+// Show prints the REQUIRES and the TOOLS of a module
+// (.specs/sidera-versions.md §3.1, .specs/sidera-module-tools.md §2).
 type Show struct {
 	Output  string `long:"output" short:"o" description:"Rendering: plain or json" default:"plain" choice:"plain" choice:"json"`
 	Offline bool   `long:"offline" description:"Fetch no module from Git: use the vendored copies and the cache only"`
@@ -135,7 +140,7 @@ type Show struct {
 	} `positional-args:"yes"`
 }
 
-// Execute reads the module's TOOLS from its source, without running it.
+// Execute reads the declarations from the module's source, without running it.
 func (c *Show) Execute([]string) error {
 	file := c.Args.Module
 	if strings.HasPrefix(file, lang.GitPrefix) {
@@ -164,13 +169,26 @@ func (c *Show) Execute([]string) error {
 	if t == nil {
 		t = &lang.Tools{}
 	}
+	r, err := lang.ReadRequires(c.Args.Module, src)
+	if err != nil {
+		return exitcode.With(exitcode.Usage, err)
+	}
+	if r == nil {
+		r = &lang.Requires{Plugins: map[string]semver.Range{}, Modules: map[string]semver.Range{}}
+	}
 	if c.Output == "json" {
 		e := json.NewEncoder(Stdout)
+		e.SetEscapeHTML(false) // ranges hold < and >
 		e.SetIndent("", "  ")
-		return e.Encode(map[string]any{"module": c.Args.Module, "tools": orEmpty(t)})
+		return e.Encode(map[string]any{"module": c.Args.Module, "requires": r, "tools": orEmpty(t)})
 	}
 	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintf(w, "module\t%s\n", c.Args.Module)
+	_, _ = fmt.Fprintf(w, "module\t%s\nsidera\t%s\n", c.Args.Module, cmp.Or(r.Sidera.String(), "-"))
+	for _, m := range []map[string]semver.Range{r.Plugins, r.Modules} {
+		for _, n := range slices.Sorted(maps.Keys(m)) {
+			_, _ = fmt.Fprintf(w, "%s\t%s\n", n, m[n])
+		}
+	}
 	for _, row := range []struct {
 		name  string
 		names []string

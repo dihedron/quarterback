@@ -8,9 +8,10 @@
 
 . finds the binary, `sidera-plugin-NAME`, under the data directory (`$XDG_DATA_HOME/sidera/plugins/NAME/VERSION/OS_ARCH/`), and compares its SHA-256 with the pin for this platform;
 . starts it with go-plugin, giving the same hash as `SecureConfig`, so that go-plugin checks it again as it starts the process, with `AutoMTLS` (certificates for that one process), `SkipHostEnv` (an empty environment) and the project's directory as working directory;
-. reads its manifest, gives up after 30 seconds, and keeps the last bytes of its standard error for the message when it fails.
+. reads its manifest, gives up after 30 seconds, and keeps the last bytes of its standard error for the message when it fails;
+. checks that the manifest has the name and the version of the pin.
 
-The manifests go into the registry of `internal/lang` (`lang.NewRegistry`), which checks them; a namespace offered by two plugins fails here. Then `Configure` gives each plugin its settings from `sidera.yaml`, with their secrets resolved, and the broker ID at which it reaches the engine's `Executor` and `Events`. At the end of the command, the engine asks it to `Shutdown`, waits at most 5 seconds for the answer, and stops the process.
+The manifests go into the registry of `internal/lang` (`lang.NewRegistry`), which checks them; a namespace offered by two plugins fails here. Next come the versions (`internal/lang/requires.go`): the range of sidera that each manifest declares, and, for a course, the `REQUIRES` of every module it loads, read from the sources without running them. All that does not fit is one error, `lang.Incompatible`. Only then `Configure` gives each plugin its settings from `sidera.yaml`, with their secrets resolved, and the broker ID at which it reaches the engine's `Executor` and `Events`. At the end of the command, the engine asks it to `Shutdown`, waits at most 5 seconds for the answer, and stops the process.
 
 === Values on the wire
 

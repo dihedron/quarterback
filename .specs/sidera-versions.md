@@ -1,6 +1,6 @@
 # Declared versions, checked before a run
 
-- **Status:** Approved, 2026-12-26
+- **Status:** Approved, 2026-12-26; implemented in 0.12.0
 - **Backlog:** B-40
 - **Related specs:** `sidera-core-engine.md` §9, `sidera-git-modules.md`, `sidera-module-tools.md`, `sidera-preflight.md`
 
@@ -48,8 +48,10 @@ REQUIRES = requires(
 - Each file answers for what it loads itself. A module of the same repository, loaded with `//`, has a declaration of its own.
 - `sidera` is required in the entry module of a course, and in each module that another repository loads.
 - `plugins` must name each plugin whose namespace the file loads with `@op//`, but for those built in.
-- `modules` must name each repository the file loads with `@git//`, unless the label has a full commit hash or a branch: those have no version to compare, and `module lock` warns about them.
-- What is declared and not loaded is a finding too, so that the lists stay true.
+- `modules` must name each repository the file loads with `@git//`, unless the ref of the label is not a version, such as a branch or a commit: there is nothing to compare, and `module lock` warns about them.
+- What is declared and not loaded is a finding of preflight, so that the lists stay true, but for a plugin that serves secrets: a course refers to those without loading anything.
+- What is missing, or not made of literals, stops a run as a range that does not fit does.
+- Test files (`*_test.star`) and the `@std//` library need no declaration, as for `TOOLS`.
 
 ### 3.2 Plugins
 
@@ -65,6 +67,7 @@ One function checks the whole project, on these inputs: the version of sidera, t
 | `module lock`, `plugin install`, `plugin lock` | what the command is about to pin; a pin that does not fit is not written |
 | `fleet show`, and a fleet from a plugin | the plugin's range of sidera |
 
+- `module lock` takes a plugin that is not installed yet as a warning, as before, and does not ask the project's own files for what they do not declare yet. `plugin install` and `plugin lock` compare the plugin with sidera only: otherwise a plugin and the module that needs it could not be upgraded one after the other. The plugin goes first.
 - Every problem is reported at once, each with who asks, what it asks for, and what there is:
 
 ```

@@ -229,9 +229,23 @@ func TestPluginErrors(t *testing.T) {
 		"config: field A":                                       {Config: Settings[bad](nil)},
 		"fleet: field A":                                        {Fleet: FleetList[bad](nil)},
 	} {
+		p.Sidera = ">=0.1.0"
 		if _, _, err := InProcess(p, pluginv1.UnimplementedExecutorServer{}, pluginv1.UnimplementedEventsServer{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %s", err, want)
 		}
+	}
+}
+
+// A plugin says which versions of sidera it works with, or is not served.
+func TestPluginSidera(t *testing.T) {
+	for _, r := range []string{"", "1.0.0", ">=2.0.0 <1.0.0"} {
+		if _, _, err := InProcess(&Plugin{Name: "p", Sidera: r}, pluginv1.UnimplementedExecutorServer{}, pluginv1.UnimplementedEventsServer{}); err == nil || !strings.Contains(err.Error(), "Plugin.Sidera") {
+			t.Errorf("%q: %v", r, err)
+		}
+	}
+	pr, err := newProvider(&Plugin{Name: "p", Sidera: ">=0.12.0"})
+	if err != nil || pr.manifest.GetSidera() != ">=0.12.0" {
+		t.Errorf("manifest %v, %v", pr, err)
 	}
 }
 
@@ -244,6 +258,7 @@ func TestProvider(t *testing.T) {
 	var region string
 	closed := 0
 	p := &Plugin{
+		Sidera: ">=0.1.0",
 		Config: Settings[settings](func(_ context.Context, s settings) error {
 			region = s.Region
 			if region == "" {

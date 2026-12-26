@@ -66,6 +66,9 @@ func try(ctx context.Context, o Options, pin Pin) error {
 		return err
 	}
 	defer p.close()
+	if err := p.fits(); err != nil {
+		return err
+	}
 	_, err = lang.NewRegistry(p)
 	return err
 }
