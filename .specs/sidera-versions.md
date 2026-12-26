@@ -1,6 +1,6 @@
 # Declared versions, checked before a run
 
-- **Status:** Draft, for approval
+- **Status:** Approved, 2026-12-26
 - **Backlog:** B-40
 - **Related specs:** `sidera-core-engine.md` §9, `sidera-git-modules.md`, `sidera-module-tools.md`, `sidera-preflight.md`
 
