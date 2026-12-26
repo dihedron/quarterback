@@ -201,6 +201,7 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 		{`pkg.package(h, name = "rsync", state = "latest", update_cache = True)`, `command -v rsync >/dev/null && echo ok`},
 
 		{`service.service(h, name = "lab", state = "started", enabled = True)`, `pgrep -f 'sleep infinit[y]' >/dev/null && echo ok`},
+		{`service.service(h, name = "packaged", daemon_reload = True)`, `systemctl show -p FragmentPath packaged | grep -q =/etc/ && echo ok`},
 		{`service.service(h, name = "lab", daemon_reload = True)`, `echo ok`},
 		{`service.service(h, name = "lab", state = "stopped")`, `pgrep -f 'sleep infinit[y]' >/dev/null || echo ok`},
 		{`service.service(h, name = "lab", enabled = False)`, `echo ok`},
@@ -211,6 +212,15 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 				if family == "alpine" {
 					t.Skip("for systemd")
 				}
+				// systemd has loaded a package's unit when one of the same name
+				// comes in /etc: it does not say that it needs a reload
+				in(`u=$(printf '[Service]\nExecStart=/bin/sleep 9999\n[Install]\nWantedBy=multi-user.target\n')
+					mkdir -p /usr/lib/systemd/system
+					if [ ! -f /usr/lib/systemd/system/packaged.service ]; then
+						echo "$u" >/usr/lib/systemd/system/packaged.service
+						systemctl enable packaged && systemctl daemon-reload && systemctl start packaged
+						echo "$u" >/etc/systemd/system/packaged.service
+					fi`)
 				in("echo '# new' >>/etc/systemd/system/lab.service")
 			}
 			sdktest.Idempotent(t, f.std, target, c.call)
