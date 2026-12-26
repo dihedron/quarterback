@@ -1,6 +1,6 @@
 == A run
 
-This chapter follows `sidera course apply site.star` from the command line to its logbook entry. The code is `internal/command/course/course.go`: `Apply.Execute` prepares the run, `Apply.run` makes it.
+This chapter follows `sidera course apply main.star` from the command line to its logbook entry. The code is `internal/command/course/course.go`: `Apply.Execute` prepares the run, `Apply.run` makes it.
 
 === Before the first operation
 

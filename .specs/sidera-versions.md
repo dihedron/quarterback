@@ -76,7 +76,7 @@ One function checks the whole project, on these inputs: the version of sidera, t
 ```
 versions that do not fit together:
   github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.4.1 needs sidera [0.10.3,): this is 0.10.2
-  site.star needs plugin lxd [0.4.0,): sidera.lock has 0.3.0
+  main.star needs plugin lxd [0.4.0,): sidera.lock has 0.3.0
 ```
 
 - The error kind is `incompatible`, and the exit status is that of an invalid course.

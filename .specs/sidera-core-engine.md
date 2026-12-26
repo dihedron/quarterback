@@ -493,7 +493,7 @@ def main(ctx):
 | `run_once` | Call outside the fan-out | Same |
 | Roles | Functions in a module, loaded with `load()` | Inputs are parameters, not defaults files |
 | Variable precedence (22 levels) | Fleet merge (host over group, conflicts fail) + `PARAMS` | One rule, inspectable with `sidera fleet show` |
-| Tags | Several entry points: `sidera course apply site.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
+| Tags | Several entry points: `sidera course apply main.star:deploy` runs `def deploy(ctx)` | Selection is a function name, not a cross-cutting label |
 | `serial:` | `serial(hosts, body, batch=)` | Rolling behaviour is local to the call |
 | `ignore_errors` / `rescue` | `attempt(fn)` returning `Outcome` | The recovery path is code |
 
@@ -738,7 +738,7 @@ Every run produces one ordered stream of structured events. Terminal output, CI 
 
 ### Task tree
 
-Each unit of concurrent work has a stable, hierarchical task ID derived from the program structure, e.g. `main/parallel@site.star:42/web-01` or `main/spawn@site.star:57#1`. Events carry the task ID, so any line of output can be traced to a call site and a host, and two runs of the same program produce comparable IDs. A `spawn` is always numbered by its occurrence within its task (`#1`, `#2`, …); a `parallel` or `serial` is numbered only from its second occurrence at the same call site (`parallel@site.star:42#2`), as when it sits in a loop. A task’s body is sequential, so these counters, and the position of each operation call within the task, do not depend on goroutine scheduling.
+Each unit of concurrent work has a stable, hierarchical task ID derived from the program structure, e.g. `main/parallel@main.star:42/web-01` or `main/spawn@main.star:57#1`. Events carry the task ID, so any line of output can be traced to a call site and a host, and two runs of the same program produce comparable IDs. A `spawn` is always numbered by its occurrence within its task (`#1`, `#2`, …); a `parallel` or `serial` is numbered only from its second occurrence at the same call site (`parallel@main.star:42#2`), as when it sits in a loop. A task’s body is sequential, so these counters, and the position of each operation call within the task, do not depend on goroutine scheduling.
 
 ### Event types
 
@@ -878,7 +878,7 @@ site/
   sidera.yaml          # fleet sources, defaults (forks, timeouts), secret backends
   sidera.lock          # pinned plugins (name, version, sha256) and module hashes
   fleet.star
-  site.star           # a course: PARAMS, main(), other entry points
+  main.star           # a course: PARAMS, main(), other entry points
   lib/
     web.star
     db.star
@@ -935,9 +935,9 @@ Commands follow `sidera <object> <verb>`. The object that runs a program is a **
 
 | Command | Purpose |
 | --- | --- |
-| `sidera course apply site.star[:entry] -p key=val --limit expr` | Apply a course |
-| `sidera course simulate site.star ...` | Predict changes, make none: check mode |
-| `sidera course preflight site.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
+| `sidera course apply main.star[:entry] -p key=val --limit expr` | Apply a course |
+| `sidera course simulate main.star ...` | Predict changes, make none: check mode |
+| `sidera course preflight main.star` | Resolve loads, validate every operation call statically where argument values are literals, check futures are joined, check that the files named by `src` exist |
 | `sidera course test lib/web_test.star` | Run Starlark tests against mocked operations (`mock.op("pkg.package", returns=...)`) |
 | `sidera course resume <run_id> [--rerun-inflight]` | Continue an interrupted run from its last checkpoint; needs a state store (section 12), not in v1 |
 | `sidera fleet show [host]` | Print hosts, groups and merged vars with the origin of each key |

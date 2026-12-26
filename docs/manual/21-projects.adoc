@@ -10,7 +10,7 @@ site/
   sidera.yaml        # settings: fleet sources, limits, SSH, modules, plugins
   sidera.lock        # pins: plugins by version and hash, modules by commit
   fleet.star         # the fleet, when sidera.yaml names no other source
-  site.star          # a course
+  main.star          # a course
   lib/web.star       # modules the courses load with load("//lib/web.star", ...)
   files/nginx.conf   # files the operations send, named relative to the root
   vendor/modules/    # modules from Git, copied for offline runs (optional)

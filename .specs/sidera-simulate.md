@@ -99,7 +99,7 @@ Check mode adds no clock, randomness or environment to the language. The markers
 ## 9. Decisions
 
 - **Q1. Truth tests and mixed comparisons on Unknown.** Starlark cannot fail `if u:` or `u == "yes"`. Decided:
-  - A truth test, `len()` or loop on an Unknown is recorded on the run with its origin: Starlark gives the value no thread, so neither the task nor the line of the test is known. The next operation call, in any task, fails, and so does the run's end, with *cannot predict past site.star:57: a truth test, len() or loop on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*, where site.star:57 is that call.
+  - A truth test, `len()` or loop on an Unknown is recorded on the run with its origin: Starlark gives the value no thread, so neither the task nor the line of the test is known. The next operation call, in any task, fails, and so does the run's end, with *cannot predict past main.star:57: a truth test, len() or loop on lxd.instance(vm1).out.address, unknown until apply; test it with is_known()*, where main.star:57 is that call.
   - A comparison between an Unknown and a known value gives `False` (or `True` for `!=`), which may be a guess. The engine cannot see these comparisons. `course preflight` (the next spec) warns where an operation's output field marked `known_after_apply` is compared.
   - Not chosen: a fork of go.starlark.net with a failing Truth, which would catch everything but must be maintained against upstream.
 - **Q2. Exit status for "changes pending".** `simulate` exits 0 when it predicts without failures, as `apply` does. Decided: `--detailed-exitcode`, which spec §11 already defines (exit 2, success with changes), makes it exit 2 when a call would change or would run; off by default.

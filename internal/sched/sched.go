@@ -155,7 +155,7 @@ func (s *Scheduler) newTask(id, parent string) *Task {
 	return &Task{s: s, id: id, parent: parent, sites: map[string]int{}}
 }
 
-// ID is the task's stable ID, e.g. main/parallel@site.star:42/web-01.
+// ID is the task's stable ID, e.g. main/parallel@main.star:42/web-01.
 func (t *Task) ID() string { return t.id }
 
 // Parent is the ID of the task above, empty for main.
