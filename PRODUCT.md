@@ -40,7 +40,7 @@ Engineers write courses in a project directory (`fleet.star`, `site.star`, `side
 
 ## Evidence on Hand
 
-- Showcases: CIS hardening of Ubuntu 24.04 and Rocky Linux 9, scoring 100% in OpenSCAP (`showcases/`).
+- Modules: CIS hardening of Ubuntu 24.04 and Rocky Linux 9, scoring 100% in OpenSCAP (sidera-module-library).
 - No testimonials, customers or benchmarks beyond `test/bench`; none may be invented.
 
 ## Product Principles

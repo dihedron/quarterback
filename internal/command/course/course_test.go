@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -405,70 +404,6 @@ def deploy(ctx, hosts):
 	c.Args.Paths = []string{filepath.Join(dir, "missing")}
 	if err := c.Execute(nil); exitcode.Of(err) != exitcode.Usage {
 		t.Errorf("missing path: err = %v", err)
-	}
-}
-
-// The scripts of showcases/ pass shellcheck, as the engine runs them.
-func TestShowcaseScripts(t *testing.T) {
-	bin, err := exec.LookPath("shellcheck")
-	if err != nil {
-		t.Skip("no shellcheck here: CI has it")
-	}
-	var all []string
-	for _, depth := range []string{"*", "*/*"} {
-		found, err := filepath.Glob("../../../showcases/" + depth + "/*.sh")
-		if err != nil || len(found) == 0 {
-			t.Fatalf("no scripts: %v", err)
-		}
-		all = append(all, found...)
-	}
-	for _, f := range all {
-		text, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// what cmd.ensure adds, and srlib's set -e
-		src := "set -eu\n" + string(text)
-		if strings.Contains(src, "\napply() {") {
-			src += "\ncheck \"$@\"\napply \"$@\"\n"
-		}
-		c := exec.Command(bin, "-s", "sh", "-")
-		c.Stdin = strings.NewReader(src)
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Errorf("%s: %s", f, out)
-		}
-	}
-}
-
-// The courses of showcases/ load, with the operations and arguments there are.
-func TestShowcases(t *testing.T) {
-	courses, err := filepath.Glob("../../../showcases/*/*.star")
-	if err != nil || len(courses) == 0 {
-		t.Fatalf("no courses: %v", err)
-	}
-	for _, p := range courses {
-		if strings.HasPrefix(filepath.Base(p), "fleet") || strings.HasSuffix(p, "_test.star") {
-			continue
-		}
-		capture(t)
-		c := &Preflight{}
-		c.Args.Course = p
-		if err := c.Execute(nil); err != nil {
-			t.Errorf("%s: %v", p, err)
-		}
-	}
-	// and their tests pass
-	tests, _ := filepath.Glob("../../../showcases/*/*_test.star")
-	if len(tests) == 0 {
-		t.Fatal("no showcase has tests")
-	}
-	for _, p := range tests {
-		out := capture(t)
-		c := &Test{Timeout: "1m"}
-		c.Args.Paths = []string{p}
-		if err := c.Execute(nil); err != nil {
-			t.Errorf("%s: %v\n%s", p, err, out)
-		}
 	}
 }
 

@@ -24,7 +24,7 @@ One iteration takes 10 to 15 minutes. It runs these steps in order, with the par
 
 1. **Converge.** `course apply soak.star` on every host. From the second iteration on, the expected changed count is exactly the number of changes the chaos step made (step 4). In a quiet iteration, it is 0.
 2. **Predict.** `course simulate --detailed-exitcode` right before the apply of step 1 must predict the same set of operations that will change, host by host.
-3. **Check statically.** `course preflight` and `course test` of the soak courses and of the showcases. Both must pass, and their outputs must be the same every time.
+3. **Check statically.** `course preflight` and `course test` of the soak courses. Both must pass, and their outputs must be the same every time.
 4. **Drift.** `chaos.star` changes 1 to 10 targets at random:
    - it deletes or edits a managed file, or changes its mode or owner;
    - it stops a managed service;

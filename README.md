@@ -6,7 +6,7 @@ Agentless automation over SSH, scripted in Starlark.
 
 Sidera runs programs written in a deterministic, always-terminating Starlark dialect on a controller and acts on hosts through plugins: over SSH with nothing but a POSIX `sh` on the target, or against remote APIs. Loops, fan-out across hosts, batching, failure policies and the data passed between tasks are ordinary, visible constructs in the program, not conventions hidden in YAML.
 
-The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md). [`showcases`](showcases) holds complete courses: the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
+The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md). [sidera-module-library](https://github.com/dihedron/sidera-module-library) holds complete modules: among them the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, with their scores.
 
 ## Status
 
@@ -165,7 +165,7 @@ New in 0.0.1:
 - **SSH**: strict host keys, keys, certificates, agent and jump hosts, `sudo` and `doas`, atomic file transfer, and a lease that keeps two runs off one host. A target needs `sshd` and a POSIX `sh`, nothing else.
 - **Core operations**: `cmd`, `file`, `user`, `pkg`, `service`, `facts`, `conn`, `system` and `http`. A second run changes nothing.
 - **Output**: a live view on a terminal, plain and JSON events, run records with `record list`, `show` and `diff`; values marked secret are redacted in logs, events, errors and records.
-- **Showcases**: CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, which score 100% in OpenSCAP.
+- **Modules**, in [sidera-module-library](https://github.com/dihedron/sidera-module-library): OpenBao, Kafka, Patroni, OpenLDAP with Keycloak, and the CIS hardening of Ubuntu 24.04 and of Rocky Linux 9, which scores 100% in OpenSCAP.
 - **Signed releases**: archives for Linux, macOS and Windows, and `.deb`, `.rpm` and `.apk` packages for Linux.
 
 Known limits:
