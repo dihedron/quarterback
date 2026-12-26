@@ -13,7 +13,7 @@ Work agreed for after v1. Each item names the spec section that describes it.
 | B-7 | `SecretSource` service in the plugin protocol, with `vault:` and `sops:` as first-party plugins | §4, §9 | The protocol, the engine and the SDK are in 0.10.0 (`sidera-secret-sources.md`, part 1); the `vault` plugin is sidera-vault-plugin 0.1.0 (part 2); the `sops` plugin is sidera-sops-plugin 0.1.0 (part 3). Done |
 | B-8 | Distribution of plugins: `plugin install` from a URL or a registry, with signatures | §9 | Today it takes a local file |
 | B-9 | `jump`, `password` and `become_password` from fleet plugins | §5, §9 | Today only `fleet.star` sets them |
-| B-10 | FreeBSD, OpenBSD and NetBSD targets: the engine and the lab | §10 | Requested on 2026-12-26. Design: `sidera-bsd.md`, draft |
+| B-10 | FreeBSD, OpenBSD and NetBSD targets: the engine and the lab | §10 | Requested on 2026-12-26. Design: `sidera-bsd.md`, approved |
 | B-13 | Commands that survive a lost connection (`cmd.run(detach=True)`) | §6, §14 | Ansible's `async`; a status file that is polled, bounded by `_timeout` |
 | B-14 | `recurse` in `file.attrs` | §6 | Until then, `cmd.run` |
 | B-15 | Changing a user where there is no `usermod` (BusyBox), versions with pacman | §6 | Today a preflight refuses, names the package to install and changes nothing |

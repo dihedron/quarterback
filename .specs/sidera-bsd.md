@@ -1,6 +1,6 @@
 # FreeBSD, OpenBSD and NetBSD targets
 
-- **Status:** Draft, for approval
+- **Status:** Approved (2026-12-26)
 - **Backlog:** B-10, and the BSD part of B-39
 - **Code:** `internal/std/sh`, `internal/remote/sh`, `test/lab`; then `sidera-module-library`
 - **Related specs:** `sidera-core-engine.md` §10, `sidera-lab.md`, `sidera-module-platforms.md` §6
