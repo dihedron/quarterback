@@ -3,7 +3,7 @@
 
 === The entry function
 
-A course is a module and a function in it: `site.star` runs `main(ctx)`, and `site.star:deploy` runs `deploy(ctx)`. The function takes one argument, the context of the run, and what it returns is the run's result: it is checked to be plain data or a record, and printed by `-o json` in the last event.
+A course is a module and a function in it: `main.star` runs `main(ctx)`, and `main.star:deploy` runs `deploy(ctx)`. The function takes one argument, the context of the run, and what it returns is the run's result: it is checked to be plain data or a record, and printed by `-o json` in the last event.
 
 `ctx` has:
 

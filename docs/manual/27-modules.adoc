@@ -4,7 +4,7 @@ A course loads the modules of its own project with `//` labels, `load("//lib/web
 
 [source,python]
 ----
-load("@git//example.org/ops/modules:nginx/site.star@v1.2.0", "site")
+load("@git//example.org/ops/modules:nginx/main.star@v1.2.0", "site")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",

@@ -100,7 +100,7 @@ Besides its events, sidera writes a log of its own, off by default. `SIDERA_LOG_
 
 [source,bash]
 ----
-SIDERA_LOG_LEVEL=debug SIDERA_LOG_STREAM=file sidera course apply site.star
+SIDERA_LOG_LEVEL=debug SIDERA_LOG_STREAM=file sidera course apply main.star
 ----
 
 The log masks secrets as the events do.

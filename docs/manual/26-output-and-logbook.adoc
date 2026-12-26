@@ -20,7 +20,7 @@ A run is one ordered stream of events: the run's start and end, the fleet, each 
 | JSON Lines on standard output, one event per line, for other programs. The value the course's function returns is in the last event, `run.end`, so a run can feed the next step of a pipeline.
 |===
 
-Every event carries `ts`, `seq`, `run_id` and `task_id`. The task ID follows the structure of the course, such as `+main/parallel@site.star:12/web-01+`, so a line of output leads back to the call that made it, and two runs of one course give comparable IDs. Text that comes from hosts is shown, never sent to the terminal as control characters.
+Every event carries `ts`, `seq`, `run_id` and `task_id`. The task ID follows the structure of the course, such as `+main/parallel@main.star:12/web-01+`, so a line of output leads back to the call that made it, and two runs of one course give comparable IDs. Text that comes from hosts is shown, never sent to the terminal as control characters.
 
 === The logbook
 

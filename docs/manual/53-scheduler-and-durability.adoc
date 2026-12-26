@@ -6,7 +6,7 @@
 
 A task is a body of Starlark code that runs on one goroutine, start to end: the entry function is the task `main`, and `parallel`, `serial` and `spawn` make more. A task's body is sequential, and only its goroutine touches its `sched.Task`. That is what keeps two numbers independent of scheduling: the task's ID, and the position of each operation call within the task.
 
-A task ID is a path from `main`, of call sites and hosts: `+main/parallel@site.star:42/web-01+` is the body of the `parallel` at line 42 of `site.star`, for `web-01`; `+main/spawn@site.star:57#1+` is the first `spawn` at line 57. A `spawn` is always numbered; a `parallel` or a `serial` only from its second run at the same call site, as in a loop (`Task.child` in `internal/sched/sched.go`). Two runs of the same course get the same IDs, which makes their events and logbook entries comparable, and is what durable execution will key on.
+A task ID is a path from `main`, of call sites and hosts: `+main/parallel@main.star:42/web-01+` is the body of the `parallel` at line 42 of `main.star`, for `web-01`; `+main/spawn@main.star:57#1+` is the first `spawn` at line 57. A `spawn` is always numbered; a `parallel` or a `serial` only from its second run at the same call site, as in a loop (`Task.child` in `internal/sched/sched.go`). Two runs of the same course get the same IDs, which makes their events and logbook entries comparable, and is what durable execution will key on.
 
 `runTask` wraps every task: it emits `task.start` and `task.end`, turns a panic into an error of that task, and before the task ends waits for the futures it spawned and never joined, which is an error.
 

@@ -252,13 +252,13 @@ sidera version        # one line
 sidera version -v     # the build in detail
 sidera version -u     # ask GitHub whether a newer release exists
 
-sidera course apply site.star -p env=prod       # run main(ctx) of site.star; site.star:deploy runs deploy(ctx)
-sidera course apply site.star --limit 'group:web' # narrow every selection the course makes
-sidera course apply site.star --accept-new-hostkeys # record the SSH keys of hosts not in known_hosts
-sidera course apply site.star -o plain           # one line per event; human is the default on a terminal, json is for machines
-sidera course apply site.star --detailed-exitcode  # exit 2 when the run changed something
-sidera course simulate site.star -p env=prod    # check mode: what apply would change, changing nothing
-sidera course preflight site.star                  # check it without running it: loads, operation calls, futures, src files
+sidera course apply main.star -p env=prod       # run main(ctx) of main.star; main.star:deploy runs deploy(ctx)
+sidera course apply main.star --limit 'group:web' # narrow every selection the course makes
+sidera course apply main.star --accept-new-hostkeys # record the SSH keys of hosts not in known_hosts
+sidera course apply main.star -o plain           # one line per event; human is the default on a terminal, json is for machines
+sidera course apply main.star --detailed-exitcode  # exit 2 when the run changed something
+sidera course simulate main.star -p env=prod    # check mode: what apply would change, changing nothing
+sidera course preflight main.star                  # check it without running it: loads, operation calls, futures, src files
 sidera course test [PATH...] [--run REGEX] [-v]    # run the test_ functions of *_test.star against mocked operations
 sidera fleet show [HOST]                # hosts, groups and merged variables, with their origin
 sidera fleet show -f plugin:NAME        # the hosts a fleet plugin finds; course apply takes it too
@@ -268,7 +268,7 @@ sidera config show                          # settings of sidera.yaml in force, 
 sidera module lock [--update [REPO...]] [--prune]  # pin in sidera.lock the @git// modules the project loads
 sidera module vendor [--prune]              # copy the pinned modules into vendor/modules, for offline runs
 sidera module list                          # pinned modules, and whether their files are here and match
-sidera course apply site.star --offline     # fetch no module from Git: vendored copies and the cache only
+sidera course apply main.star --offline     # fetch no module from Git: vendored copies and the cache only
 
 sidera plugin install NAME@VERSION FILE     # install a plugin's binary and pin it in sidera.lock
 sidera plugin lock [NAME@VERSION...]        # pin installed plugins for this platform
@@ -286,7 +286,7 @@ sidera completion bash             # also zsh, fish, powershell
 ### A course
 
 ```python
-# site.star
+# main.star
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")

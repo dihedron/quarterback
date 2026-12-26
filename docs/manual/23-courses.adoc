@@ -1,6 +1,6 @@
 == Courses
 
-A course is a program: a module of Starlark, and the function in it that a run starts from. `site.star` starts from `main(ctx)`; `site.star:deploy` starts from `deploy(ctx)`. Part III describes the language; this chapter how to run a course.
+A course is a program: a module of Starlark, and the function in it that a run starts from. `main.star` starts from `main(ctx)`; `main.star:deploy` starts from `deploy(ctx)`. The name of the file is up to you: `main.star` is a convention, and sidera gives it no meaning. Part III describes the language; this chapter how to run a course.
 
 === Parameters
 
@@ -8,7 +8,7 @@ A course declares what it takes in `PARAMS`, and reads the values in `ctx.params
 
 [source,python]
 ----
-# site.star
+# main.star
 load("@op//pkg", "pkg")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
@@ -31,13 +31,13 @@ def main(ctx):
 |===
 | Command | What it does
 
-| `sidera course preflight site.star`
+| `sidera course preflight main.star`
 | Loads the course and its modules, and checks it without reaching a host: that the versions of all its parts fit together, the operation names, the arguments whose values are written in the course, that every `spawn` is joined, and that the files named by `src` exist. Run it as you write.
 
-| `sidera course simulate site.star`
+| `sidera course simulate main.star`
 | Runs the course in check mode: each operation asks its host what it would change, and changes nothing. A value only a change would make, such as the address of a machine not made yet, is Unknown in a simulation.
 
-| `sidera course apply site.star`
+| `sidera course apply main.star`
 | Runs the course: the operations change what differs from what the course asks for, and nothing else. A second run changes nothing.
 
 | `sidera course test`

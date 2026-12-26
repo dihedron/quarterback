@@ -41,7 +41,7 @@ sidera logs in with the keys in `~/.ssh`, those named in `sidera.yaml`, or the s
 
 [source,python]
 ----
-# site.star
+# main.star
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
@@ -61,10 +61,10 @@ def main(ctx):
 
 [source,bash]
 ----
-sidera course preflight site.star   # checks the course without running it
-sidera course simulate site.star    # says what apply would change, changing nothing
-sidera course apply site.star       # makes the changes
-sidera course apply site.star       # a second run changes nothing
+sidera course preflight main.star   # checks the course without running it
+sidera course simulate main.star    # says what apply would change, changing nothing
+sidera course apply main.star       # makes the changes
+sidera course apply main.star       # a second run changes nothing
 sidera logbook list                 # the runs, newest first
 ----
 

@@ -102,8 +102,8 @@ Strings take single or double quotes; numbers compare as numbers, so `80` equals
 
 [source,bash]
 ----
-sidera course apply site.star --limit 'host:web-01'
-sidera course apply site.star --limit 'group:web and var:env == "prod"'
+sidera course apply main.star --limit 'host:web-01'
+sidera course apply main.star --limit 'group:web and var:env == "prod"'
 ----
 
 === `sidera fleet show`

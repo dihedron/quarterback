@@ -20,7 +20,7 @@ A course you can trust: courses always end (no unbounded loops, no recursion, st
 
 ## Operating Context
 
-Engineers write courses in a project directory (`fleet.star`, `site.star`, `sidera.yaml`, `sidera.lock`), check them with `sidera course preflight`, apply them with `sidera course apply`, and read past runs with `sidera logbook`. Targets need only `sshd` and a POSIX `sh`. Plugins (Go, gRPC) add operations, such as the LXD plugin.
+Engineers write courses in a project directory (`fleet.star`, `main.star`, `sidera.yaml`, `sidera.lock`), check them with `sidera course preflight`, apply them with `sidera course apply`, and read past runs with `sidera logbook`. Targets need only `sshd` and a POSIX `sh`. Plugins (Go, gRPC) add operations, such as the LXD plugin.
 
 ## Capabilities and Constraints
 
