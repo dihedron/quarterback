@@ -16,7 +16,7 @@ Modules in scope: `openbao`, `iam` (OpenLDAP and Keycloak), `patroni` (not on Al
 | `debian` | Ubuntu 24.04, Debian 12 | systemd | apt |
 | `redhat` | Rocky Linux 9, AlmaLinux 9, SELinux enforcing | systemd | dnf |
 | `alpine` | Alpine 3.23 | OpenRC | apk |
-| `freebsd` | second stage (section 6) | rc.d | pkg |
+| `freebsd`, `openbsd`, `netbsd` | second stage (section 6) | rc.d | pkg, pkg_add, pkgin |
 
 Not goals: `patroni` on Alpine; the `cis` modules, each written for one system by nature; opening ports in a host's firewall, which stays the course's job; processors other than amd64 and arm64.
 
@@ -137,14 +137,7 @@ The library's lab gets machines of each family. A release needs all of these to 
 
 ## 6. Second stage: BSD
 
-OpenBao publishes FreeBSD, NetBSD and OpenBSD binaries for amd64 and arm64, so the software is not the obstacle. The engine is, on FreeBSD:
-
-- `pkg.package` does not know `pkg`;
-- `service.service` cannot enable a service, which FreeBSD does with `sysrc`;
-- `user.user` and `group.group` need `pw`: FreeBSD's `adduser` takes other options than BusyBox's;
-- the lab has no BSD machine (B-10).
-
-FreeBSD comes first, with the engine's work specified on its own. Then `lib/platform.star` gains an rc.d template and the family `freebsd`, and `openbao` runs there. NetBSD and OpenBSD follow only on request.
+`sidera-bsd.md` specifies it: the engine supports FreeBSD, OpenBSD and NetBSD, and each module runs on those its software has native binaries or packages for. `openbao` comes first, on all three.
 
 ## 7. Order of work
 
@@ -154,6 +147,6 @@ FreeBSD comes first, with the engine's work specified on its own. Then `lib/plat
 4. `patroni`. Done on 2026-12-26.
 5. `kafka`. Done on 2026-12-26.
 6. A release of the library, with the manuals updated: 0.3.0 on 2026-12-26 with steps 1 to 3, and 0.4.0 with the rest.
-7. FreeBSD: the engine, the lab, then `openbao`.
+7. The BSD systems, in the order of `sidera-bsd.md` §7.
 
 Each step is a pull request of its own.
