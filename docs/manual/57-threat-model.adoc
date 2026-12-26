@@ -76,6 +76,10 @@ The layers of this part answer threats that the spec names, chapter by chapter (
 | An empty environment; secrets resolved only for the fields an operation declares as secrets, and for endpoints the course makes
 | It can read the operator's files; an API plugin holds its endpoints' credentials
 
+| A plugin or a module that does not fit this sidera runs, or gets secrets
+| Versions declared by each part and compared before anything runs, and before a plugin gets its settings (`internal/lang/requires.go`)
+| A range is what its author says, not a proof; the hashes of `sidera.lock` protect against changed code
+
 | A plugin's manifest or answer is malformed or hostile
 | Manifests checked when the plugin starts (`internal/lang/registry.go`, fuzzed by `FuzzManifest`), every answer checked against its schema (`internal/lang/wire.go`), sizes and nesting bounded
 |

@@ -5,6 +5,8 @@ user deploy. state = "absent" removes them, and the churn's soak-x-*."""
 load("@op//local", "local")
 load("@op//lxd", "lxd")
 
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"})
+
 PARAMS = params(
     project = param.string(default = "sidera-lab"),
     network = param.string(default = "sr-lab"),

@@ -95,7 +95,7 @@ func demo() *sdk.Plugin {
 		kept     sdk.Host
 	)
 	return &sdk.Plugin{
-		Name: "demo", Version: "1.2.3",
+		Name: "demo", Version: "1.2.3", Sidera: ">=0.1.0",
 		Fleet: sdk.FleetList[none](func(context.Context, none) (*sdk.Fleet, error) {
 			return &sdk.Fleet{
 				Groups: []sdk.FleetGroup{{Name: "found", Vars: map[string]any{"env": "prod", "ports": []any{80, 443}}}},

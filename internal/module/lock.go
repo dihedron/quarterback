@@ -1,6 +1,7 @@
 package module
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/dihedron/sidera/internal/config"
 	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/pkg/semver"
 )
 
 // Open makes the store of the project at root, from its lockfile and its
@@ -37,11 +39,19 @@ type LockOptions struct {
 	Update bool     // resolve the refs again
 	Repos  []string // of these repositories only; all if empty
 	Prune  bool     // drop the pins no label uses
-	// Provides tells whether a plugin of the project provides an operation
-	// namespace; nil skips the check.
-	Provides func(namespace string) bool
+	// Versions are the project's plugins, which the ranges the modules
+	// declare are compared with (.specs/sidera-versions.md §4): a pin that
+	// does not fit is not written. Without PluginOf, no plugin is looked for.
+	Versions lang.Versions
 	Out      io.Writer // the changes
 	Warn     io.Writer // branches, missing plugins
+}
+
+// loaded is a module from Git, and whether another repository, or the project,
+// loads it.
+type loaded struct {
+	lang.GitLabel
+	other bool
 }
 
 // Relock pins the (repo, ref) pairs the project's @git// labels name, and
@@ -52,21 +62,27 @@ func (s *Store) Relock(ctx context.Context, o LockOptions) error {
 			return err
 		}
 	}
-	queue, err := s.scan()
+	o.Versions.Locking = true
+	// said once nothing is refused: a pin that does not fit is not made
+	var said bytes.Buffer
+	out := o.Out
+	o.Out = &said
+	queue, misfits, err := s.scan(o.Versions)
 	if err != nil {
 		return err
 	}
 	changed := false
-	used := map[string]bool{}  // repo@ref
-	seen := map[string]bool{}  // labels
+	used := map[string]bool{} // repo@ref
+	seen := map[loaded]bool{}
 	needs := map[string]bool{} // namespace -> reported
 	for len(queue) > 0 {
-		gl := queue[0]
+		it := queue[0]
+		gl := it.GitLabel
 		queue = queue[1:]
-		if seen[gl.String()] {
+		if seen[it] {
 			continue
 		}
-		seen[gl.String()] = true
+		seen[it] = true
 		pair := gl.Repo + "@" + gl.Ref
 		if !used[pair] {
 			used[pair] = true
@@ -88,6 +104,7 @@ func (s *Store) Relock(ctx context.Context, o LockOptions) error {
 		if err != nil {
 			return err
 		}
+		misfits = lang.JoinIncompatible(misfits, o.Versions.Check(gl.String(), src, it.other))
 		for _, m := range loads {
 			switch {
 			case strings.HasPrefix(m, "//"):
@@ -95,16 +112,16 @@ func (s *Store) Relock(ctx context.Context, o LockOptions) error {
 				if err != nil {
 					return fmt.Errorf("%s: load %q: %w", gl, m, err)
 				}
-				queue = append(queue, j)
+				queue = append(queue, loaded{j, false})
 			case strings.HasPrefix(m, lang.GitPrefix):
 				j, err := lang.ParseGit(m)
 				if err != nil {
 					return fmt.Errorf("%s: %w", gl, err)
 				}
-				queue = append(queue, j)
+				queue = append(queue, loaded{j, j.Repo != gl.Repo})
 			case strings.HasPrefix(m, "@op//"):
 				ns := strings.TrimPrefix(m, "@op//")
-				if o.Provides != nil && !o.Provides(ns) && !needs[ns] {
+				if o.Versions.PluginOf != nil && o.Versions.PluginOf(ns) == "" && !needs[ns] {
 					needs[ns] = true
 					_, _ = fmt.Fprintf(o.Warn, "%s:%s needs @op//%s: sidera plugin install %s@VERSION\n", gl.Repo, gl.Path, ns, ns)
 				}
@@ -128,8 +145,11 @@ func (s *Store) Relock(ctx context.Context, o LockOptions) error {
 		}
 		s.Lock.Modules = kept
 	}
-	if !changed {
-		return nil
+	if misfits != nil {
+		return misfits
+	}
+	if _, err := out.Write(said.Bytes()); err != nil || !changed {
+		return err
 	}
 	return s.Lock.Write(s.Root)
 }
@@ -146,6 +166,8 @@ func (s *Store) pin(ctx context.Context, gl lang.GitLabel, o LockOptions) (bool,
 	}
 	if branch {
 		_, _ = fmt.Fprintf(o.Warn, "warning: %s@%s is a branch, and what it names moves: pin a tag\n", gl.Repo, gl.Ref)
+	} else if _, err := semver.ParseVersion(gl.Ref); err != nil {
+		_, _ = fmt.Fprintf(o.Warn, "warning: %s@%s is not a version: the ranges of versions do not apply to it\n", gl.Repo, gl.Ref)
 	}
 	switch {
 	case old == nil:
@@ -161,12 +183,11 @@ func (s *Store) pin(ctx context.Context, gl lang.GitLabel, o LockOptions) (bool,
 }
 
 // scan lists the @git// labels of the project's .star files, outside its
-// dot directories and vendor/.
-func (s *Store) scan() ([]lang.GitLabel, error) {
-	var out []lang.GitLabel
+// dot directories and vendor/, and compares what the files declare with v.
+func (s *Store) scan(v lang.Versions) (out []loaded, misfits, err error) {
 	root, err := os.OpenRoot(s.Root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = root.Close() }()
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
@@ -190,18 +211,19 @@ func (s *Store) scan() ([]lang.GitLabel, error) {
 		if err != nil {
 			return err
 		}
+		misfits = lang.JoinIncompatible(misfits, v.Check(name, src, false))
 		for _, m := range loads {
 			if strings.HasPrefix(m, lang.GitPrefix) {
 				gl, err := lang.ParseGit(m)
 				if err != nil {
 					return fmt.Errorf("%s: %w", name, err)
 				}
-				out = append(out, gl)
+				out = append(out, loaded{gl, true})
 			}
 		}
 		return nil
 	})
-	return out, err
+	return out, misfits, err
 }
 
 // read reads a project file, at most lang.MaxModuleSize bytes.

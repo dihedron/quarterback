@@ -5,6 +5,8 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//system", "system")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 # bsdtar or none on some images
 PACKAGES = ["tar", "curl", "unzip"]
 

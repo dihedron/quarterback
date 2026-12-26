@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/dihedron/sidera/internal/exitcode"
+	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/plugin"
 )
 
@@ -118,32 +119,39 @@ func (c *List) Execute([]string) error {
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
-	backends, err := secretBackends(o, ss)
+	backends, sidera, err := manifests(o, ss)
 	if err != nil {
 		return exitcode.With(exitcode.Usage, err)
 	}
 	w := tabwriter.NewWriter(Stdout, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "PLUGIN\tVERSION\tSTATE\tSECRETS\nstd\t-\tbuilt in\tenv, file") // Flush reports errors
+	_, _ = fmt.Fprintln(w, "PLUGIN\tVERSION\tSTATE\tSIDERA\tSECRETS\nstd\t-\tbuilt in\t-\tenv, file") // Flush reports errors
 	for _, s := range ss {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.Name, s.Version, s.State, cmp.Or(strings.Join(backends[s.Name], ", "), "-"))
+		if r, ok := sidera[s.Name]; ok && lang.CheckPlugin(s.Name, s.Version, r) != nil {
+			s.State = "does not work with this sidera"
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Version, s.State, cmp.Or(sidera[s.Name], "-"), cmp.Or(strings.Join(backends[s.Name], ", "), "-"))
 	}
 	return w.Flush()
 }
 
-// secretBackends gives the secret backends of each plugin, from their
-// manifests; it starts the plugins only when all of them can start.
-func secretBackends(o plugin.Options, ss []plugin.Status) (map[string][]string, error) {
+// manifests gives the secret backends of each plugin and the versions of
+// sidera it works with; it starts the plugins only when all of them can start.
+func manifests(o plugin.Options, ss []plugin.Status) (backends map[string][]string, sidera map[string]string, err error) {
 	for _, s := range ss {
 		if s.State != "ok" {
-			return map[string][]string{}, nil
+			return nil, nil, nil
 		}
 	}
-	o.Manifests = true
+	o.Manifests, o.AnyVersion = true, true
 	set, err := plugin.Open(context.Background(), o)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer set.Close()
+	sidera = map[string]string{}
+	for _, i := range set.Info() {
+		sidera[i.Name] = i.Sidera
+	}
 	out := map[string][]string{}
 	for b, p := range set.SecretBackends() {
 		out[p] = append(out[p], b)
@@ -151,5 +159,5 @@ func secretBackends(o plugin.Options, ss []plugin.Status) (map[string][]string, 
 	for _, bs := range out {
 		slices.Sort(bs)
 	}
-	return out, nil
+	return out, sidera, nil
 }

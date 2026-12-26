@@ -460,36 +460,45 @@ func callerPos(thr *starlark.Thread) (syntax.Position, bool) {
 // ReadTools reads the TOOLS of a module from its source, without running it:
 // they are literals (§2). A module without TOOLS gives nil.
 func ReadTools(filename string, src []byte) (*Tools, error) {
-	f, err := fileOptions.Parse(filename, src, 0)
-	if err != nil {
+	v, pos, err := readGlobal(filename, src, "TOOLS", "tools", literalTools)
+	if v == nil || err != nil {
 		return nil, err
 	}
+	t, ok := v.(*Tools)
+	if !ok {
+		return nil, fmt.Errorf("%s: TOOLS must be made by tools(...), not %s", pos, v.Type())
+	}
+	return t, nil
+}
+
+// readGlobal evaluates the declaration a module assigns to the global name,
+// a call of the builtin fn with literals only, without running the module;
+// nil when the module has none.
+func readGlobal(filename string, src []byte, name, fn string, literal func(syntax.Expr) bool) (starlark.Value, syntax.Position, error) {
+	f, err := fileOptions.Parse(filename, src, 0)
+	if err != nil {
+		return nil, syntax.Position{}, err
+	}
 	for _, st := range f.Stmts {
-		as, ok := st.(*syntax.AssignStmt)
-		if !ok {
+		rhs := assigns(st, name)
+		if rhs == nil {
 			continue
 		}
-		id, ok := as.LHS.(*syntax.Ident)
-		if !ok || id.Name != "TOOLS" {
-			continue
+		pos, _ := st.Span()
+		if !literal(rhs) {
+			return nil, pos, fmt.Errorf("%s: %s must be %s(...) of literals only, so that it reads as written", pos, name, fn)
 		}
-		if !literalTools(as.RHS) {
-			return nil, fmt.Errorf("%s: TOOLS must be tools(...) of literals only, so that it reads as written", id.NamePos)
-		}
-		thr := &starlark.Thread{Name: "tools " + filename}
+		thr := &starlark.Thread{Name: fn + " " + filename}
 		thr.SetMaxExecutionSteps(10000)
-		v, err := starlark.EvalExprOptions(fileOptions, thr, as.RHS, starlark.StringDict{
+		v, err := starlark.EvalExprOptions(fileOptions, thr, rhs, starlark.StringDict{
 			"tools":    starlark.NewBuiltin("tools", builtinTools),
 			"provides": starlark.NewBuiltin("provides", builtinProvides),
+			"requires": starlark.NewBuiltin("requires", builtinRequires),
 		})
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", id.NamePos, err)
+			return nil, pos, fmt.Errorf("%s: %w", pos, err)
 		}
-		t, ok := v.(*Tools)
-		if !ok {
-			return nil, fmt.Errorf("%s: TOOLS must be made by tools(...), not %s", id.NamePos, v.Type())
-		}
-		return t, nil
+		return v, pos, nil
 	}
-	return nil, nil
+	return nil, syntax.Position{}, nil
 }

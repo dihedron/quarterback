@@ -11,6 +11,8 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["sha256sum"], provides = provides(packages = ["tree"]))
 
 FILES = 5

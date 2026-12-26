@@ -21,7 +21,7 @@ One module installs one product. A module for a whole service loads those it nee
 
 - A module's directory is its product: `etcd/cluster.star` holds the functions, `etcd/main.star` the course to apply as it is.
 - `site.star` becomes `main.star` in every module, and in the manual and the examples of sidera. The engine gives neither name a meaning: a course is the file that is named, and its function `main`. `site.star` came from Ansible's `site.yml`, and says less.
-- All paths change in one release of the library, 0.6.0, whose notes list the old and the new ones. No file stays at an old path.
+- All paths change in one release of the library, 0.7.0, whose notes list the old and the new ones. No file stays at an old path.
 
 ## 3. etcd
 
@@ -66,7 +66,7 @@ The wiring uses Keycloak's administration API and compares before it changes, so
 
 ## 8. Order of work
 
-1. The moves and the names, with no change in what the modules do; etcd out of `patroni/`, with mutual TLS. Release 0.6.0.
+1. The moves and the names, with no change in what the modules do; etcd out of `patroni/`, with mutual TLS. Release 0.7.0.
 2. OpenBao on the BSDs (`sidera-bsd.md` §7), on the new layout.
 3. The clusters of OpenLDAP and of Keycloak, and the wiring. Release.
 4. `kafka` and `iam` on the BSDs that have the software.

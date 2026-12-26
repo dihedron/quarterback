@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.starlark.net/starlark"
+
 	"github.com/dihedron/sidera/internal/config"
 	"github.com/dihedron/sidera/internal/event"
 	"github.com/dihedron/sidera/internal/exitcode"
@@ -146,6 +148,23 @@ func (c *Simulate) Execute(args []string) error {
 	return c.Apply.Execute(args)
 }
 
+// opsOf resolves the operation namespaces of plugins that start after the
+// loader is made, as the loader checks their versions first.
+func opsOf(plugins **plugin.Set) lang.Ops {
+	return func(ns string) (starlark.StringDict, error) { return (*plugins).Ops(ns) }
+}
+
+// checkOf checks the versions that all the files load declare, before the
+// plugins get their settings and before any host is reached.
+func checkOf(l *lang.Loader, files ...string) func(lang.Versions) error {
+	return func(v lang.Versions) error { return l.CheckVersions(files, v) }
+}
+
+// Stderr is where the commands warn; tests replace it.
+var Stderr io.Writer = os.Stderr
+
+func warn(msg string) { _, _ = fmt.Fprintln(Stderr, "warning: "+msg) }
+
 // usage makes err an exit with status 3.
 func usage(err error) error { return exitcode.With(exitcode.Usage, err) }
 
@@ -205,6 +224,9 @@ func (c *Apply) Execute([]string) error {
 	}
 	if runErr != nil {
 		end["error"] = runErr.Error()
+		if in := (*lang.Incompatible)(nil); errors.As(runErr, &in) {
+			end["error_kind"] = lang.KindIncompatible
+		}
 	}
 	_ = bus.Emit("", event.RunEnd, end)
 	if err := bus.Close(); err != nil {
@@ -262,7 +284,22 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 		return exitcode.Usage, nil, err
 	}
 	defer hosts.Close()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, RunDir: filepath.Join(c.Dir, runID), RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: secrets.Settings})
+	git, err := c.git(ctx, root, cfg)
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	var plugins *plugin.Set
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: opsOf(&plugins), MaxSteps: c.MaxSteps, Git: git, Print: func(label, msg string) {
+		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
+	}})
+	if err != nil {
+		return exitcode.Usage, nil, err
+	}
+	defer func() { _ = l.Close() }()
+	plugins, err = plugin.Open(ctx, plugin.Options{
+		Root: root, RunDir: filepath.Join(c.Dir, runID), RunID: runID, Events: bus, Transport: hosts, Config: cfg, Secret: secrets.Settings,
+		Check: checkOf(l, file), Warn: func(msg string) { _ = bus.Emit("", event.Warn, map[string]any{"msg": msg}) },
+	})
 	if err != nil {
 		return exitcode.Usage, nil, err
 	}
@@ -289,17 +326,6 @@ func (c *Apply) run(bus *event.Bus, red *redact.Redactor, rec *logbook.Writer, c
 			runErr = errors.Join(runErr, err)
 		}
 	}()
-	git, err := c.git(ctx, root, cfg)
-	if err != nil {
-		return exitcode.Usage, nil, err
-	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git, Print: func(label, msg string) {
-		_ = bus.Emit("", event.Log, map[string]any{"level": "info", "msg": msg, "module": label})
-	}})
-	if err != nil {
-		return exitcode.Usage, nil, err
-	}
-	defer func() { _ = l.Close() }()
 	p, err := lang.Load(l, file, entry)
 	if err != nil {
 		return exitcode.Usage, nil, err
@@ -428,20 +454,21 @@ func (c *Preflight) Execute([]string) error {
 		return usage(err)
 	}
 	ctx := context.Background()
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true})
-	if err != nil {
-		return usage(err)
-	}
-	defer plugins.Close()
 	git, err := c.git(ctx, root, cfg)
 	if err != nil {
 		return usage(err)
 	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git})
+	var plugins *plugin.Set
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: opsOf(&plugins), MaxSteps: c.MaxSteps, Git: git})
 	if err != nil {
 		return usage(err)
 	}
 	defer func() { _ = l.Close() }()
+	plugins, err = plugin.Open(ctx, plugin.Options{Root: root, Manifests: true, Check: checkOf(l, file), Warn: warn})
+	if err != nil {
+		return usage(err)
+	}
+	defer plugins.Close()
 	p, err := lang.Lint(l, file, entry, plugins.Registry)
 	if err != nil {
 		return usage(err)
@@ -533,8 +560,18 @@ func (c *Test) Execute([]string) error {
 	if err != nil {
 		return usage(err)
 	}
+	git, err := c.git(ctx, root, cfg)
+	if err != nil {
+		return usage(err)
+	}
+	var plugins *plugin.Set
+	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: opsOf(&plugins), MaxSteps: c.MaxSteps, Git: git})
+	if err != nil {
+		return usage(err)
+	}
+	defer func() { _ = l.Close() }()
 	// std only is configured: local.read reads the project in a test
-	plugins, err := plugin.Open(ctx, plugin.Options{Root: root, Manifests: true, Configure: []string{std.Name}, Config: cfg})
+	plugins, err = plugin.Open(ctx, plugin.Options{Root: root, Manifests: true, Configure: []string{std.Name}, Config: cfg, Check: checkOf(l, files...), Warn: warn})
 	if err != nil {
 		return usage(err)
 	}
@@ -545,15 +582,6 @@ func (c *Test) Execute([]string) error {
 			return usage(err)
 		}
 	}
-	git, err := c.git(ctx, root, cfg)
-	if err != nil {
-		return usage(err)
-	}
-	l, err := lang.NewLoader(lang.LoaderOptions{Root: root, Ops: plugins.Ops, MaxSteps: c.MaxSteps, Git: git})
-	if err != nil {
-		return usage(err)
-	}
-	defer func() { _ = l.Close() }()
 	var b strings.Builder
 	n, failed := 0, 0
 	for _, file := range files {

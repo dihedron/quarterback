@@ -57,6 +57,7 @@ func (c checker) checkModule(rel string, src []byte) []error {
 			}
 		}
 	}
+	fs = append(fs, c.unused(f, rel, src)...)
 	fs = append(fs, patterns(f)...)
 	fs = append(fs, c.secrets(f)...)
 	a := &futures{tracked: map[*syntax.Ident]*future{}, outer: map[*syntax.Ident]*future{}}

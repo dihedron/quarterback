@@ -184,15 +184,9 @@ func (l *Loader) load(label string) (starlark.StringDict, error) {
 		if err != nil {
 			return nil, err
 		}
-		dir, ok := l.git[gl.Repo+"@"+gl.Ref]
-		if !ok {
-			if l.opts.Git == nil {
-				return nil, fmt.Errorf("load %q: Git modules are not available here", label)
-			}
-			if dir, err = l.opts.Git(gl.Repo, gl.Ref); err != nil {
-				return nil, fmt.Errorf("load %q: %w", label, err)
-			}
-			l.git[gl.Repo+"@"+gl.Ref] = dir
+		dir, err := l.gitDir(gl)
+		if err != nil {
+			return nil, fmt.Errorf("load %q: %w", label, err)
 		}
 		src, err := l.read(path.Join(dir, gl.Path))
 		if err != nil {
@@ -221,6 +215,23 @@ func (l *Loader) load(label string) (starlark.StringDict, error) {
 		return l.exec(label, rel, src)
 	}
 	return nil, fmt.Errorf("load %q: a module is //path from the project root, @std//path, @op//namespace or @git//host/repo:path@ref", label)
+}
+
+// gitDir is the project-relative directory of gl's repository at its ref.
+func (l *Loader) gitDir(gl GitLabel) (string, error) {
+	pair := gl.Repo + "@" + gl.Ref
+	if dir, ok := l.git[pair]; ok {
+		return dir, nil
+	}
+	if l.opts.Git == nil {
+		return "", errors.New("modules from Git are not available here")
+	}
+	dir, err := l.opts.Git(gl.Repo, gl.Ref)
+	if err != nil {
+		return "", err
+	}
+	l.git[pair] = dir
+	return dir, nil
 }
 
 func modulePath(label, prefix string) (string, error) {

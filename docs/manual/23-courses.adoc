@@ -11,6 +11,8 @@ A course declares what it takes in `PARAMS`, and reads the values in `ctx.params
 # site.star
 load("@op//pkg", "pkg")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     env = param.string(enum = ["staging", "prod"], default = "staging"),
     version = param.string(default = "1.26"),
@@ -30,7 +32,7 @@ def main(ctx):
 | Command | What it does
 
 | `sidera course preflight site.star`
-| Loads the course and its modules, and checks it without reaching a host: the operation names, the arguments whose values are written in the course, that every `spawn` is joined, and that the files named by `src` exist. Run it as you write.
+| Loads the course and its modules, and checks it without reaching a host: that the versions of all its parts fit together, the operation names, the arguments whose values are written in the course, that every `spawn` is joined, and that the files named by `src` exist. Run it as you write.
 
 | `sidera course simulate site.star`
 | Runs the course in check mode: each operation asks its host what it would change, and changes nothing. A value only a change would make, such as the address of a machine not made yet, is Unknown in a simulation.

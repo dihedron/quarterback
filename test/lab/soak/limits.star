@@ -4,6 +4,8 @@ that must run out of steps."""
 
 load("@op//cmd", "cmd")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(required = ["head", "tr"])
 
 def main(ctx):

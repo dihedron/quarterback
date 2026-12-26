@@ -122,6 +122,8 @@ Shared modules come from Git: `load("@git//github.com/org/repo:lib/web.star@v1.2
 
 A module declares, with `TOOLS = tools(required = [...], optional = [...], provides = provides(packages = [...], tools = [...]))`, what it runs on hosts beyond `sh`, its builtins and the required utilities of section 10, and the packages it installs; `course preflight` reads its scripts to check it, the run checks what is computed, and hosts are probed for `required` only (`sidera-module-tools.md`).
 
+A module declares the versions it works with, of sidera, of the plugins and of the repositories it loads, with `REQUIRES = requires(sidera = ..., plugins = {...}, modules = {...})`; a plugin declares its range of sidera in its manifest. The engine checks all of it before anything runs (`sidera-versions.md`).
+
 Operations are **not** predeclared globals: a module that installs packages must `load("@op//pkg", "pkg")`. Every module's dependencies are therefore visible in its first lines, and the loader can tell which plugins a program needs before running it. Module globals are frozen after the module executes, so a module cannot hold mutable shared state. Top-level `if` and `for` are allowed (a fleet can loop over a range of hosts); `while` is not, anywhere. Without a `sidera.lock`, the project root is the entry module’s directory, and nothing outside the root can be loaded, through symbolic links either.
 
 ### Entry point and parameters

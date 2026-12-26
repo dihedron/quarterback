@@ -20,6 +20,9 @@ func project(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, src := range files {
+		if name == "site.star" && !strings.Contains(src, "REQUIRES") {
+			src += "\nREQUIRES = requires(sidera = \">=0.1.0\")\n" // at the end: findings keep their lines
+		}
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatal(err)

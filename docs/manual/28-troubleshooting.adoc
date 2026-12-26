@@ -27,6 +27,9 @@ An operation that fails says why with an error kind, in the output, in its `op.e
 | `undeclared`
 | The module that makes the call runs a command, or installs a package, that its `TOOLS` do not declare, or runs code sidera cannot read (`eval`, `sh -c`, a command in a variable). The error names the module, the script and its line. Declare the tool (<<What a module needs: `TOOLS`>>), or write the command in the script.
 
+| `incompatible`
+| The versions of sidera, the plugins and the modules do not fit together, or one of them does not say what it works with. Nothing ran. The error lists each problem: upgrade the part it names, install another version of the plugin (`sidera plugin install`), or correct the `REQUIRES` of the course (<<Which versions a module works with: `REQUIRES`>>).
+
 | `permission`
 | The login user may not do what the operation asks. Add `_become = True`, or another user.
 
