@@ -87,10 +87,10 @@ The release archive is the same everywhere. What differs is the Java package (`o
 
 ### 3.6 Kafka
 
-A new module for three or five hosts, in KRaft mode (no ZooKeeper), each host both broker and controller, from Apache's release archive on Java 21.
+A new module for three or five hosts, in KRaft mode (no ZooKeeper), each host both broker and controller, from Apache's release archive on Java 21, or on Java 17 on Debian 12, which has no Java 21; Kafka supports both.
 
 - `cluster(hosts, settings(...))`, with the same shape as `openbao`: `ca`, `certs` and `keys` by host name.
-- TLS between members and for clients, with client certificates required (mutual TLS) and no plaintext listener. SASL is left for later.
+- TLS between members and for clients, with client certificates required (mutual TLS) and no plaintext listener. SASL and ACLs are left for later: whoever holds a certificate of the CA has every right, so Kafka gets a CA of its own.
 - The caller gives the version and the archive's SHA-256, as for Keycloak: Apache publishes SHA-512 only, which `file.download` does not check.
 - The cluster ID is a setting, so that every member formats its storage with the same one. Storage is formatted once and never again.
 - `topic(h, name, partitions, replication)` creates a topic once. `ready(hosts)` succeeds when all the controllers are in the quorum and no partition is under-replicated.
@@ -102,13 +102,13 @@ Debian and RHEL-like hosts, mixed or not. Alpine is refused, before any change, 
 | Family | Repository | Packages | Binaries | Data |
 |---|---|---|---|---|
 | `debian` | PGDG apt | `postgresql-17`, `patroni`, `python3-psycopg2` | `/usr/lib/postgresql/17/bin` | `/var/lib/postgresql/17` |
-| `redhat` | PGDG yum, and EPEL if a dependency needs it (`epel = True`) | `postgresql17-server`, `patroni`, `python3-psycopg2` | `/usr/pgsql-17/bin` | `/var/lib/pgsql/17` |
+| `redhat` | PGDG yum; nothing needs EPEL | `postgresql17-server`, `postgresql17-contrib`, `patroni`, `patroni-etcd` | `/usr/pgsql-17/bin` | `/var/lib/pgsql/17` |
 
 - **Sorting.** Replicas copy the primary's files byte for byte, indexes included. The order of text comes from each host's C library, and it differs between versions of glibc. With a locale such as `en_US.UTF-8`, a replica on another distribution would therefore search its indexes in the wrong order: wrong answers and broken unique constraints, with no error. The module makes the cluster with an order that no C library decides: PostgreSQL's builtin provider with `C.UTF-8` from version 17, and the locale `C` before. This is so on every cluster, mixed or not. A column that needs the order of a language can use an ICU collation only where every member has the same version of ICU; the manual says so.
 - **Existing clusters.** `initdb` runs once, so a cluster made earlier keeps its locale. The module refuses to add a host to a cluster whose databases use a `libc` order other than `C` when its hosts are not all of the same system and version.
-- **If mixing proves unsafe.** The lab decides (section 5, item 4). If a mixed cluster cannot be made safe, the module refuses hosts that are not all of the same system and version, and supports clusters of one system, on every supported system but Alpine. The manual and the README then say so.
+- **If mixing proves unsafe.** The lab decided on 2026-12-26 that it is safe (section 5, item 4), so this was not needed: a mixed cluster sorted alike on every member and `amcheck` found no fault, while PostgreSQL itself reported the collations of glibc and ICU as different there. If a mixed cluster cannot be made safe, the module refuses hosts that are not all of the same system and version, and supports clusters of one system, on every supported system but Alpine. The manual and the README then say so.
 - **Versions.** All members run the same major version of PostgreSQL. Minor versions may differ for a while, as during an update.
-- **The signing key** of the yum repository is another one than apt's. Its fingerprint is pinned in the module too.
+- **The signing key** of the yum repository is another one than apt's. Its fingerprint is pinned in the module too, one for each processor. The packages are checked against it, and the metadata is not: dnf would ask to import the key for it again whenever its cache is empty.
 - **BSD.** FreeBSD has ports of PostgreSQL 17 and etcd, but no port of Patroni was found on 2026-12-26, and etcd publishes no BSD binaries. It is possible, and is decided after `openbao` runs there.
 
 ## 4. Threat model
@@ -120,7 +120,7 @@ Debian and RHEL-like hosts, mixed or not. Alpine is refused, before any change, 
 | **T-PLAT-03** | A service definition written by the module is weaker than the package's | The units keep the package's hardening (`NoNewPrivileges`, `ProtectSystem`, no core dumps), but for a program that SELinux or AppArmor confines (3.4). OpenRC has fewer means: a user of its own and file modes; the manual says so. |
 | **T-PLAT-04** | SELinux is switched off to make a module work | The modules never change SELinux's mode. The lab runs Rocky and Alma in enforcing mode, and fails on a denial for these services in the audit log. |
 | **T-PLAT-05** | Secrets show in service files or process lists | They stay in files readable by the service's user or by root only, or go through `secret_env`, as today. |
-| **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4, 3.7). |
+| **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4). |
 | **T-PLAT-07** | Indexes that are silently wrong on a replica with another C library | The order of text is PostgreSQL's own, or `C` (3.7); the lab checks it on a mixed cluster. |
 
 ## 5. Tests and acceptance
@@ -151,9 +151,9 @@ FreeBSD comes first, with the engine's work specified on its own. Then `lib/plat
 1. `lib/platform.star`, its tests, and the lab with several systems. Done on 2026-12-26.
 2. `openbao`. Done on 2026-12-26.
 3. `iam`: Keycloak and OpenLDAP. Done on 2026-12-26.
-4. `patroni`.
-5. `kafka`.
-6. A release of the library, with the manuals updated.
+4. `patroni`. Done on 2026-12-26.
+5. `kafka`. Done on 2026-12-26.
+6. A release of the library, with the manuals updated: 0.3.0 on 2026-12-26 with steps 1 to 3, and 0.4.0 with the rest.
 7. FreeBSD: the engine, the lab, then `openbao`.
 
 Each step is a pull request of its own.
