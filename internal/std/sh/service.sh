@@ -60,13 +60,23 @@ disable() {
 	runit) rm -f "/etc/service/$name" "/var/service/$name" ;;
 	esac
 }
+# hidden: a unit file in /etc that systemd does not run, because it had loaded
+# one of a package when the file was written: it does not ask for a reload then.
+hidden() {
+	unit=$name
+	case $unit in *.*) ;; *) unit=$unit.service ;; esac
+	[ -f "/etc/systemd/system/$unit" ] && [ ! -L "/etc/systemd/system/$unit" ] || return 1
+	case $(systemctl show -p FragmentPath -- "$name" 2>/dev/null) in
+	"FragmentPath=/etc/systemd/system/$unit") return 1 ;;
+	esac
+}
 
 plan() {
 	if [ "$reload" = 1 ]; then
 		if [ "$backend" != systemd ]; then
 			sr_fail "daemon_reload is for systemd, and this host runs $backend" precondition
 		fi
-		if systemctl show -p NeedDaemonReload -- "$name" 2>/dev/null | grep -q yes; then
+		if systemctl show -p NeedDaemonReload -- "$name" 2>/dev/null | grep -q yes || hidden; then
 			change "reload the units" systemctl daemon-reload
 		fi
 	fi
