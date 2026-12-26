@@ -218,8 +218,8 @@ The `.deb` and `.rpm` packages are also signed themselves, with the same key; `r
 Plugins are released on their own, signed in the same way with keys of their own. The first is [sidera-lxd-plugin](https://github.com/dihedron/sidera-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
 
 ```bash
-tar xzf sidera-lxd-plugin_0.3.0_Linux_x86_64.tar.gz sidera-lxd
-sidera plugin install lxd@0.3.0 ./sidera-lxd   # copies the binary and pins it in sidera.lock
+tar xzf sidera-lxd-plugin_0.5.0_Linux_x86_64.tar.gz sidera-lxd
+sidera plugin install lxd@0.5.0 ./sidera-lxd   # copies the binary and pins it in sidera.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.
