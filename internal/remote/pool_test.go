@@ -294,11 +294,7 @@ func TestLeaseMovedAway(t *testing.T) {
 	shells(t)
 	dir := filepath.Join(t.TempDir(), "lease")
 	// the last thing it looks at is the owner
-	late := `sr_stat() {
-	mv "$dir" "$dir.gone" && mkdir "$dir" && : >"$dir/next.0.none"
-	echo "755 $(id -u) 0 0"
-}
-`
+	late := testFile("lease-late.sh")
 	r, err := (&Target{Run: local()}).do(context.Background(), "", request{
 		text: late + script("lease_take"), args: []string{"late", "c", "600", dir},
 	}, nil, io.Discard)

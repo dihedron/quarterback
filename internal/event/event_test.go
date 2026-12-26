@@ -50,7 +50,7 @@ func clock() func() time.Time {
 func TestEmit(t *testing.T) {
 	m := &memory{}
 	b := NewBus("20261219T080000Z-abcdef", redact.New(), clock(), m)
-	if err := b.Emit("main", RunStart, map[string]any{"course": "site.star", "mode": "apply"}); err != nil {
+	if err := b.Emit("main", RunStart, map[string]any{"course": "main.star", "mode": "apply"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Close(); err != nil {
@@ -261,7 +261,7 @@ func TestSchema(t *testing.T) {
 func TestJSONRoundTrip(t *testing.T) {
 	m := &memory{}
 	b := NewBus("r", redact.New(), clock(), m)
-	_ = b.Emit("main/parallel@site.star:3/web-01", OpEnd, map[string]any{"host": "web-01", "changed": true, "duration_ms": int64(12)})
+	_ = b.Emit("main/parallel@main.star:3/web-01", OpEnd, map[string]any{"host": "web-01", "changed": true, "duration_ms": int64(12)})
 	_ = b.Close()
 	raw, err := json.Marshal(m.events[0])
 	if err != nil {

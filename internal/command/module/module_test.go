@@ -48,7 +48,7 @@ func TestModules(t *testing.T) {
 	lib := t.TempDir()
 	git(t, lib, "init", "-q", "-b", "main")
 	write(t, lib, map[string]string{
-		"greet/greet.star":      "REQUIRES = requires(sidera = \"[0.1.0,)\")\n\nload(\"@op//local\", \"local\")\nload(\"//greet/words.star\", \"word\")\n\nTOOLS = tools(required = [\"curl\"], provides = provides(packages = [\"p*\"]))\n\ndef greet(who):\n    return word + \" \" + who + \", \" + local.read(src = \"greet/files/tail.txt\").out.content\n",
+		"greet/greet.star":      testFile("greet.star"),
 		"greet/words.star":      "word = \"hello\"\n",
 		"greet/files/tail.txt":  "from the module",
 		"greet/greet_test.star": "def test_not_in_the_project(ctx):\n    assert.eq(1, 2)\n",
@@ -62,8 +62,8 @@ func TestModules(t *testing.T) {
 		"sidera.lock":          `{"version":1,"plugins":[]}`,
 		"greet/files/tail.txt": "from the project",
 		"greet/words.star":     "word = \"bye\"\n",
-		"site.star":            "load(\"@git//" + repo + ":greet/greet.star@v1\", \"greet\")\n\nREQUIRES = requires(sidera = \"[0.1.0,)\")\n\ndef main(ctx):\n    return greet(\"web1\")\n",
-		"site_test.star":       "load(\"@git//" + repo + ":greet/greet.star@v1\", \"greet\")\n\ndef test_greet(ctx):\n    assert.eq(greet(\"web1\"), \"hello web1, from the module\")\n",
+		"main.star":            "load(\"@git//" + repo + ":greet/greet.star@v1\", \"greet\")\n\nREQUIRES = requires(sidera = \"[0.1.0,)\")\n\ndef main(ctx):\n    return greet(\"web1\")\n",
+		"main_test.star":       "load(\"@git//" + repo + ":greet/greet.star@v1\", \"greet\")\n\ndef test_greet(ctx):\n    assert.eq(greet(\"web1\"), \"hello web1, from the module\")\n",
 	})
 	t.Chdir(root)
 	hook = func(s *module.Store) {
@@ -81,7 +81,7 @@ func TestModules(t *testing.T) {
 	}
 
 	pre := &course.Preflight{Modules: course.Modules{Offline: true}}
-	pre.Args.Course = "site.star"
+	pre.Args.Course = "main.star"
 	if _, err := run(pre); err == nil || !strings.Contains(err.Error(), "not in sidera.lock: run sidera module lock") {
 		t.Fatalf("preflight before the lock: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestModules(t *testing.T) {
 	if s, err := run(show); err != nil || !strings.Contains(s, `"sidera": "[0.1.0,)"`) || !strings.Contains(s, `"required": [`) || !strings.Contains(s, `"optional": []`) {
 		t.Fatalf("show json: %q %v", s, err)
 	}
-	show.Output, show.Args.Module = "plain", "site.star"
+	show.Output, show.Args.Module = "plain", "main.star"
 	if s, err := run(show); err != nil || !strings.Contains(s, "required  -\n") {
 		t.Fatalf("show of a module without TOOLS: %q %v", s, err)
 	}

@@ -66,19 +66,10 @@ func checkRegistry(t *testing.T) *Registry {
 	return reg
 }
 
-const checkSrc = `load("@op//t", "t")
-def main(ctx):
-    m = t.make(name = "vm1")
-    s = t.same(name = "vm2")
-    r = t.run(name = "x")
-    d = t.make(name = m.out.addr)
-    n = t.need(name = "y")
-    return [m.changed, is_known(m.out.name), is_known(m.out.addr), s.changed, s.out.addr,
-            r.skipped, r.changed, is_known(r.out.name), d.skipped, n.skipped, n.ok, ctx.mode]
-`
+var checkSrc = testFile("check.star")
 
 func TestCheckNeverApplies(t *testing.T) {
-	v, ev := mustRun(t, runCase{files: siteFiles(checkSrc), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
+	v, ev := mustRun(t, runCase{files: courseFiles(checkSrc), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
 	if want := `[True, True, False, False, "10.0.0.2", True, True, False, True, True, True, "check"]`; v.String() != want {
 		t.Fatalf("got %s, want %s", v, want)
 	}
@@ -108,25 +99,19 @@ func TestCheckNeverApplies(t *testing.T) {
 }
 
 func TestCheckTrapStopsTheRun(t *testing.T) {
-	src := `load("@op//t", "t")
-def main(ctx):
-    m = t.make(name = "vm1")
-    if m.out.addr:
-        pass
-    t.same(name = "vm2")
-`
-	_, _, err := course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
+	src := testFile("check-trap.star")
+	_, _, err := course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
 	if err == nil || !strings.Contains(err.Error(), "cannot predict past") || !strings.Contains(err.Error(), "t.make().out.addr") {
 		t.Fatalf("got %v", err)
 	}
 	// the trap at the end, with no operation after it
 	src = "load(\"@op//t\", \"t\")\ndef main(ctx):\n    return len(t.make(name = \"a\").out.addr)\n"
-	if _, _, err = course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "the course's end") {
+	if _, _, err = course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "the course's end") {
 		t.Fatalf("got %v", err)
 	}
 	// a returned Unknown leaves as its origin, not its marker
 	src = "load(\"@op//t\", \"t\")\ndef main(ctx):\n    return t.make(name = \"a\").out.addr\n"
-	v, _, err := course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
+	v, _, err := course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}})
 	if err != nil || strings.Contains(v.String(), markerOpen) || !strings.Contains(v.String(), "t.make().out.addr") {
 		t.Fatalf("got %v, %v", v, err)
 	}
@@ -138,17 +123,8 @@ func stringOf(v any) string {
 }
 
 func TestCheckUnknownHost(t *testing.T) {
-	src := `load("@op//t", "t")
-def main(ctx):
-    m = t.make(name = "vm1")
-    h = host(name = m.out.addr, address = m.out.addr)
-    g = host("vm9", m.out.addr)
-    wait_for(h)
-    a = t.on(h, name = "x")
-    b = t.on(ctx.fleet.host("web-00"), name = "x")
-    return [h.name, g.address == "", is_known(h), a.skipped, b.changed, is_known(b.out.addr)]
-`
-	v, ev, err := course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check", Fleet: testInv(t)}})
+	src := testFile("check-unknown-host.star")
+	v, ev, err := course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check", Fleet: testInv(t)}})
 	if err != nil || v.String() != `["unknown-1", False, False, True, True, False]` {
 		t.Fatalf("got %v, %v", v, err)
 	}
@@ -156,14 +132,14 @@ def main(ctx):
 		t.Errorf("op.end %v", ends[1].Attrs)
 	}
 	src = "load(\"@op//t\", \"t\")\ndef main(ctx):\n    return parallel(t.make(name = \"a\").out.addr, lambda h: None)\n"
-	if _, _, err = course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "a fan-out cannot be predicted") {
+	if _, _, err = course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "a fan-out cannot be predicted") {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestCheckRefusesForcedApply(t *testing.T) {
 	src := "load(\"@op//t\", \"t\")\ndef main(ctx):\n    t.make(name = \"a\", _check = False)\n"
-	if _, _, err := course(t, runCase{files: siteFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "never runs") {
+	if _, _, err := course(t, runCase{files: courseFiles(src), loader: LoaderOptions{Ops: checkRegistry(t).Ops}, opts: RunOptions{Mode: "check"}}); err == nil || !strings.Contains(err.Error(), "never runs") {
 		t.Fatalf("got %v", err)
 	}
 }

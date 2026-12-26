@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,25 +49,7 @@ func newBench(t *testing.T) *bench {
 }
 
 // prelude is ahead of every body: h is the host and W the work directory.
-const prelude = `
-load("@op//cmd", "cmd")
-load("@op//conn", "conn")
-load("@op//facts", "facts")
-load("@op//file", "file")
-load("@op//http", "http")
-load("@op//local", "local")
-load("@op//pkg", "pkg")
-load("@op//service", "service")
-load("@op//system", "system")
-load("@op//user", "user")
-TOOLS = tools(optional = ["touch", "no-such-tool"], provides = provides(packages = ["*"]))
-W = %q
-def kind(f, *args, **kw):
-    return attempt(f, *args, **kw).error.kind
-def main(ctx):
-    h = host("a")
-    return [%s]
-`
+var prelude = testFile("prelude.star")
 
 // eval gives the values of the expressions, as Starlark prints them.
 func (b *bench) eval(exprs ...string) string {
@@ -85,8 +68,8 @@ func (b *bench) course(target sdktest.Target, exprs ...string) (string, error) {
 		return "", err
 	}
 	defer set.Close()
-	file := filepath.Join(b.env.Root, "site.star")
-	if err := os.WriteFile(file, fmt.Appendf(nil, prelude, b.work, strings.Join(exprs, ",\n        ")), 0o600); err != nil {
+	file := filepath.Join(b.env.Root, "main.star")
+	if err := os.WriteFile(file, []byte(strings.NewReplacer(`"WORK"`, strconv.Quote(b.work), "EXPRS", strings.Join(exprs, ",\n        ")).Replace(prelude)), 0o600); err != nil {
 		return "", err
 	}
 	l, err := lang.NewLoader(lang.LoaderOptions{Root: b.env.Root, Ops: set.Ops})
@@ -698,7 +681,7 @@ func TestPreflight(t *testing.T) {
 		`user.user, h, name = "sr-nobody"`, `user.group, h, name = "sr-nobody"`, `user.user, h, name = "root", shell = "/bin/none"`,
 		`system.hostname, h, name = "sr-nobody"`, `file.content, h, path = "/etc/sr-nobody", data = "x"`,
 		`file.directory, h, path = "/etc/sr-nobody"`, `file.link, h, path = "/etc/sr-nobody", target = "x"`,
-		`file.absent, h, path = "/etc/passwd"`, `file.copy, h, src = "site.star", dest = "/etc/sr-nobody"`,
+		`file.absent, h, path = "/etc/passwd"`, `file.copy, h, src = "main.star", dest = "/etc/sr-nobody"`,
 		`file.download, h, url = "http://127.0.0.1:1/", insecure = True, dest = "/etc/sr-nobody"`, `file.read, h, path = "/etc/shadow"`,
 	} {
 		want := `[("permission", True)]`

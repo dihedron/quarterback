@@ -27,21 +27,11 @@ func gitProject(t *testing.T, test string) (*Loader, *Registry, string) {
 		t.Fatal(err)
 	}
 	dir := project(t, map[string]string{
-		gitDir + "/app/site.star": `load("@op//t", "t")
-load("//lib/b.star", _who = "who")
-
-who = _who
-
-def deploy(h, src):
-    t.cp(h, src = src, dest = "/etc/x")
-
-def escape(h):
-    t.cp(h, src = "../../x", dest = "/etc/x")
-`,
-		gitDir + "/lib/b.star":  "who = \"module\"\n",
-		gitDir + "/app/files/a": "a\n",
-		"lib/b.star":            "who = \"project\"\n",
-		"site_test.star":        test,
+		gitDir + "/app/main.star": testFile("gitmodule/app.star"),
+		gitDir + "/lib/b.star":    "who = \"module\"\n",
+		gitDir + "/app/files/a":   "a\n",
+		"lib/b.star":              "who = \"project\"\n",
+		"main_test.star":          test,
 	})
 	l, err := NewLoader(LoaderOptions{Root: dir, Ops: reg.Ops, Git: func(repo, ref string) (string, error) {
 		if repo != "github.com/o/lib" || ref != "v1" {
@@ -57,55 +47,39 @@ def escape(h):
 }
 
 func TestGitModules(t *testing.T) {
-	const head = "load(\"@git//github.com/o/lib:app/site.star@v1\", \"deploy\", \"escape\", \"who\")\n\n"
-	for body, want := range map[string]string{
-		// // inside the module is the module's tree; src is rewritten to it.
-		`def test_x(ctx):
-    assert.eq(who, "module")
-    mock.op("t.cp")
-    deploy(host("w1"), "app/files/a")
-    assert.eq(mock.calls("t.cp")[0].args["src"], "` + gitDir + `/app/files/a")
-`: "",
-		`def test_x(ctx):
-    mock.op("t.cp")
-    escape(host("w1"))
-`: "a module's files are paths in its own tree",
+	for entry, want := range map[string]string{
+		"test_files":  "",
+		"test_escape": "a module's files are paths in its own tree",
 	} {
-		l, reg, dir := gitProject(t, head+body)
-		p, err := Load(l, filepath.Join(dir, "site_test.star"), "test_x")
+		l, reg, dir := gitProject(t, strings.Replace(testFile("gitmodule/module_test.star"), "GITDIR", gitDir, 1))
+		p, err := Load(l, filepath.Join(dir, "main_test.star"), entry)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = p.Run(context.Background(), RunOptions{RunID: "test", Mode: TestMode, Now: TestNow, Registry: reg})
 		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v, want %q", body, err, want)
+			t.Errorf("%s: %v, want %q", entry, err, want)
 		}
 	}
 	// The project's own calls are not rewritten.
-	l, reg, dir := gitProject(t, `load("@op//t", "t")
-
-def test_x(ctx):
-    mock.op("t.cp")
-    t.cp(host("w1"), src = "lib/b.star")
-    assert.eq(mock.calls("t.cp")[0].args["src"], "lib/b.star")
-`)
-	p, err := Load(l, filepath.Join(dir, "site_test.star"), "test_x")
+	l, reg, dir := gitProject(t, testFile("gitmodule/project_test.star"))
+	p, err := Load(l, filepath.Join(dir, "main_test.star"), "test_x")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Run(context.Background(), RunOptions{RunID: "test", Mode: TestMode, Now: TestNow, Registry: reg}); err != nil {
 		t.Error(err)
 	}
-	if _, ok := l.FileDir("@git//github.com/o/lib:app/site.star@v1"); ok {
+	if _, ok := l.FileDir("@git//github.com/o/lib:app/main.star@v1"); ok {
 		t.Error("FileDir of a module not loaded")
 	}
-	if _, err := l.Load("@git//github.com/o/lib:app/site.star@v1"); err != nil {
+	if _, err := l.Load("@git//github.com/o/lib:app/main.star@v1"); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := l.FileDir("@git//github.com/o/lib:app/site.star@v1"); !ok || d != gitDir {
+	if d, ok := l.FileDir("@git//github.com/o/lib:app/main.star@v1"); !ok || d != gitDir {
 		t.Errorf("FileDir = %s, %v", d, ok)
 	}
-	for _, f := range []string{"site_test.star", "@git//github.com/o/other:a.star@v1", "@git//bad"} {
+	for _, f := range []string{"main_test.star", "@git//github.com/o/other:a.star@v1", "@git//bad"} {
 		if _, ok := l.FileDir(f); ok {
 			t.Errorf("FileDir(%s) ok", f)
 		}
@@ -119,35 +93,24 @@ def test_x(ctx):
 }
 
 func TestLintGitModules(t *testing.T) {
-	l, reg, dir := gitProject(t, `load("@git//github.com/o/lib:app/site.star@v1", "deploy")
-load("@git//github.com/o/lib:app/more.star@v1", "x")
-
-def main(ctx):
-    deploy(host("w1"), "app/files/a")
-`)
-	if err := writeFile(filepath.Join(dir, gitDir, "app/more.star"), `load("@op//t", "t")
-
-def x(h):
-    t.cp(h, src = "app/files/a")
-    t.cp(h, src = "app/files/missing")
-    t.cp(h, src = "../site_test.star")
-`); err != nil {
+	l, reg, dir := gitProject(t, testFile("gitmodule/lint_test.star"))
+	if err := writeFile(filepath.Join(dir, gitDir, "app/more.star"), testFile("gitmodule/more.star")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Lint(l, filepath.Join(dir, "site_test.star"), "main", reg)
+	_, err := Lint(l, filepath.Join(dir, "main_test.star"), "main", reg)
 	if err == nil {
 		t.Fatal("no findings")
 	}
 	msg := err.Error()
 	for _, want := range []string{
 		`@git//github.com/o/lib:app/more.star@v1:5:19: src "app/files/missing": no such file in the module`,
-		`@git//github.com/o/lib:app/more.star@v1:6:19: src "../site_test.star": a module's files are paths in its own tree`,
+		`@git//github.com/o/lib:app/more.star@v1:6:19: src "../main_test.star": a module's files are paths in its own tree`,
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("findings %s\nmiss %s", msg, want)
 		}
 	}
-	if strings.Count(msg, "\n")+1 != 3 || !strings.Contains(msg, `site.star@v1:10:19: src "../../x"`) {
+	if strings.Count(msg, "\n")+1 != 3 || !strings.Contains(msg, `main.star@v1:10:19: src "../../x"`) {
 		t.Errorf("findings %s", msg)
 	}
 }

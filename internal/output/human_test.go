@@ -24,7 +24,7 @@ func story() []event.Event {
 		return m
 	}
 	return []event.Event{
-		at(0, "", event.RunStart, map[string]any{"course": "site.star:main", "mode": "apply"}),
+		at(0, "", event.RunStart, map[string]any{"course": "main.star:main", "mode": "apply"}),
 		at(0, "main", event.TaskStart, map[string]any{"parent": ""}),
 		at(0, "main/p[a]", event.TaskStart, map[string]any{"parent": "main"}),
 		at(1, "main/p[a]", event.OpStart, op("a", "file.stat", nil)),
@@ -59,7 +59,7 @@ func TestHuman(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := `site.star:main  20260701T100000Z-abcdef
+	want := `main.star:main  20260701T100000Z-abcdef
 ~ a  file.content  motd  1.2s
     @@ -1 +1 @@
     -old
@@ -188,7 +188,7 @@ func TestHumanCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range []event.Event{
-		at(event.RunStart, map[string]any{"course": "site.star:main", "mode": "check"}),
+		at(event.RunStart, map[string]any{"course": "main.star:main", "mode": "check"}),
 		end("os.server", map[string]any{"changed": true, "diff": "+server\n"}),
 		end("cmd.run", map[string]any{"changed": true, "reason": "would_run"}),
 		end("dns.record", map[string]any{"skipped": true, "reason": "inputs_unknown", "unknown": []any{"ip"}, "origins": []any{"os.server().out.ipv4"}}),
@@ -202,7 +202,7 @@ func TestHumanCheck(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := `site.star:main  check  20260701T100000Z-abcdef
+	want := `main.star:main  check  20260701T100000Z-abcdef
 ~ controller  os.server  would change
     +server
 ~ controller  cmd.run  would run

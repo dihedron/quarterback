@@ -19,7 +19,7 @@ import (
 // evalIn evaluates expr in a course's main and returns what it gives.
 func evalIn(t *testing.T, expr string, opts RunOptions) (starlark.Value, *recEvents, error) {
 	t.Helper()
-	return course(t, runCase{files: siteFiles("def main(ctx):\n    return " + expr + "\n"), opts: opts})
+	return course(t, runCase{files: courseFiles("def main(ctx):\n    return " + expr + "\n"), opts: opts})
 }
 
 func TestRe(t *testing.T) {
@@ -259,13 +259,8 @@ func TestFormatTable(t *testing.T) {
 }
 
 func TestLogStyle(t *testing.T) {
-	src := `
-def main(ctx):
-    log.info("all good", style = "ok")
-    log.warn("look", style = "em")
-    log.info("plain")
-`
-	_, ev := mustRun(t, runCase{files: siteFiles(src)})
+	src := testFile("log-style.star")
+	_, ev := mustRun(t, runCase{files: courseFiles(src)})
 	logs := ev.of(event.Log)
 	if len(logs) != 2 || logs[0].Attrs["style"] != "ok" || logs[1].Attrs["style"] != nil {
 		t.Fatalf("logs %+v", logs)
@@ -273,9 +268,9 @@ def main(ctx):
 	if w := ev.of(event.Warn); len(w) != 1 || w[0].Attrs["style"] != "em" {
 		t.Fatalf("warn %+v", w)
 	}
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    log.info(\"x\", style = \"red\")\n")})
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    log.info(\"x\", style = \"red\")\n")})
 	wantErr(t, err, `log.info: style "red" is not one of ok, warn, error, em`)
-	_, _, err = course(t, runCase{files: siteFiles("def main(ctx):\n    log.info(\"x\", style = 1)\n")})
+	_, _, err = course(t, runCase{files: courseFiles("def main(ctx):\n    log.info(\"x\", style = 1)\n")})
 	wantErr(t, err, "log.info: style: got int, want string")
 }
 

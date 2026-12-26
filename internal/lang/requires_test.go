@@ -92,34 +92,34 @@ func TestCheckVersions(t *testing.T) {
 		want  []string // every problem; none: it fits
 	}{
 		"fits": {files: map[string]string{
-			"site.star": "load(\"@op//vm\", \"vm\")\nload(\"@op//cmd\", \"cmd\")\nload(\"//own.star\", \"x\")\nload(\"@git//" + lib + ":a.star@v1.2.0\", \"a\")\nREQUIRES = requires(sidera = \"[0.12.0,0.13.0)\", plugins = {\"lxd\": \"[0.4.0,)\"}, modules = {\"" + lib + "\": \"[1.2.0,)\"})\n",
+			"main.star": "load(\"@op//vm\", \"vm\")\nload(\"@op//cmd\", \"cmd\")\nload(\"//own.star\", \"x\")\nload(\"@git//" + lib + ":a.star@v1.2.0\", \"a\")\nREQUIRES = requires(sidera = \"[0.12.0,0.13.0)\", plugins = {\"lxd\": \"[0.4.0,)\"}, modules = {\"" + lib + "\": \"[1.2.0,)\"})\n",
 			"own.star":  "x = 1\n",
 		}},
-		"says nothing": {files: map[string]string{"site.star": "x = 1\n"}, want: []string{"site.star does not say which versions of sidera it works with"}},
-		"a test file":  {files: map[string]string{"site.star": "", "site_test.star": "load(\"@op//lxd\", \"lxd\")\nload(\"@git//" + lib + ":a.star@v1.2.0\", \"a\")\n"}},
-		"old sidera":   {files: map[string]string{"site.star": "REQUIRES = requires(sidera = \"[0.12.1,)\")\n"}, want: []string{"site.star needs sidera [0.12.1,): this is 0.12.0"}},
+		"says nothing": {files: map[string]string{"main.star": "x = 1\n"}, want: []string{"main.star does not say which versions of sidera it works with"}},
+		"a test file":  {files: map[string]string{"main.star": "", "main_test.star": "load(\"@op//lxd\", \"lxd\")\nload(\"@git//" + lib + ":a.star@v1.2.0\", \"a\")\n"}},
+		"old sidera":   {files: map[string]string{"main.star": "REQUIRES = requires(sidera = \"[0.12.1,)\")\n"}, want: []string{"main.star needs sidera [0.12.1,): this is 0.12.0"}},
 		"undeclared": {files: map[string]string{
-			"site.star": "load(\"//own.star\", \"x\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
+			"main.star": "load(\"//own.star\", \"x\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
 			"own.star":  "load(\"@op//vm\", \"vm\")\nload(\"@git//" + lib + ":a.star@v1.2.0\", \"a\")\n",
 		}, want: []string{"own.star loads @op//vm and does not say which versions of plugin lxd it works with", "own.star loads " + lib + " at v1.2.0 and does not say which versions of it it works with"}},
 		"no version to compare": {files: map[string]string{
-			"site.star": "load(\"@git//" + lib + ":a.star@main\", \"a\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
+			"main.star": "load(\"@git//" + lib + ":a.star@main\", \"a\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
 		}},
 		"everything at once": {files: map[string]string{
-			"site.star": "load(\"@git//" + lib + ":old.star@v1.2.0\", \"a\")\nREQUIRES = requires(sidera = \"[1.0.0,)\", plugins = {\"lxd\": \"(,0.4.0)\", \"sops\": \"[0.1.0,)\", \"vault\": \"[0.1.0,)\"}, modules = {\"" + lib + "\": \"[2.0.0,)\"})\n",
+			"main.star": "load(\"@git//" + lib + ":old.star@v1.2.0\", \"a\")\nREQUIRES = requires(sidera = \"[1.0.0,)\", plugins = {\"lxd\": \"(,0.4.0)\", \"sops\": \"[0.1.0,)\", \"vault\": \"[0.1.0,)\"}, modules = {\"" + lib + "\": \"[2.0.0,)\"})\n",
 		}, want: []string{
-			"site.star needs sidera [1.0.0,): this is 0.12.0",
-			"site.star needs plugin lxd (,0.4.0): sidera.lock has 0.4.2",
-			"site.star needs plugin sops [0.1.0,): sidera.lock has none",
-			"site.star needs " + lib + " [2.0.0,): it loads v1.2.0",
+			"main.star needs sidera [1.0.0,): this is 0.12.0",
+			"main.star needs plugin lxd (,0.4.0): sidera.lock has 0.4.2",
+			"main.star needs plugin sops [0.1.0,): sidera.lock has none",
+			"main.star needs " + lib + " [2.0.0,): it loads v1.2.0",
 			lib + ":old.star@v1.2.0 needs sidera (,0.11.0): this is 0.12.0",
 			lib + ":bare.star@v1.2.0 loads @op//lxd and does not say",
 		}},
 		"loaded from outside": {files: map[string]string{
-			"site.star": "load(\"@git//" + lib + ":old.star@main\", \"a\")\nload(\"@git//" + lib + ":in/own.star@main\", \"x\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
+			"main.star": "load(\"@git//" + lib + ":old.star@main\", \"a\")\nload(\"@git//" + lib + ":in/own.star@main\", \"x\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n",
 		}, want: []string{lib + ":old.star@main needs sidera", lib + ":in/own.star@main does not say which versions of sidera", lib + ":bare.star@main loads"}},
-		"a bad declaration": {files: map[string]string{"site.star": "REQUIRES = requires(sidera = \"12\")\n"}, want: []string{"site.star:1:1: requires: sidera: invalid range"}},
-		"left to Load":      {files: map[string]string{"site.star": "load(\"//gone.star\", \"x\")\nload(\"//bad.star\", \"y\")\nload(\"@git//x\", \"z\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n", "bad.star": "def (\n"}},
+		"a bad declaration": {files: map[string]string{"main.star": "REQUIRES = requires(sidera = \"12\")\n"}, want: []string{"main.star:1:1: requires: sidera: invalid range"}},
+		"left to Load":      {files: map[string]string{"main.star": "load(\"//gone.star\", \"x\")\nload(\"//bad.star\", \"y\")\nload(\"@git//x\", \"z\")\nREQUIRES = requires(sidera = \"[0.12.0,)\")\n", "bad.star": "def (\n"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			version(t, "0.12.0")
@@ -132,9 +132,9 @@ func TestCheckVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = l.Close() }()
-			entry := []string{filepath.Join(dir, "site.star")}
-			if _, ok := c.files["site_test.star"]; ok {
-				entry[0] = filepath.Join(dir, "site_test.star")
+			entry := []string{filepath.Join(dir, "main.star")}
+			if _, ok := c.files["main_test.star"]; ok {
+				entry[0] = filepath.Join(dir, "main_test.star")
 			}
 			err = l.CheckVersions(entry, v)
 			if len(c.want) == 0 {
@@ -163,13 +163,13 @@ func TestCheckVersions(t *testing.T) {
 }
 
 func TestCheckVersionsErrors(t *testing.T) {
-	dir := project(t, map[string]string{"site.star": "load(\"@git//github.com/o/lib:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(sidera = \"[0.1.0,)\")\n"})
+	dir := project(t, map[string]string{"main.star": "load(\"@git//github.com/o/lib:a.star@v1.0.0\", \"a\")\nREQUIRES = requires(sidera = \"[0.1.0,)\")\n"})
 	l, err := NewLoader(LoaderOptions{Root: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	if err := l.CheckVersions([]string{filepath.Join(dir, "site.star")}, Versions{}); err == nil || !strings.Contains(err.Error(), "not available") {
+	if err := l.CheckVersions([]string{filepath.Join(dir, "main.star")}, Versions{}); err == nil || !strings.Contains(err.Error(), "not available") {
 		t.Errorf("no Git: %v", err)
 	}
 	if err := l.CheckVersions([]string{filepath.Join(dir, "..", "x.star")}, Versions{}); err == nil || !strings.Contains(err.Error(), "outside the project") {
@@ -215,11 +215,11 @@ func TestLintRequires(t *testing.T) {
 	reg := toolsRegistry(t)
 	reg.backends = map[string]string{"vault": "vault"}
 	dir := project(t, map[string]string{
-		"site.star": "REQUIRES = requires(sidera = \"[0.1.0,)\", plugins = {\"lxd\": \"[0.4.0,)\", \"vault\": \"[0.1.0,)\"}, modules = {\"github.com/o/lib\": \"[1.0.0,)\"})\n\ndef main(ctx):\n    pass\n",
+		"main.star": "REQUIRES = requires(sidera = \"[0.1.0,)\", plugins = {\"lxd\": \"[0.4.0,)\", \"vault\": \"[0.1.0,)\"}, modules = {\"github.com/o/lib\": \"[1.0.0,)\"})\n\ndef main(ctx):\n    pass\n",
 		"var.star":  "V = {}\nREQUIRES = requires(plugins = V)\n\ndef main(ctx):\n    pass\n",
 	})
 	for file, want := range map[string]string{
-		"site.star": "site.star:1:1: REQUIRES names plugin lxd, and the file loads nothing of it\nsite.star:1:1: REQUIRES names github.com/o/lib, and the file loads nothing from it",
+		"main.star": "main.star:1:1: REQUIRES names plugin lxd, and the file loads nothing of it\nmain.star:1:1: REQUIRES names github.com/o/lib, and the file loads nothing from it",
 		"var.star":  "var.star:2:1: REQUIRES must be requires(...) of literals only, so that it reads as written",
 	} {
 		l, err := NewLoader(LoaderOptions{Root: dir, Ops: reg.Ops})

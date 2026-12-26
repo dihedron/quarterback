@@ -64,25 +64,7 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-const full = `fleet:
-  - hosts/prod.star
-  - plugin:cloud
-forks: 08
-timeout: 1h
-ssh:
-  user: no
-  identities: [~/.ssh/deploy, keys/id]
-plugins:
-  cloud:
-    url: on
-    token: env:TOKEN
-    labels: {a b: 1:30}
-    proxy:
-      password: file:pw
-      ports: [80, 443]
-sources:
-  cloud: {url: "https://x"}
-`
+var full = testFile("full.yaml")
 
 func TestLoad(t *testing.T) {
 	c, err := load(t, full)

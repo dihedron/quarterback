@@ -81,7 +81,7 @@ func once(ctx context.Context, dir string, p *sdk.Plugin, target Target, call, m
 	fmt.Fprintf(&src, "def main(ctx):\n    h = ctx.fleet.host(\"target\")\n    return (%s).changed\n", call)
 	// a test file: it tests an operation, not a module, so it answers for
 	// no TOOLS (.specs/sidera-module-tools.md)
-	file := filepath.Join(dir, "site_test.star")
+	file := filepath.Join(dir, "main_test.star")
 	if err := os.WriteFile(file, []byte(src.String()), 0o600); err != nil {
 		return false, err
 	}

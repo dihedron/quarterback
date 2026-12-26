@@ -57,27 +57,25 @@ func mockRegistry(t *testing.T) *Registry {
 	return reg
 }
 
-const mockLib = `load("@op//t", "t")
+var mockLib = testFile("mocks/lib.star")
 
-def deploy(ctx, hosts):
-    for h in hosts:
-        r = t.pkg(h, name = "nginx")
-        if r.changed:
-            t.restart(h)
-    return r.out.version
-`
-
-// runTest runs one test of site_test.star in test mode.
+// runTest runs one test, given without its loads, in test mode.
 func runTest(t *testing.T, src, name string) error {
 	t.Helper()
+	return runTestFile(t, "load(\"@op//t\", \"t\")\nload(\"@op//a\", \"a\")\nload(\"//lib.star\", \"deploy\")\n\n"+src, name)
+}
+
+// runTestFile runs one test of main_test.star, whose source is src.
+func runTestFile(t *testing.T, src, name string) error {
+	t.Helper()
 	reg := mockRegistry(t)
-	dir := project(t, map[string]string{"lib.star": mockLib, "site_test.star": "load(\"@op//t\", \"t\")\nload(\"@op//a\", \"a\")\nload(\"//lib.star\", \"deploy\")\n\n" + src})
+	dir := project(t, map[string]string{"lib.star": mockLib, "main_test.star": src})
 	l, err := NewLoader(LoaderOptions{Root: dir, Ops: reg.Ops})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	p, err := Load(l, filepath.Join(dir, "site_test.star"), name)
+	p, err := Load(l, filepath.Join(dir, "main_test.star"), name)
 	if err != nil {
 		return err
 	}
@@ -86,60 +84,14 @@ func runTest(t *testing.T, src, name string) error {
 }
 
 func TestMocks(t *testing.T) {
+	for _, name := range []string{"test_returns", "test_zero_values", "test_answer", "test_fails", "test_answer_fails", "test_last_mock_wins", "test_endpoints"} {
+		if err := runTestFile(t, testFile("mocks/pass_test.star"), name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	for src, want := range map[string]string{
-		// what passes
-		`def test_x(ctx):
-    mock.op("t.pkg", returns = {"version": "1.2"}, changed = True)
-    mock.op("t.restart")
-    assert.eq(deploy(ctx, [host("w1"), host("w2")]), "1.2")
-    assert.eq(len(mock.calls("t.pkg")), 2)
-    c = mock.calls("t.restart")[0]
-    assert.eq(c.host, "w1")
-    assert.eq(mock.calls("t.pkg")[0].args, {"name": "nginx", "state": "present"})
-    assert.eq(c.options["_become"], None)
-    assert.eq(ctx.mode, "test")
-    assert.eq(ctx.now, "2000-01-01T00:00:00Z")
-`: "",
-		`def test_x(ctx):
-    mock.op("t.pkg")
-    deploy(ctx, [host("w1")])
-    assert.eq(mock.calls("t.restart"), [])
-    r = t.pkg(host("w1"), name = "x").out
-    assert.eq([r.version, r.n, r.ok, r.f, r.b, r.l, r.m, r.o, r.e, r.r.a], ["", 0, False, 0.0, b"", [], {}, None, "x", ""])
-    assert.ne(r.d, "")
-    assert.true(r.s != None)
-    assert.contains([1, 2], 2)
-`: "",
-		`def test_x(ctx):
-    mock.op("t.pkg", answer = lambda c: {"returns": {"version": c.host}, "changed": c.host == "w2", "diff": "d", "message": ""})
-    mock.op("t.restart")
-    assert.eq(deploy(ctx, [host("w1"), host("w2")]), "w2")
-    assert.eq(len(mock.calls("t.restart")), 1)
-`: "",
-		`def test_x(ctx):
-    mock.op("t.pkg", fails = "precondition", message = "no repository")
-    assert.fails(lambda: deploy(ctx, [host("w1")]), "no repository")
-    r = attempt(t.pkg, host("w1"), name = "x")
-    assert.eq([r.ok, r.error.kind], [False, "precondition"])
-`: "",
-		`def test_x(ctx):
-    mock.op("t.pkg", answer = lambda c: {"fails": "unreachable"})
-    assert.fails(lambda: t.pkg(host("w1"), name = "x"))
-`: "",
-		`def test_x(ctx):
-    mock.op("t.loc")
-    mock.op("t.loc", fails = "x")
-    assert.fails(lambda: t.loc())
-`: "",
-		`def test_x(ctx):
-    mock.op("a.get")
-    a.get(a.connect(), _name = "n")
-    mock.op("a.connect", fails = "denied", message = "no")
-    assert.fails(lambda: a.get(a.connect()), "endpoint a: no")
-    assert.eq(mock.calls("a.get")[0].endpoint, "a")
-`: "",
 		// what fails
-		"def test_x(ctx):\n    assert.eq(1, 2)\n":                                                               "site_test.star:6: assert.eq: got 1, want 2",
+		"def test_x(ctx):\n    assert.eq(1, 2)\n":                                                               "main_test.star:6: assert.eq: got 1, want 2",
 		"def test_x(ctx):\n    assert.eq(1, 2, msg = \"why\")\n":                                                "got 1, want 2: why",
 		"def test_x(ctx):\n    assert.ne(1, 1)\n":                                                               "assert.ne: got 1, want anything else",
 		"def test_x(ctx):\n    assert.true(0)\n":                                                                "assert.true: got 0",
@@ -175,17 +127,17 @@ func TestMocks(t *testing.T) {
 
 // mock and assert are for test files, and for tests while they run.
 func TestMocksOutsideTests(t *testing.T) {
-	_, _, err := course(t, runCase{files: siteFiles("def main(ctx):\n    mock.op(\"t.pkg\")\n")})
+	_, _, err := course(t, runCase{files: courseFiles("def main(ctx):\n    mock.op(\"t.pkg\")\n")})
 	wantErr(t, err, "undefined: mock")
 	if err := runTest(t, "mock.op(\"t.pkg\")\ndef test_x(ctx):\n    pass\n", "test_x"); err == nil || !strings.Contains(err.Error(), "only inside a test") {
 		t.Errorf("err = %v", err)
 	}
 	// an apply of a test file's function still reaches no mock
 	reg := mockRegistry(t)
-	dir := project(t, map[string]string{"site_test.star": "def test_x(ctx):\n    mock.calls(\"t.pkg\")\n"})
+	dir := project(t, map[string]string{"main_test.star": "def test_x(ctx):\n    mock.calls(\"t.pkg\")\n"})
 	l, _ := NewLoader(LoaderOptions{Root: dir, Ops: reg.Ops})
 	defer func() { _ = l.Close() }()
-	p, err := Load(l, filepath.Join(dir, "site_test.star"), "test_x")
+	p, err := Load(l, filepath.Join(dir, "main_test.star"), "test_x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +147,7 @@ func TestMocksOutsideTests(t *testing.T) {
 
 func TestTestsOfAFile(t *testing.T) {
 	dir := project(t, map[string]string{
-		"a_test.star":   "def test_b(ctx):\n    pass\n\ndef test_a(ctx):\n    pass\n\ndef test_two(a, b):\n    pass\n\ndef helper(ctx):\n    pass\n\ntest_alias = test_a\n",
+		"a_test.star":   testFile("test-names.star"),
 		"a.star":        "x = 1\n",
 		"bad_test.star": "x = \n",
 	})

@@ -169,43 +169,14 @@ func toolsRegistry(t testing.TB) *Registry {
 	return reg
 }
 
-const toolsCourse = `load("@op//cmd", "cmd")
-load("@op//pkg", "pkg")
-load("//lib.star", "deploy")
+var toolsCourse = testFile("tools/main.star")
 
-TOOLS = tools(required = ["jq"])
-
-def main(ctx):
-    h = ctx.fleet.host("web-00")
-    return deploy(h, ctx.params.what)
-`
-
-const toolsLib = `load("@op//cmd", "cmd")
-load("@op//pkg", "pkg")
-
-TOOLS = tools(required = ["curl"], provides = provides(packages = ["nginx*"]))
-
-def deploy(h, what):
-    if what == "script":
-        return attempt(cmd.sh, h, script = "curl x | " + "jq .").error.kind
-    if what == "argv":
-        return attempt(cmd.run, h, argv = ["w" + "get", "x"]).error.kind
-    if what == "src":
-        return attempt(cmd.sh, h, src = "job" + ".sh").error.kind
-    if what == "package":
-        return attempt(pkg.package, h, name = "ht" + "tpd").error.kind
-    if what == "ok":
-        cmd.sh(h, script = "curl " + "x")
-        pkg.package(h, name = "nginx" + "-full")
-        cmd.sh(h, script = "curl y")
-        return "ok"
-    return None
-`
+var toolsLib = testFile("tools/lib.star")
 
 func toolsRun(t *testing.T, what, mode string, features func(context.Context, *fleet.Host, []string) (map[string]string, error)) (starlark.Value, *recEvents, error) {
 	t.Helper()
-	files := map[string]string{"site.star": toolsCourse, "lib.star": toolsLib, "job.sh": "curl x\nwget y\n"}
-	files["site.star"] = strings.Replace(files["site.star"], "def main", "PARAMS = params(what = param.string())\n\ndef main", 1)
+	files := map[string]string{"main.star": toolsCourse, "lib.star": toolsLib, "job.sh": "curl x\nwget y\n"}
+	files["main.star"] = strings.Replace(files["main.star"], "def main", "PARAMS = params(what = param.string())\n\ndef main", 1)
 	return course(t, runCase{files: files, loader: LoaderOptions{Ops: toolsRegistry(t).Ops}, opts: RunOptions{Mode: mode, Fleet: testInv(t), Params: map[string]string{"what": what}, Features: features}})
 }
 
@@ -274,36 +245,22 @@ func TestToolsOnHosts(t *testing.T) {
 // Preflight reads the scripts and the installs of literal calls (§4.1).
 func TestToolsPreflight(t *testing.T) {
 	dir := project(t, map[string]string{
-		"site.star": `load("@op//cmd", "cmd")
-load("@op//pkg", "pkg")
-
-TOOLS = tools(required = ["curl"], provides = provides(packages = ["nginx"]))
-
-def main(ctx):
-    h = ctx.fleet.host("web-00")
-    cmd.sh(h, script = "curl x | jq .")
-    cmd.sh(h, src = "job.sh")
-    cmd.sh(h, script = ctx.params.s)
-    cmd.run(h, argv = ["wget", ctx.params.s])
-    pkg.package(h, name = "nginx")
-    pkg.package(h, name = "httpd")
-    pkg.package(h, name = ctx.params.s)
-`,
-		"job.sh":   "eval \"$x\"\n",
-		"lib.star": "TOOLS = tools(required = [\"a\"] + [\"b\"])\n\ndef main(ctx):\n    pass\n",
+		"main.star": testFile("tools/preflight.star"),
+		"job.sh":    "eval \"$x\"\n",
+		"lib.star":  "TOOLS = tools(required = [\"a\"] + [\"b\"])\n\ndef main(ctx):\n    pass\n",
 	})
 	l, err := NewLoader(LoaderOptions{Root: dir, Ops: toolsRegistry(t).Ops})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	_, err = Lint(l, filepath.Join(dir, "site.star"), "", toolsRegistry(t))
+	_, err = Lint(l, filepath.Join(dir, "main.star"), "", toolsRegistry(t))
 	want := []string{
-		"site.star:8:9: script: line 1: runs jq, which the module does not declare in TOOLS",
-		"site.star:9:9: script job.sh: line 1: eval runs code",
-		"site.star:10:9: cmd.sh: script is not a literal",
-		"site.star:11:9: cmd.run runs wget, which the module does not declare",
-		"site.star:13:9: pkg.package installs httpd, which the module does not declare",
+		"main.star:8:9: script: line 1: runs jq, which the module does not declare in TOOLS",
+		"main.star:9:9: script job.sh: line 1: eval runs code",
+		"main.star:10:9: cmd.sh: script is not a literal",
+		"main.star:11:9: cmd.run runs wget, which the module does not declare",
+		"main.star:13:9: pkg.package installs httpd, which the module does not declare",
 	}
 	for _, w := range want {
 		if err == nil || !strings.Contains(err.Error(), w) {

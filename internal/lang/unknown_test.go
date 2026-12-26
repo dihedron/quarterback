@@ -66,7 +66,7 @@ func TestUnknownRefusesAndTraps(t *testing.T) {
 }
 
 func TestIsKnownInApply(t *testing.T) {
-	v, _ := mustRun(t, runCase{files: siteFiles("def main(ctx):\n    return [is_known(1), is_known('x'), ctx.mode]\n")})
+	v, _ := mustRun(t, runCase{files: courseFiles("def main(ctx):\n    return [is_known(1), is_known('x'), ctx.mode]\n")})
 	if v.String() != `[True, True, "apply"]` {
 		t.Fatalf("v = %s", v)
 	}

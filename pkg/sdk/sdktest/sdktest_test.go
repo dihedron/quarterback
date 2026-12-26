@@ -84,7 +84,7 @@ func TestIdempotent(t *testing.T) {
 		"not idempotent":                    {true, `t.content(h, path = "` + file + `", data = "hello")`},
 		"run 1: ":                           {false, `t.content(h, path = "/no/such/dir/f", data = "hello")`},
 		"missing field data":                {false, `t.content(h, path = "/x")`},
-		"site_test.star:5":                  {false, `t.content(`},
+		"main_test.star:5":                  {false, `t.content(`},
 		"larger than 100 bytes":             {false, `t.content(h, path = "` + file + `.big", data = "x" * 200)`},
 	} {
 		if err := idempotent(t.Context(), t.TempDir(), content(c.broken), Shell{}, c.call); err == nil || !strings.Contains(err.Error(), want) {
