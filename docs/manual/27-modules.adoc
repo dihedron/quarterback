@@ -7,8 +7,8 @@ A course loads the modules of its own project with `//` labels, `load("//lib/web
 load("@git//example.org/ops/modules:nginx/site.star@v1.2.0", "site")
 
 REQUIRES = requires(
-    sidera = ">=0.12.0",
-    modules = {"example.org/ops/modules": ">=1.2.0 <2.0.0"},
+    sidera = "[0.13.0,)",
+    modules = {"example.org/ops/modules": "[1.2.0,2.0.0)"},
 )
 ----
 

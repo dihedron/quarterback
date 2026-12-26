@@ -11,7 +11,7 @@ A course declares what it takes in `PARAMS`, and reads the values in `ctx.params
 # site.star
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 PARAMS = params(
     env = param.string(enum = ["staging", "prod"], default = "staging"),

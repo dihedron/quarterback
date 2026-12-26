@@ -10,11 +10,20 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.12.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.13.0, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.13.0:
+
+- **Ranges of versions are intervals** ([spec](.specs/sidera-versions.md) §2): `[0.13.0,)` is 0.13.0 and later, and `[0.6.0,0.8.0)` is 0.6.0 and later, before 0.8.0. A square bracket includes the version next to it, a round one excludes it.
+
+Before upgrading:
+
+- **Write every range again**: `">=0.12.0"` becomes `"[0.13.0,)"`, and `">=0.6.0 <0.8.0"` becomes `"[0.6.0,0.8.0)"`, in the `REQUIRES` of courses and modules and in `sdk.Plugin.Sidera`. The comparisons of 0.12.0 are refused, and 0.12.0 does not read intervals.
+- **Every plugin needs a new version**: sidera-lxd-plugin 0.6.0, sidera-vault-plugin 0.3.0 and sidera-sops-plugin 0.3.0, or your own with its range written again. Use sidera-module-library 0.6.0.
 
 New in 0.12.0:
 
-- **Declared versions, checked before a run** ([spec](.specs/sidera-versions.md)): a module says which versions of sidera, of the plugins and of other modules it works with, `REQUIRES = requires(sidera = ">=0.12.0", plugins = {"lxd": ">=0.5.0"}, modules = {...})`, and a plugin says which versions of sidera. sidera compares all of it before anything runs and before a plugin gets its settings, and lists every problem at once (kind `incompatible`, exit status 3). `module lock`, `plugin install` and `plugin lock` pin nothing that does not fit. `module show` and `plugin list` print the ranges.
+- **Declared versions, checked before a run** ([spec](.specs/sidera-versions.md)): a module says which versions of sidera, of the plugins and of other modules it works with (`REQUIRES`), and a plugin says which versions of sidera. sidera compares all of it before anything runs and before a plugin gets its settings, and lists every problem at once (kind `incompatible`, exit status 3). `module lock`, `plugin install` and `plugin lock` pin nothing that does not fit. `module show` and `plugin list` print the ranges.
 
 Before upgrading:
 
@@ -218,8 +227,8 @@ The `.deb` and `.rpm` packages are also signed themselves, with the same key; `r
 Plugins are released on their own, signed in the same way with keys of their own. The first is [sidera-lxd-plugin](https://github.com/dihedron/sidera-lxd-plugin), which manages LXD. Download its archive for your platform from its releases, check it as above with the plugin's `signing-key.asc`, then, in the project:
 
 ```bash
-tar xzf sidera-lxd-plugin_0.5.0_Linux_x86_64.tar.gz sidera-lxd
-sidera plugin install lxd@0.5.0 ./sidera-lxd   # copies the binary and pins it in sidera.lock
+tar xzf sidera-lxd-plugin_0.6.0_Linux_x86_64.tar.gz sidera-lxd
+sidera plugin install lxd@0.6.0 ./sidera-lxd   # copies the binary and pins it in sidera.lock
 ```
 
 Courses then `load("@op//lxd", "lxd")`.

@@ -52,7 +52,7 @@ func TestSecretSource(t *testing.T) {
 	src := &toySource{}
 	out := &sink{}
 	bus := event.NewBus("20261219T080000Z-000000", redact.New(), nil, out)
-	set, err := Embed(t.Context(), &sdk.Plugin{Name: "toyplugin", Version: "0.1.0", Sidera: ">=0.1.0", Secrets: src}, Options{Events: bus})
+	set, err := Embed(t.Context(), &sdk.Plugin{Name: "toyplugin", Version: "0.1.0", Sidera: "[0.1.0,)", Secrets: src}, Options{Events: bus})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSecretSource(t *testing.T) {
 func TestSecretSourceBackends(t *testing.T) {
 	for _, b := range [][]string{{"env"}, {"Toy"}, {}, {"a", "a"}} {
 		bad := &badBackends{names: b}
-		if _, err := Embed(t.Context(), &sdk.Plugin{Name: "bad", Version: "0.1.0", Sidera: ">=0.1.0", Secrets: bad}, Options{}); err == nil {
+		if _, err := Embed(t.Context(), &sdk.Plugin{Name: "bad", Version: "0.1.0", Sidera: "[0.1.0,)", Secrets: bad}, Options{}); err == nil {
 			t.Errorf("backends %q accepted", b)
 		}
 	}

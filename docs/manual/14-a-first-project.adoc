@@ -45,7 +45,7 @@ sidera logs in with the keys in `~/.ssh`, those named in `sidera.yaml`, or the s
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 def main(ctx):
     def web(h):
