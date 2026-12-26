@@ -104,7 +104,7 @@ Each test runs as the main task of its own run, through `Program.Run`, with mode
 1. A test file with the two tests of §2 against a course that uses `pkg.package` and `service.restart` gives one `ok` and one `FAIL` with the line of the failed assertion, and exits 1. Fixing the course makes both pass, and the run exits 0.
 2. A test that calls an operation it did not mock fails with `no mock for`. A transport that fails the Go test if anything dials proves that nothing is dialled and no plugin call is made.
 3. Each builtin of §3 and §4 has a unit test, for both pass and fail. `returns` that breaks the output schema is refused at `mock.op`.
-4. A showcase gets a `_test.star` that runs in CI, through the existing `TestShowcases`.
+4. A showcase gets a `_test.star` that runs in CI. Since 2026-12-26 the showcases are modules of sidera-module-library, whose CI runs their tests.
 5. Coverage of the new code is 80% or more.
 
 ## 10. Out of scope

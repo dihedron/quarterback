@@ -124,13 +124,13 @@ A repository of its own, `github.com/dihedron/sidera-module-library`, MIT like s
 
 | Directory | Recipe | From |
 | --- | --- | --- |
-| `cis/ubuntu-24.04`, `cis/rocky-9` | CIS hardening | sidera's `showcases/` |
+| `cis/ubuntu-24.04`, `cis/rocky-9` | CIS hardening | sidera's former showcases |
 | `patroni/` | a Patroni cluster with etcd (PostgreSQL) | veho's lab (`courses/db.star`) |
 | `iam/` | Keycloak and OpenLDAP | veho's add-ons (`courses/keycloak.star`, `courses/ldap.star`) and ligo's `identity.star` (OpenLDAP) |
 | `openbao/` | an OpenBao (or Vault) cluster on integrated storage (Raft), and its management: init, unseal, policies, auth methods | ligo's `identity.star` has single servers over TLS; the cluster and its management are new |
 | `kafka/` | a Kafka cluster in KRaft mode, with TLS | new: no lab has Kafka |
 
-The library's CI runs `course preflight` and `course test` on every module. A lab of the library (LXD) applies each recipe for real, as an overnight run (rule 14). The showcases in sidera then load their recipes from the library, which exercises this spec end to end.
+The library's CI runs `course preflight` and `course test` on every module. A lab of the library (LXD) applies each recipe for real, as an overnight run (rule 14). The showcases were removed from sidera on 2026-12-26: the library has them.
 
 ## 10.1 Out of scope
 

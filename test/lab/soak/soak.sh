@@ -341,10 +341,6 @@ iteration() {
 	done
 	run tests "$bin" course test .
 	((RC == 0)) || failure "course test exited $RC"
-	for d in "$REPO_DIR"/showcases/*/; do
-		compgen -G "$d*_test.star" >/dev/null || continue
-		(cd "$d" && "$bin" course test .) >>"$IT/showcases.out" 2>&1 || failure "course test of showcase $(basename "$d") failed"
-	done
 
 	# limits
 	apply limits "$bin" limits.star
