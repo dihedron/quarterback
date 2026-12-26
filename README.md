@@ -10,7 +10,11 @@ The design is in [`.specs/sidera-core-engine.md`](.specs/sidera-core-engine.md).
 
 ## Status
 
-Version 0.10.2, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+Version 0.10.3, a preview, for trying sidera out and commenting on it. Until 1.0.0, the language, the plugin protocol and the configuration may change between releases. The [plan](.specs/sidera-plan.md) says what comes next.
+
+New in 0.10.3:
+
+- **`service.service(..., daemon_reload = True)` sees a unit that takes the place of a package's**: when systemd had already loaded a unit from a package, a new one of the same name in `/etc/systemd/system` was not read, because systemd does not report that it needs a reload then, and the package's kept running. It is now read.
 
 New in 0.10.2:
 
