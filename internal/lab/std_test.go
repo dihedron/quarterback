@@ -5,6 +5,7 @@ package lab
 import (
 	"archive/tar"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +20,9 @@ import (
 	"github.com/dihedron/sidera/internal/fleet"
 	"github.com/dihedron/sidera/internal/lang"
 	"github.com/dihedron/sidera/internal/plugin"
+	"github.com/dihedron/sidera/internal/secret"
 	"github.com/dihedron/sidera/internal/std"
+	pluginv1 "github.com/dihedron/sidera/pkg/plugin/v1"
 	"github.com/dihedron/sidera/pkg/sdk"
 	"github.com/dihedron/sidera/pkg/sdk/sdktest"
 )
@@ -222,6 +225,14 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 		{`system.hostname(h, name = "lab-` + family + `.example.com")`, `[ "$(uname -n)" = lab-` + family + `.example.com ] && echo ok`},
 	} {
 		t.Run(strings.SplitN(c.call, "(", 2)[0], func(t *testing.T) {
+			if family == "netbsd" && strings.Contains(c.call, `name = "ann", groups = [`) {
+				// it cannot take a user out of a group, and says so
+				_, err := evaluate(t, f.std, target, f.root, `user.user(h, name = "ann", groups = [])`)
+				if err == nil || !strings.Contains(err.Error(), "NetBSD has no tool that removes a user from a group") {
+					t.Errorf("%v", err)
+				}
+				return
+			}
 			if strings.Contains(c.call, "daemon_reload") {
 				if family == "alpine" || strings.HasSuffix(family, "bsd") {
 					t.Skip("for systemd")
@@ -248,9 +259,76 @@ func (f *fixture) suite(t *testing.T, family string, target sdktest.Target, in f
 		t.Errorf("left behind: %s", left)
 	}
 	t.Log(gathered(t, f.std, target, f.root))
+	if strings.HasSuffix(family, "bsd") {
+		onBSD(t, f, target, in)
+	}
 	if family == "alpine" {
 		unchanged(t, f, target, in)
 	}
+}
+
+// onBSD checks what only the BSDs do otherwise.
+func onBSD(t *testing.T, f *fixture, target sdktest.Target, in func(string) string) {
+	t.Helper()
+	openBSD := in("uname -s") == "OpenBSD"
+	// the group users of OpenBSD is 10: there, not one of the system
+	in("mkdir -m 775 /w10 && chgrp 10 /w10")
+	_, err := evaluate(t, f.std, target, f.root, `file.content(h, path = "/w10/new", data = "x")`)
+	if refused := err != nil && strings.Contains(err.Error(), "untrusted directory"); refused != openBSD {
+		t.Errorf("a directory that group 10 can change: %v", err)
+	}
+	in("rm -rf /w10")
+	if in("uname -s") != "FreeBSD" {
+		in("useradd bea")
+		before := in("grep ^bea: /etc/master.passwd")
+		_, err := evaluate(t, f.std, target, f.root, `user.user(h, name = "bea", password_hash = secret("file:`+f.root+`/hash"))`)
+		if err == nil || !strings.Contains(err.Error(), "does not know the kind of this password hash") {
+			t.Errorf("a $6$ hash: %v", err)
+		}
+		if after := in("grep ^bea: /etc/master.passwd"); after != before {
+			t.Error("the account was changed")
+		}
+	}
+	raceBSD(t, f, target, in)
+	if n := in("ls /etc/master.passwd* /etc/ptmp* 2>/dev/null | wc -l"); n != "1" {
+		t.Errorf("%s files of passwords: vipw left one", n)
+	}
+}
+
+// raceBSD is TestAbsentRace on a machine: the user deploy, not nobody, whose
+// shell is nologin.
+func raceBSD(t *testing.T, f *fixture, target sdktest.Target, in func(string) string) {
+	t.Helper()
+	race := filepath.Join(t.TempDir(), "race")
+	build := exec.Command("go", "build", "-o", race, "./testdata/race")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOARCH=amd64", "GOOS="+strings.ToLower(in("uname -s")))
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	file, err := os.Open(race)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if err := target.Put(t.Context(), nil, "", &pluginv1.PutHeader{Path: "/race", Mode: 0o755}, file); err != nil {
+		t.Fatal(err)
+	}
+	in("mkdir /victim; i=0; while [ $i -lt 200 ]; do : >/victim/$i; i=$((i+1)); done")
+	for round := range 10 {
+		// others each time: the race may leave OpenBSD a directory with a wrong
+		// count of links, which nothing but fsck removes
+		theirs, links := fmt.Sprintf("/theirs%d", round), fmt.Sprintf("/links%d", round)
+		in(`mkdir ` + theirs + ` ` + links + ` && chown deploy ` + theirs + ` ` + links + `
+			su deploy -c "/race ` + theirs + ` ` + links + ` /victim >` + links + `/out 2>&1 </dev/null &" 3>&-
+			for i in $(seq 100); do grep -q ready ` + links + `/out && exit 0; sleep 0.1; done; cat ` + links + `/out; exit 1`)
+		_, err := evaluate(t, f.std, target, f.root, `file.absent(h, path = "`+theirs+`", recurse = True)`)
+		t.Logf("round %d: %v", round, err) // it may give up
+		if left := in("ls /victim | wc -l | tr -d ' '"); left != "200" {
+			t.Fatalf("round %d: %s of 200 files left, %v", round, left, err)
+		}
+		in("pkill race; rm -rf " + theirs + " " + links + " || true")
+	}
+	in("rm -rf /victim /race")
 }
 
 // unchanged asks BusyBox for what it cannot do: the operation says so before
@@ -306,7 +384,7 @@ def look(h):
     assert_(not pkg.package(h, name = "rsync", version = version).changed, "version")
     assert_("rsync" in f.packages, "packages")
     assert_("lab" in f.services, "services: " + str(f.services))
-    assert_(f.net.addresses[0].family == "ipv4", "addresses")
+    assert_("ipv4" in [a.family for a in f.net.addresses], "addresses")
     assert_(f.hardware.cpus > 0, "cpus")
     assert_(len(f.mounts) > 0 and f.mounts[0].type != "", "mounts")
     assert_(attempt(pkg.package, h, name = "no-such-package-at-all").error != None, "a package that does not exist")
@@ -344,7 +422,7 @@ def main(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := prog.Run(t.Context(), lang.RunOptions{Fleet: inv, Now: time.Now()})
+	v, err := prog.Run(t.Context(), lang.RunOptions{Fleet: inv, Now: time.Now(), Resolve: secret.Resolver{Root: root}.Resolve})
 	if err != nil {
 		return "", err
 	}

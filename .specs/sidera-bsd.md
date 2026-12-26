@@ -70,7 +70,7 @@ The other file operations, `system.reboot` and password hashes have not been tri
 |---|---|---|---|
 | tool | `pkg` | `pkg_add`, `pkg_info`, `pkg_delete` | `pkgin`; `pkg_info` to look |
 | first use | `pkg bootstrap -y`, if it is missing | none | `pkg_add pkgin` from the project's CDN, only if `pkgin` is missing |
-| `version` | refused, as with pacman, unless it is the repository's | same | same |
+| `version` | refused, as with pacman, unless it is installed already | same | same |
 | `latest` | `pkg upgrade NAME` | `pkg_add -u NAME` | `pkgin install NAME`, after a refresh |
 
 - OpenBSD offers flavours of some packages: `rsync` is ambiguous, and `rsync--` is the plain one. The name is passed as it is given, and the error lists the choices.
@@ -89,10 +89,10 @@ The other file operations, `system.reboot` and password hashes have not been tri
 
 - **`file.unpack`:** where `tar` has no `--strip-components`, it unpacks in the private directory it already makes and moves the content from there. `tar -s` rewrites names by a pattern, which may touch the targets of links as well.
 - **Downloads by the target:** `sr_fetch` gains `fetch` (FreeBSD) and `ftp` (OpenBSD, NetBSD), only with a checksum, as for `wget`.
-- **`system.hostname`:** `sysrc hostname=` on FreeBSD, `/etc/myname` on OpenBSD, `hostname=` in `/etc/rc.conf` on NetBSD, together with `hostname NAME`. `/etc/hostname` is no longer written there.
+- **`system.hostname`:** `sysrc hostname=` on FreeBSD, or in `/etc/rc.conf.d/hostname`, which wins over `rc.conf` and which cloud images have, `/etc/myname` on OpenBSD, `hostname=` in `/etc/rc.conf` on NetBSD, together with `hostname NAME`. `/etc/hostname` is no longer written there.
 - **`facts`:** packages from `pkg query` and `pkg_info`; services from `service -l`, `rcctl ls` and `/etc/rc.d`.
 - **`_become`:** no new method. `sudo` and `doas` are packages on FreeBSD and NetBSD; OpenBSD needs an `/etc/doas.conf`. The manual shows how, and logging in as root needs neither.
-- **Large files:** without `dd iflag=fullblock`, standard input is read byte by byte. Which of the three lack it, and what that costs, is measured in step 1.
+- **Reading the scriptlet:** when it has data of its own on standard input, the scriptlet is read byte by byte where `dd` has no `iflag=fullblock`, as on OpenBSD and NetBSD. 4 MiB took 4 and 11 seconds there, so the 20 KiB or so of a scriptlet do not matter. The data itself is not read this way.
 
 ## 4. Threat model
 
@@ -103,7 +103,7 @@ The other file operations, `system.reboot` and password hashes have not been tri
 | A hash that the system does not know locks an account, or opens it | Refused before any change |
 | Installing `pkgin` fetches a program with no signature to check | HTTPS only, from the project's CDN, only if it is missing. The manual says so, and an image with `pkgin` avoids it |
 | `ftp` and `fetch` follow a redirect from HTTPS to HTTP | Only with a checksum |
-| `rm -rf` follows a link that another account plants meanwhile | `keep_out` already covers every `rm` but GNU's; `TestAbsentRace` runs on the three systems too |
+| `rm -rf` follows a link that another account plants meanwhile | `keep_out` already covers every `rm` but GNU's; the same race runs on the three systems too. On OpenBSD it can leave a directory that only `fsck` removes: `file.absent` then fails, and what root has is untouched |
 | A damaged `/etc/master.passwd` locks everybody out | `vipw` takes the lock, checks the file and rebuilds the database |
 | A lab image was tampered with | Each image is checked against a SHA-256 or SHA-512 kept in the repository |
 

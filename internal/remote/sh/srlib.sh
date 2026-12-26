@@ -9,6 +9,10 @@
 
 sr_have() { command -v "$1" >/dev/null 2>&1; }
 
+# sr_os prints the kernel: Linux, FreeBSD, OpenBSD, NetBSD... For the tools that
+# have one name and several meanings; test for any other tool instead.
+sr_os() { uname -s; }
+
 # sr__rec TYPE KEY VALUE: the length is in bytes, even if the scriptlet changed LC_ALL.
 sr__rec() {
 	sr__lc=${LC_ALL-}
@@ -136,7 +140,8 @@ sr__untrusted() {
 # it to OWNER, if another account can change its directory or one above it.
 # It walks from the root down, and follows the links that root made. A group of
 # the system (a number below 1000, but for 100, the "users" of some systems) may
-# have the right to write: /var/log of Ubuntu belongs to syslog.
+# have the right to write: /var/log of Ubuntu belongs to syslog. The "users" of
+# OpenBSD is 10.
 #
 # In a sticky directory, such as /tmp, nobody else can touch what belongs to
 # root. With "new", PATH is made there, replaced in one step, or removed;
@@ -189,7 +194,8 @@ sr_trusted_parent() {
 		if [ "$((0$sr__mode & 022))" != 0 ]; then
 			if [ "$((0$sr__mode & 01000))" != 0 ]; then
 				sr__sticky=1
-			elif [ "$((0$sr__mode & 02))" != 0 ] || [ "$sr__group" -ge 1000 ] || [ "$sr__group" = 100 ]; then
+			elif [ "$((0$sr__mode & 02))" != 0 ] || [ "$sr__group" -ge 1000 ] || [ "$sr__group" = 100 ] ||
+				{ [ "$sr__group" = 10 ] && [ "$(sr_os)" = OpenBSD ]; }; then
 				sr__untrusted "$sr__dir"
 			fi
 		fi
@@ -277,6 +283,10 @@ sr_fetch() {
 		wget -q -O "$2" -- "$1"
 	elif sr_have busybox && busybox wget --help >/dev/null 2>&1; then
 		busybox wget -q -O "$2" -- "$1"
+	elif sr_have fetch; then # FreeBSD
+		fetch -q -o "$2" "$1"
+	elif [ "$(sr_os)" = OpenBSD ] || [ "$(sr_os)" = NetBSD ]; then
+		ftp -V -o "$2" "$1" # elsewhere it may know FTP only
 	else
 		sr_missing curl wget
 	fi
@@ -284,6 +294,25 @@ sr_fetch() {
 
 # sr_service NAME ACTION: start, stop, restart, reload or status.
 sr_service() {
+	# "one": a service that is not enabled can be started too, as with systemd
+	case $(sr_os) in
+	FreeBSD)
+		service "$1" "one$2" 3>&-
+		return
+		;;
+	NetBSD)
+		"/etc/rc.d/$1" "one$2" 3>&-
+		return
+		;;
+	OpenBSD)
+		case $2 in
+		status) rcctl check "$1" 3>&- ;;
+		start | restart) rcctl -f "$2" "$1" 3>&- ;;
+		*) rcctl "$2" "$1" 3>&- ;;
+		esac
+		return
+		;;
+	esac
 	if [ -d /run/systemd/system ] && sr_have systemctl; then
 		systemctl "$2" -- "$1" 3>&-
 	elif sr_have rc-service; then
@@ -304,6 +333,11 @@ sr_service() {
 
 # sr_pkg_manager prints the name of the package manager.
 sr_pkg_manager() {
+	case $(sr_os) in
+	FreeBSD) echo pkg && return ;;
+	OpenBSD) echo pkg_add && return ;;
+	NetBSD) echo pkgin && return ;;
+	esac
 	for sr__m in apt-get dnf yum apk zypper pacman; do
 		if sr_have "$sr__m"; then
 			echo "$sr__m"

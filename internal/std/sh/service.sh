@@ -4,8 +4,29 @@ name=$1 state=$2 enabled=$3 reload=$4
 
 # runlevels prints those of OpenRC that start the service: "NAME | LEVEL...".
 runlevels() { rc-update show 2>/dev/null | n="$name" awk '$1 == ENVIRON["n"] { for (i = 3; i <= NF; i++) print $i }'; }
+# rcvar prints NetBSD's switch of the service: NAME=VALUE; nothing if it has none.
+rcvar() { "/etc/rc.d/$name" rcvar 2>/dev/null | sed -n 's/^\$\{0,1\}\([A-Za-z0-9_]*=.*\)$/\1/p' | sed -n 1p; }
+# switch YES|NO sets it in the service's own file, which is read after rc.conf.
+switch() {
+	var=$(rcvar)
+	var=${var%%=*}
+	[ -n "$var" ] || return 1
+	mkdir -p /etc/rc.conf.d
+	{
+		[ ! -f "/etc/rc.conf.d/$name" ] || v="$var" awk 'index($0, ENVIRON["v"] "=") != 1' "/etc/rc.conf.d/$name"
+		printf '%s=%s\n' "$var" "$1"
+	} | sr_write_atomic "/etc/rc.conf.d/$name" 644
+}
 enabled() {
 	case $backend in
+	freebsd) service "$name" enabled >/dev/null 2>&1 ;;
+	openbsd) rcctl get "$name" status >/dev/null 2>&1 ;;
+	netbsd)
+		case $(rcvar) in
+		'' | *=[Yy][Ee][Ss] | *=[Tt][Rr][Uu][Ee] | *=[Oo][Nn] | *=1) return 0 ;;
+		esac
+		return 1
+		;;
 	systemd)
 		case $(systemctl is-enabled -- "$name" 2>/dev/null || :) in
 		enabled | enabled-runtime | alias | static | indirect | generated) return 0 ;;
@@ -24,6 +45,9 @@ enabled() {
 }
 enable() {
 	case $backend in
+	freebsd) service "$name" enable && enabled ;;
+	openbsd) rcctl enable "$name" ;;
+	netbsd) switch YES && enabled ;;
 	systemd) systemctl enable -- "$name" ;;
 	openrc) rc-update add "$name" default ;;
 	sysv)
@@ -48,6 +72,9 @@ enable() {
 }
 disable() {
 	case $backend in
+	freebsd) service "$name" disable && ! enabled ;;
+	openbsd) rcctl disable "$name" ;;
+	netbsd) switch NO && ! enabled ;;
 	systemd) systemctl disable -- "$name" ;;
 	openrc)
 		for level in $(runlevels); do
@@ -68,6 +95,20 @@ hidden() {
 	[ -f "/etc/systemd/system/$unit" ] && [ ! -L "/etc/systemd/system/$unit" ] || return 1
 	case $(systemctl show -p FragmentPath -- "$name" 2>/dev/null) in
 	"FragmentPath=/etc/systemd/system/$unit") return 1 ;;
+	esac
+}
+# start: an rc.d script may exit with 0 although the service did not come up.
+start() {
+	sr_service "$name" start || return 1
+	case $backend in
+	*bsd)
+		for _ in 1 2 3 4 5; do
+			! active "$name" || return 0
+			sleep 1
+		done
+		echo "$name does not run after its start" >&2
+		return 1
+		;;
 	esac
 }
 
@@ -100,7 +141,7 @@ plan() {
 		;;
 	esac
 	case $state in
-	started) active "$name" || change "$name: stopped -> started" sr_service "$name" start ;;
+	started) active "$name" || change "$name: stopped -> started" start ;;
 	stopped) ! active "$name" || change "$name: started -> stopped" sr_service "$name" stop ;;
 	esac
 }

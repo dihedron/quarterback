@@ -234,8 +234,14 @@ func TestFactsParsing(t *testing.T) {
 	if len(f.Packages) != 1 || f.Packages["bash"] != "5.2-1" || f.Services["cron"] != "stopped" {
 		t.Errorf("%v, %v", f.Packages, f.Services)
 	}
-	if o := osOf("FreeBSD\n14", ""); o.Family != "freebsd" || o.ID != "freebsd" {
+	if o := osOf("FreeBSD\n15.2-RELEASE", ""); o.Family != "freebsd" || o.ID != "freebsd" || o.Version != "15.2" {
 		t.Errorf("%+v", o)
+	}
+	if o := osOf("OpenBSD\n8.0", ""); o.Family != "openbsd" || o.Version != "8.0" {
+		t.Errorf("%+v", o)
+	}
+	if o := osOf("Linux\n7.0", ""); o.Version != "" {
+		t.Errorf("a kernel is not a version of Linux: %+v", o)
 	}
 }
 
