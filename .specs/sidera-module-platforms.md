@@ -73,7 +73,11 @@ Every system gets the binary of the release's `tar.gz`, for its kernel and proce
 | `redhat` | `openldap-servers` (from EPEL), `openldap-clients` | `ldap` | `/etc/openldap` |
 | `alpine` | `openldap`, `openldap-back-mdb`, `openldap-clients` | `ldap` | `/etc/openldap` |
 
-The module stops relying on what each package configures. It writes `cn=config` itself, once, from one LDIF template loaded with `slapadd`: the TLS files, the modules, the database, its access rules and the administrator's password, given as a hash. All systems then have the same directory. An existing `cn=config` that the module did not write is never replaced: it is refused.
+The module stops relying on what each package configures. It renders one `slapd.conf`, and runs slapd with it from a service of its own, `iam-openldap`, on a database directory of its own; the package's service stays off. All systems then have the same directory. The administrator's password is in its entry, as a hash that slapd makes; root of the host administers the directory through `ldapi:///`. A host whose package already holds a directory is refused.
+
+Changed while building it: the first design loaded `cn=config` with `slapadd`. A plain file is compared and replaced as any other, so a changed setting needs no code of its own. OpenLDAP calls `slapd.conf` deprecated, and 2.6 supports it fully; if a later version drops it, `slaptest` converts it.
+
+Where a distribution confines slapd (SELinux on RHEL-like systems, AppArmor on Ubuntu), systemd's own isolation is left off for it: `NoNewPrivileges` keeps slapd out of its SELinux domain, and a private view of the file system hides the log from AppArmor. The lab found both.
 
 RHEL-like systems do not ship an OpenLDAP server, so the module enables EPEL there, only with `epel = True` in its settings: adding a repository is the caller's decision.
 
@@ -113,7 +117,7 @@ Debian and RHEL-like hosts, mixed or not. Alpine is refused, before any change, 
 |---|---|---|
 | **T-PLAT-01** | A tampered archive replaces a package that the package manager would have verified | The archive's SHA-256 is checked before it is unpacked: OpenBao's against the checksums of its release over HTTPS, as today; Keycloak's and Kafka's against the caller's. OpenBao signs its checksums, but verifying that needs a pinned key and `gpg`: noted as a limit. |
 | **T-PLAT-02** | A host lies about its system, to receive another configuration | The answer only selects one of the fixed tables of the module. It is never used as part of a command or a path. |
-| **T-PLAT-03** | A service definition written by the module is weaker than the package's | The units keep the package's hardening (`NoNewPrivileges`, `ProtectSystem`, no core dumps). OpenRC has fewer means: a user of its own and file modes; the manual says so. |
+| **T-PLAT-03** | A service definition written by the module is weaker than the package's | The units keep the package's hardening (`NoNewPrivileges`, `ProtectSystem`, no core dumps), but for a program that SELinux or AppArmor confines (3.4). OpenRC has fewer means: a user of its own and file modes; the manual says so. |
 | **T-PLAT-04** | SELinux is switched off to make a module work | The modules never change SELinux's mode. The lab runs Rocky and Alma in enforcing mode, and fails on a denial for these services in the audit log. |
 | **T-PLAT-05** | Secrets show in service files or process lists | They stay in files readable by the service's user or by root only, or go through `secret_env`, as today. |
 | **T-PLAT-06** | EPEL widens what a host trusts | Off unless the caller asks for it (3.4, 3.7). |
@@ -144,9 +148,9 @@ FreeBSD comes first, with the engine's work specified on its own. Then `lib/plat
 
 ## 7. Order of work
 
-1. `lib/platform.star`, its tests, and the lab with several systems.
-2. `openbao`.
-3. `iam`: Keycloak, then OpenLDAP.
+1. `lib/platform.star`, its tests, and the lab with several systems. Done on 2026-12-26.
+2. `openbao`. Done on 2026-12-26.
+3. `iam`: Keycloak and OpenLDAP. Done on 2026-12-26.
 4. `patroni`.
 5. `kafka`.
 6. A release of the library, with the manuals updated.
