@@ -135,9 +135,9 @@ LXD has no agent on a BSD, so the plugin cannot read the host keys: the script r
 
 ## 7. Order of work
 
-1. The lab's three machines, and `TestMachines` on them, with the failures of section 2 as its first result.
-2. Refusing or fixing what is wrong without an error today: `user.user` on FreeBSD and NetBSD, `system.hostname`.
-3. Services, packages, users, and the rest of section 3, one pull request each.
+1. The lab's three machines, and `TestMachines` on them, with the failures of section 2 as its first result. Done on 2026-12-26.
+2. Refusing or fixing what is wrong without an error today: `user.user` on FreeBSD and NetBSD, `system.hostname`. Done on 2026-12-26.
+3. Services, packages, users, and the rest of section 3. Done on 2026-12-26.
 4. The manual and the README; a minor release of sidera.
 5. The library: `lib/platform.star` and `openbao`, then a release; then `kafka` on FreeBSD and `iam` on FreeBSD and OpenBSD.
 
